@@ -19,6 +19,20 @@
   declaration names, such as ISO-8859-1. They used to be rejected.
 - `@types/sax` is no longer a dependency, because sax 2 includes its own types.
 
+#### `SitemapAndIndexStream` rejects limits that are not integers
+
+- The constructor throws `InvalidLimitError` for a `limit` such as `1.5` or
+  `NaN`. It used to accept them, then write too many items to each sitemap or
+  never start a second one. Out-of-range limits now throw `InvalidLimitError`
+  too, with a different message than before, and so do numeric strings such as
+  `'100'`.
+
+### Bug fixes
+
+- `SitemapAndIndexStream` fails with `ERR_STREAM_PREMATURE_CLOSE` when a
+  sitemap's write stream is destroyed after `end()` but before its data is
+  written. It used to report success and leave an empty or truncated file.
+
 ## 10.0.0 - 2026-10-19
 
 ### [BREAKING CHANGES]
