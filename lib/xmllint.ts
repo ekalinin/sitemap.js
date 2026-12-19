@@ -106,7 +106,7 @@ export function xmlLint(xml: string | Readable): Promise<void> {
           reject([err]);
           xmllint.kill();
         });
-        // Pipe readable stream to stdin
+        // eslint-disable-next-line no-restricted-syntax -- finished() above handles the error, and pipeline() would report an early exit of xmllint as EPIPE
         xml.pipe(xmllint.stdin);
       }
     }

@@ -28,9 +28,17 @@ sitemap.js is a TypeScript library and CLI tool for generating sitemap XML files
 
 To add a new field to sitemap items, see the `add-sitemap-field` skill.
 
-## TypeScript / ESM
+### Rules that a check enforces
 
-**Important**: All relative imports must include `.js` extensions for ESM compatibility (e.g., `import { foo } from './types.js'`).
+| Rule | Enforced by |
+| --- | --- |
+| Connect streams with `pipeline()`, not `.pipe()`. To return the last stream, use `pipeInto()` from [lib/utils.ts](lib/utils.ts) | `npm run lint` |
+| Handle the error in a `pipeline()` callback | `npm run lint` |
+| Report a stream error through the callback or `destroy(err)`, not `emit('error')` | `npm run lint` |
+| Copy `opts` instead of assigning to it: `super({ ...opts, objectMode: true })` | `npm run lint`, [tests/sitemap-shape.test.ts](tests/sitemap-shape.test.ts) |
+| End relative imports with `.js`: `import { foo } from './types.js'` | `npm run build` |
+
+The lint rules cover `lib/` and `cli.ts`. If a line is a correct exception, disable the rule for that line and give the reason after `--`.
 
 ## Key Patterns
 
@@ -44,11 +52,11 @@ stream.end();
 ```
 
 ### Memory Management
-For large datasets, use streaming patterns with `pipe()` rather than collecting all data in memory:
+For large datasets, connect streams with `pipeline()` rather than collecting all data in memory:
 
 ```typescript
 // Good - streams through
-lineSeparatedURLsToSitemapOptions(readStream).pipe(sitemapStream).pipe(outputStream);
+await pipeline(lineSeparatedURLsToSitemapOptions(readStream), sitemapStream, outputStream);
 
 // Bad - loads everything into memory
 const allUrls = await readAllUrls();

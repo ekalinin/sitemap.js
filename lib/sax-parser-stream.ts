@@ -212,7 +212,6 @@ export function collectEntries<T>(
       }
     };
 
-    // pipe() does not forward source errors, so watch the source too
     xml.on('error', (error: Error): void => {
       settle(error);
       parser.destroy();
@@ -238,6 +237,7 @@ export function collectEntries<T>(
       .on('end', (): void => settle())
       .on('error', (error: Error): void => settle(error));
 
+    // eslint-disable-next-line no-restricted-syntax -- the listener above handles the error, and pipeline() would discard parsed entries when the cap stops xml
     xml.pipe(parser);
   });
 }

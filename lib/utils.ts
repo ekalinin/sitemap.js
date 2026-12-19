@@ -111,6 +111,7 @@ export function pipeInto<T extends Duplex>(dest: T, ...sources: Readable[]): T {
   // pipe() adds one listener per source, which would trigger a leak warning
   dest.setMaxListeners(dest.getMaxListeners() + sources.length);
   for (const source of sources) {
+    // eslint-disable-next-line no-restricted-syntax -- finished() above forwards the error
     source.pipe(dest, { end: false });
   }
   return dest;
