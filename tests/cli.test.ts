@@ -443,9 +443,12 @@ describe('cli', () => {
       );
       try {
         await assert.rejects(
-          exec(`node ./dist/cli.js --validate ${bad}`, { encoding: 'utf8' }),
-          (err: { code: number }) => {
-            assert.strictEqual(err.code, 1);
+          exec(`node ./dist/cli.js --validate ${bad}`, {
+            encoding: 'utf8',
+            env: { ...process.env, XML_CATALOG_FILES: writeSchemaCatalog(dir) },
+          }),
+          (err: { code: number; stderr: string }) => {
+            assert.strictEqual(err.code, 1, err.stderr);
             return true;
           }
         );
