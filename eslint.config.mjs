@@ -25,7 +25,7 @@ const streamRules = [{
     selector: "CallExpression[callee.property.name='emit'][arguments.0.value='error']",
     message: "Emitting 'error' does not stop the stream. Pass the error to the callback, or call destroy(err).",
 }, {
-    selector: "AssignmentExpression[left.object.name=/^(opts|options)$/]",
+    selector: ":matches(AssignmentExpression[left.object.name=/^(opts|options)$/], CallExpression[callee.object.name='Object'][callee.property.name='assign'][arguments.0.name=/^(opts|options)$/])",
     message: "This changes the caller's object. Use a copy, such as super({ ...opts, objectMode: true }).",
 }];
 

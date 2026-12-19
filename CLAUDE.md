@@ -33,9 +33,9 @@ To add a new field to sitemap items, see the `add-sitemap-field` skill.
 | Rule | Enforced by |
 | --- | --- |
 | Connect streams with `pipeline()`, not `.pipe()`. To return the last stream, use `pipeInto()` from [lib/utils.ts](lib/utils.ts) | `npm run lint` |
-| Handle the error in a `pipeline()` callback | `npm run lint` |
+| Handle the error in a `pipeline()` callback. Lint catches only an inline callback with no parameters, an empty body, or `undefined` as its whole body | `npm run lint` |
 | Report a stream error through the callback or `destroy(err)`, not `emit('error')` | `npm run lint` |
-| Copy `opts` instead of assigning to it: `super({ ...opts, objectMode: true })` | `npm run lint`, [tests/sitemap-shape.test.ts](tests/sitemap-shape.test.ts) |
+| Copy `opts` with `super({ ...opts, objectMode: true })`, not `opts.objectMode = true` or `Object.assign(opts, ...)` | `npm run lint`, [tests/sitemap-shape.test.ts](tests/sitemap-shape.test.ts) |
 | End relative imports with `.js`: `import { foo } from './types.js'` | `npm run build` |
 
 The lint rules cover `lib/` and `cli.ts`. If a line is a correct exception, disable the rule for that line and give the reason after `--`.
