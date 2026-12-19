@@ -199,6 +199,21 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           );
         }
         break;
+      case TagNames.expires:
+        {
+          // As the writer gives it, so a second round trip changes nothing.
+          // toJSON() returns null for a date such as 2024-13-45.
+          const expires = isValidISODate(text) && new Date(text).toJSON();
+          if (expires && isValidISODate(expires)) {
+            this.currentItem.expires = expires;
+          } else {
+            this.report(
+              'warn',
+              `Invalid expires date format "${text}" - expected ISO 8601 format`
+            );
+          }
+        }
+        break;
       default: {
         const row = FIELDS_BY_TAG.get(tag);
         if (!row) {

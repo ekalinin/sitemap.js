@@ -39,6 +39,9 @@ async function parse(
   return { item, errors: parser.errors.map(({ message }) => message) };
 }
 
+const urlWith = (inner: string): string =>
+  `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url}</loc>${inner}</url></urlset>`;
+
 describe('video duration', () => {
   it('keeps 0, the shortest duration that the validator accepts', async () => {
     const xml = await write(withVideo({ duration: LIMITS.MIN_VIDEO_DURATION }));
@@ -56,6 +59,39 @@ describe('video duration', () => {
         /duration/,
         String(duration)
       );
+    }
+  });
+});
+
+describe('expires', () => {
+  it('is parsed in the form that the writer gives it', async () => {
+    for (const [text, expires] of [
+      ['2024-01-02', '2024-01-02T00:00:00.000Z'],
+      ['2024-01-02T03:04:05+08:00', '2024-01-01T19:04:05.000Z'],
+      ['2024-01-02T03:04:05.678Z', '2024-01-02T03:04:05.678Z'],
+    ]) {
+      const { item } = await parse(urlWith(`<expires>${text}</expires>`));
+      assert.strictEqual(item.expires, expires, text);
+      assert.deepStrictEqual((await parse(await write(item))).item, item);
+    }
+  });
+
+  it('is left out, with a warning, if it is not a date that can be written', async () => {
+    for (const text of [
+      'tomorrow',
+      '2024',
+      '2024-13-45',
+      '9999-12-31T23:59:59-08:00',
+    ]) {
+      const { item, errors } = await parse(
+        urlWith(`<expires>${text}</expires>`),
+        ErrorLevel.WARN
+      );
+      assert.ok(!('expires' in item), text);
+      assert.deepStrictEqual(errors, [
+        `Invalid expires date format "${text}" - expected ISO 8601 format`,
+      ]);
+      await write(item);
     }
   });
 });

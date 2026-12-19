@@ -24,10 +24,6 @@ const KNOWN_FINDINGS = [
     key: /^read-back \| sizes \| (img\.(caption|title), characters = 513|img\.geoLocation, characters = 65537|news\.title, characters = 201|news\.publication\.name, characters = 257|img, elements = 1001|(video|links), elements = 101)$/,
   },
   {
-    name: 'the parser does not read <expires>',
-    key: /^read-back \| values \| item\.expires = /,
-  },
-  {
     name: 'the writer accepts video numbers that the parser reads as another number',
     key: /^read-back \| values \| (video\.duration = 1\.5|video\.view_count = (1\.5|1e\+21))$/,
   },
@@ -147,6 +143,14 @@ const VARIANTS = [
     file: 'lib/item-fields.js',
     find: "write: 'ifTruthyOrZero',",
     replace: "write: 'ifTruthy',",
+    group: 'values',
+    property: 'read-back',
+  },
+  {
+    name: 'the parser does not read <expires>',
+    file: 'lib/sitemap-parser.js',
+    find: 'this.currentItem.expires = expires;',
+    replace: '',
     group: 'values',
     property: 'read-back',
   },

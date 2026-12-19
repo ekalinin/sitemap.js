@@ -313,6 +313,11 @@ interface SitemapItemBase {
   changefreq?: EnumChangefreq;
   fullPrecisionPriority?: boolean;
   news?: NewsItem;
+  /**
+   * When the page expires, as any string that `new Date()` accepts. Parsed
+   * items have it in the form that the writer uses.
+   * @example '2019-01-01T00:00:00.000Z'
+   */
   expires?: string;
   androidLink?: string;
   ampLink?: string;

@@ -40,6 +40,12 @@
 
 - `SitemapStream` writes `<video:duration>0</video:duration>` for a video with
   `duration: 0`. It used to leave the element out.
+- `parseSitemap` and `XMLToSitemapItemStream` set `expires` on items that have
+  `<expires>`, in the form `2019-01-01T00:00:00.000Z`. They used to leave it out
+  and report it as unhandled, which failed the stream at `ErrorLevel.THROW`. Code
+  that compares whole items now sees this property.
+- They report an `<expires>` that isn't a real date in ISO 8601 format as
+  invalid, and leave it out. They used to report it as unhandled.
 - `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
   the value `undefined` if it isn't set. It used to leave the key out.
 
