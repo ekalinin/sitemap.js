@@ -184,6 +184,21 @@ describe('simpleSitemapAndIndex', () => {
     assert.ok(xml.toString().includes('achievement'));
   });
 
+  it('rejects when the sourceData file is missing', async () => {
+    await assert.rejects(
+      simpleSitemapAndIndex({
+        hostname: 'https://example.com/',
+        sourceData: 'no-such-file.txt',
+        destinationDir: targetFolder,
+      }),
+      (err: Error) => {
+        assert.match(err.message, /ENOENT.*no-such-file\.txt/);
+        assert.strictEqual((err.cause as { code?: string }).code, 'ENOENT');
+        return true;
+      }
+    );
+  });
+
   it("creates the dest dir if it doesn't exist", async () => {
     const baseURL = 'http://example.com';
     const destinationDir = `${targetFolder}/non-existent/`;

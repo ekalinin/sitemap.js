@@ -47,6 +47,34 @@
 - `SitemapAndIndexStream` fails with `ERR_STREAM_PREMATURE_CLOSE` when a
   sitemap's write stream is destroyed after `end()` but before its data is
   written. It used to report success and leave an empty or truncated file.
+- `lineSeparatedURLsToSitemapOptions`, `ReadlineStream` and `mergeStreams` fail
+  with the error of an input that fails, such as a missing file. The error used
+  to crash the process, even if the caller handled errors on the returned
+  stream. `simpleSitemapAndIndex` crashed the process for the same reason, and
+  now rejects. `sitemap missing.txt` prints the error on one line instead of a
+  stack trace. They also fail with `ERR_STREAM_PREMATURE_CLOSE` if an input is
+  destroyed before it ends. The returned stream used to never end.
+- With `mergeStreams`, handle errors on the stream that it returns. A listener
+  on the input is no longer enough: an input error that nothing handles on the
+  merged stream crashes the process.
+- The same three close their inputs when they are destroyed. An input that has
+  not ended then emits an `'error'` event with the code
+  `ERR_STREAM_PREMATURE_CLOSE`, as it does with `pipeline()` from `node:stream`.
+  If a server stops reading an upload early, it can still reply through
+  `node:http` or the HTTP/2 compatibility API. It can't reply through the HTTP/2
+  `'stream'` event or a raw `net.Socket`, because closing the input closes the
+  connection's write side too.
+- `mergeStreams` delivers every item to a slow reader. It used to end while
+  items were still buffered, which dropped them. It also ends when it is given
+  no streams.
+- `xmlLint` rejects with the error of a stream that fails, such as a missing
+  file. It used to crash the process. If `sitemap --validate` can't read the
+  file, it prints the error on one line, and the exit code changes from 1 to 2.
+- `streamToPromise` rejects with `ERR_STREAM_PREMATURE_CLOSE` if the stream is
+  destroyed before it ends. It used to never settle.
+- Stream constructors no longer change the options object that they are given,
+  so a frozen object works. Node.js stream options that the object inherits,
+  such as `highWaterMark` from a prototype, are ignored.
 
 ## 10.0.0 - 2026-10-19
 

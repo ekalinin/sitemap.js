@@ -1,10 +1,5 @@
 import type { QualifiedAttribute } from 'sax';
-import {
-  Readable,
-  Transform,
-  type TransformOptions,
-  type TransformCallback,
-} from 'node:stream';
+import { Readable } from 'node:stream';
 import {
   type IndexItem,
   type XMLToSitemapIndexItemStreamOptions,
@@ -17,6 +12,10 @@ import {
 } from './validation.js';
 import { LIMITS } from './constants.js';
 import { SaxParserStream, collectEntries } from './sax-parser-stream.js';
+import {
+  ObjectStreamToJSON,
+  type ObjectStreamToJSONOptions,
+} from './sitemap-parser.js';
 
 function isValidTagName(tagName: string): tagName is IndexTagNames {
   // This only works because the enum name and value are the same
@@ -149,50 +148,11 @@ export async function parseSitemapIndex(
   );
 }
 
-export interface IndexObjectStreamToJSONOptions extends TransformOptions {
-  lineSeparated: boolean;
-}
+export type IndexObjectStreamToJSONOptions = ObjectStreamToJSONOptions;
 
-const defaultObjectStreamOpts: IndexObjectStreamToJSONOptions = {
-  lineSeparated: false,
-};
 /**
  * A Transform that converts a stream of objects into a JSON Array or a line
  * separated stringified JSON
  * @param [lineSeparated=false] whether to separate entries by a new line or comma
  */
-export class IndexObjectStreamToJSON extends Transform {
-  lineSeparated: boolean;
-  firstWritten: boolean;
-
-  constructor(opts = defaultObjectStreamOpts) {
-    opts.writableObjectMode = true;
-    super(opts);
-    this.lineSeparated = opts.lineSeparated;
-    this.firstWritten = false;
-  }
-
-  _transform(chunk: IndexItem, encoding: string, cb: TransformCallback): void {
-    if (!this.firstWritten) {
-      this.firstWritten = true;
-      if (!this.lineSeparated) {
-        this.push('[');
-      }
-    } else if (this.lineSeparated) {
-      this.push('\n');
-    } else {
-      this.push(',');
-    }
-    if (chunk) {
-      this.push(JSON.stringify(chunk));
-    }
-    cb();
-  }
-
-  _flush(cb: TransformCallback): void {
-    if (!this.lineSeparated) {
-      this.push(']');
-    }
-    cb();
-  }
-}
+export class IndexObjectStreamToJSON extends ObjectStreamToJSON<IndexItem> {}

@@ -209,6 +209,29 @@ describe('cli', () => {
     }
   );
 
+  for (const { args, code, skip = false } of [
+    { args: 'no-such-file.txt', code: 1 },
+    {
+      args: '--index --index-base-url https://example.com/ no-such-file.txt',
+      code: 1,
+    },
+    { args: '--parse no-such-file.txt', code: 1 },
+    // 2, not 1: the file was never validated, so it isn't invalid
+    { args: '--validate no-such-file.txt', code: 2, skip: skipWithoutXMLLint },
+  ]) {
+    it(`prints one line for a missing file: ${args}`, { skip }, async () => {
+      await assert.rejects(
+        exec(`node ./dist/cli.js ${args}`, { encoding: 'utf8' }),
+        (err: { code: number; stdout: string; stderr: string }) => {
+          assert.match(err.stderr, /^ENOENT: .*no-such-file\.txt'\n$/);
+          assert.strictEqual(err.stdout, '');
+          assert.strictEqual(err.code, code);
+          return true;
+        }
+      );
+    });
+  }
+
   it('accepts line separated urls as file', async () => {
     const { stdout } = await exec(
       'node ./dist/cli.js ./tests/mocks/cli-urls.txt',

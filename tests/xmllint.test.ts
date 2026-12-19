@@ -74,6 +74,21 @@ describe('xmllint', () => {
     await assert.rejects(() => xmlLint(xmlContent));
   });
 
+  it(
+    'rejects without stderr when the source fails',
+    { timeout: 60000, skip },
+    async () => {
+      await assert.rejects(
+        xmlLint(createReadStream('no-such-file.xml')),
+        (rejection: unknown[]) => {
+          assert.strictEqual(rejection.length, 1);
+          assert.match((rejection[0] as Error).message, /ENOENT/);
+          return true;
+        }
+      );
+    }
+  );
+
   describe('when xmllint cannot run', { skip: platform() === 'win32' }, () => {
     // Runs xmlLint with PATH pointing at a temp dir that holds only `files`
     const withPath = async (

@@ -88,8 +88,7 @@ export class SitemapIndexStream extends Transform {
    * @param {SitemapIndexStreamOptions} [opts=defaultStreamOpts] - Stream options.
    */
   constructor(opts = defaultStreamOpts) {
-    opts.objectMode = true;
-    super(opts);
+    super({ ...opts, objectMode: true });
     this.hasHeadOutput = false;
     this.lastmodDateOnly = opts.lastmodDateOnly || false;
     this.level = opts.level ?? ErrorLevel.WARN;
@@ -329,7 +328,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
    * @throws {InvalidLimitError} If `limit` is not an integer from 1 to 50,000
    */
   constructor(opts: SitemapAndIndexStreamOptions) {
-    opts.objectMode = true;
     super(opts);
     this.itemsWritten = 0;
     this.getSitemapStream = opts.getSitemapStream;

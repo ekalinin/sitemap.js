@@ -665,22 +665,17 @@ const defaultObjectStreamOpts: ObjectStreamToJSONOptions = {
  * separated stringified JSON
  * @param [lineSeparated=false] whether to separate entries by a new line or comma
  */
-export class ObjectStreamToJSON extends Transform {
+export class ObjectStreamToJSON<T = SitemapItem> extends Transform {
   lineSeparated: boolean;
   firstWritten: boolean;
 
   constructor(opts = defaultObjectStreamOpts) {
-    opts.writableObjectMode = true;
-    super(opts);
+    super({ ...opts, writableObjectMode: true });
     this.lineSeparated = opts.lineSeparated;
     this.firstWritten = false;
   }
 
-  _transform(
-    chunk: SitemapItem,
-    encoding: string,
-    cb: TransformCallback
-  ): void {
+  _transform(chunk: T, encoding: string, cb: TransformCallback): void {
     if (!this.firstWritten) {
       this.firstWritten = true;
       if (!this.lineSeparated) {

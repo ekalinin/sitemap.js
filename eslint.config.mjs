@@ -15,6 +15,20 @@ const compat = new FlatCompat({
     allConfig: js.configs.all
 });
 
+const streamRules = [{
+    selector: "CallExpression[callee.property.name='pipe']",
+    message: "pipe() does not forward errors. Use pipeline(), or pipeInto() from lib/utils.ts if you return the last stream.",
+}, {
+    selector: "CallExpression:matches([callee.name='pipeline'], [callee.property.name='pipeline']) > :function:last-child:matches([params.length=0], [body.body.length=0], :has(> Identifier.body[name='undefined']))",
+    message: "This callback ignores the error of the pipeline. Handle it, or use pipeInto() from lib/utils.ts if you return the last stream.",
+}, {
+    selector: "CallExpression[callee.property.name='emit'][arguments.0.value='error']",
+    message: "Emitting 'error' does not stop the stream. Pass the error to the callback, or call destroy(err).",
+}, {
+    selector: ":matches(AssignmentExpression[left.object.name=/^(opts|options)$/], CallExpression[callee.object.name='Object'][callee.property.name='assign'][arguments.0.name=/^(opts|options)$/])",
+    message: "This changes the caller's object. Use a copy, such as super({ ...opts, objectMode: true }).",
+}];
+
 export default defineConfig([globalIgnores([
     "test/",
     "**/__test__",
@@ -88,6 +102,12 @@ export default defineConfig([globalIgnores([
         "@typescript-eslint/no-unused-vars": ["error", {
             args: "none",
         }],
+    },
+}, {
+    files: ["lib/**/*.ts", "cli.ts"],
+
+    rules: {
+        "no-restricted-syntax": ["error", ...streamRules],
     },
 }, {
     files: ["**/*.js"],

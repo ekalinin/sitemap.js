@@ -4,6 +4,7 @@ import {
   type TransformCallback,
   Readable,
   Writable,
+  pipeline,
 } from 'node:stream';
 import {
   type SitemapItemLoose,
@@ -142,8 +143,7 @@ export class SitemapStream extends Transform {
 
   lastmodDateOnly: boolean;
   constructor(opts = defaultStreamOpts) {
-    opts.objectMode = true;
-    super(opts);
+    super({ ...opts, objectMode: true });
 
     // Validate hostname if provided
     if (opts.hostname !== undefined) {
@@ -250,27 +250,27 @@ export class SitemapStream extends Transform {
 export function streamToPromise(stream: Readable): Promise<Buffer> {
   return new Promise((resolve, reject): void => {
     const drain: Buffer[] = [];
-    stream
-      // Error propagation is not automatic
-      // Bubble up errors on the read stream
-      .on('error', reject)
-      .pipe(
-        new Writable({
-          write(chunk, enc, next): void {
-            drain.push(chunk);
-            next();
-          },
-        })
-      )
-      // This bubbles up errors when writing to the internal buffer
-      // This is unlikely to happen, but we have this for completeness
-      .on('error', reject)
-      .on('finish', () => {
-        if (!drain.length) {
-          reject(new EmptyStream());
-        } else {
-          resolve(Buffer.concat(drain));
-        }
-      });
+    const sink = new Writable({
+      write(chunk, enc, next): void {
+        drain.push(chunk);
+        next();
+      },
+    });
+
+    // The pipeline() callback also waits for close, which some streams never
+    // emit
+    sink.on('finish', () => {
+      if (!drain.length) {
+        reject(new EmptyStream());
+      } else {
+        resolve(Buffer.concat(drain));
+      }
+    });
+
+    pipeline(stream, sink, (err) => {
+      if (err) {
+        reject(err);
+      }
+    });
   });
 }

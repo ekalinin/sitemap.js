@@ -15,6 +15,7 @@ import {
   findUp,
   lineSeparatedURLsToSitemapOptions,
   openSitemapFile,
+  pipeInto,
 } from './lib/utils.js';
 import { SitemapStream } from './lib/sitemap-stream.js';
 import { SitemapAndIndexStream } from './lib/sitemap-index-stream.js';
@@ -241,10 +242,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
           )
         );
       });
-      // pipeline() destroys both streams if either fails, and fails the
-      // parser with the error, which concatSources then rethrows. The
-      // callback has nothing to add.
-      return pipeline(createReadStream(prepend), parser, () => {});
+      return pipeInto(parser, createReadStream(prepend));
     });
   }
   sources.push(() => lineSeparatedURLsToSitemapOptions(pickStreamOrArg()));
