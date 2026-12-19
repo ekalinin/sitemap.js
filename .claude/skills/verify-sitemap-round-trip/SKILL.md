@@ -40,10 +40,10 @@ The check covers this code:
 | [lib/validation.ts](../../../lib/validation.ts), [lib/constants.ts](../../../lib/constants.ts) | `validateSMIOptions`, `validateURL`, `validateXSLUrl`, `validateCustomNamespaces`, the validators that the parsers use, the limits, `INVALID_XML_CHARS_REGEX`, and `NAMESPACES`. |
 | `sax` 2.0.0 | As the parsers use it. |
 
-Last confirmed against the code at commit `6e5120e`. To see what changed since then:
+Last confirmed against the code at commit `e29884e`. To see what changed since then:
 
 ```bash
-git diff 6e5120e -- lib/sitemap-xml.ts lib/sitemap-item-stream.ts lib/sitemap-stream.ts lib/sitemap-index-stream.ts lib/sax-parser-stream.ts lib/sitemap-parser.ts lib/sitemap-index-parser.ts lib/utils.ts lib/validation.ts lib/constants.ts
+git diff e29884e -- lib/sitemap-xml.ts lib/sitemap-item-stream.ts lib/sitemap-stream.ts lib/sitemap-index-stream.ts lib/sax-parser-stream.ts lib/sitemap-parser.ts lib/sitemap-index-parser.ts lib/utils.ts lib/validation.ts lib/constants.ts
 ```
 
 Run `npm ls sax` to see the installed version of `sax`.
@@ -95,7 +95,7 @@ A `FAIL` line reads `property | group | input`, and the next line says what went
 1. Write the input in a scratch script with `new SitemapStream({ level: ErrorLevel.THROW })`, and look at the XML.
 2. If the XML is wrong, the bug is in the writer, the validation, or the options. Run `xmllint --noout` on it, if you have that, for a second opinion on `well-formed`.
 3. If the XML is right, the bug is in the parser.
-4. If the XML and the parsed item are both right, the check is wrong. Fix `expectedItem` only for a change that the library documents, or `strict-xml.mjs` if it misjudges valid XML. Otherwise fix the code, not the check.
+4. If the XML and the parsed item are both right, the check is wrong. Fix `expectedItem` only for a change that the library documents, or `strict-xml.mjs` if it misjudges valid XML. It rejects valid syntax that the writer never emits: DOCTYPE, CDATA, comments, and most numeric references. Otherwise fix the code, not the check.
 
 `MISSED` means the check no longer notices a deliberately broken variant, so a pass proves less than it claims. First make sure that the variant still changes behavior. `STALE` means a variant's `find` text no longer appears exactly once in the compiled file. Update `VARIANTS` to break the same step in the new code. `FIXED` means a known finding no longer occurs, so delete it.
 

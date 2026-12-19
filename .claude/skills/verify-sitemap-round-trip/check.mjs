@@ -1,16 +1,8 @@
-// Bounded, exhaustive check that what SitemapStream and SitemapIndexStream
-// write is well-formed XML, and that parseSitemap and parseSitemapIndex read
-// back what was written, however the bytes are split into chunks. Runs the
-// compiled code in dist/. See SKILL.md for the properties and the scope.
-//
-//   node check.mjs              check the code, then the broken variants
-//   node check.mjs --code       check the code only
-//   node check.mjs --variants   check only that each broken variant fails
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { assertWellFormed } from './strict-xml.mjs';
+import { assertWellFormedWriterOutput } from './strict-xml.mjs';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -18,8 +10,6 @@ const ROOT = path.resolve(
 );
 const DIST = path.join(ROOT, 'dist');
 
-// Violations that the current code is known to have. A violation is known if
-// its key, "property | group | input", matches `key`. SKILL.md describes each.
 const KNOWN_FINDINGS = [
   {
     name: 'SitemapStream writes page URLs that are not valid Sitemap URLs',
@@ -51,9 +41,6 @@ const KNOWN_FINDINGS = [
   },
 ];
 
-// Each variant breaks one step of the code. `find` must occur exactly once in
-// the compiled file, so a variant that no longer applies fails loudly. `group`
-// is the group of inputs that must catch it.
 const VARIANTS = [
   {
     name: 'text() does not escape "&"',
@@ -106,7 +93,7 @@ const VARIANTS = [
   {
     name: 'a custom namespace may contain a raw "&"',
     file: 'lib/validation.js',
-    find: "if (resolved.includes('&')) {",
+    find: 'if (hasUnescapedAmpersand(ns)) {',
     replace: 'if (false) {',
     group: 'options',
     property: 'well-formed',
@@ -193,11 +180,13 @@ const VARIANTS = [
   },
 ];
 
-// The parsers log each value they drop. The comparison reports those instead.
 const print = (line) => process.stdout.write(`${line}\n`);
-for (const level of ['log', 'info', 'warn', 'error']) console[level] = () => {};
-
-// ---------------------------------------------------------------- the code
+function silenceParserLogging() {
+  for (const level of ['log', 'info', 'warn', 'error']) {
+    console[level] = () => {};
+  }
+}
+silenceParserLogging();
 
 const SITEMAP = {
   write: (lib, items, options) =>
@@ -229,7 +218,6 @@ const INDEX = {
   }),
 };
 
-/** Runs `items` through a writer stream and resolves with its bytes. */
 function collect(stream, items) {
   return new Promise((resolve, reject) => {
     let xml = '';
@@ -240,18 +228,13 @@ function collect(stream, items) {
   });
 }
 
-// -------------------------------------------------------- what is expected
-
-// Changes the library makes on purpose: it removes characters that XML 1.0
-// forbids or discourages, and the parser trims text (ADR 0001).
-const removed =
+const charsTheWriterStrips =
   // eslint-disable-next-line no-control-regex
   /[\0-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uD800-\uDFFF\uFDD0-\uFDEF\uFFFE\uFFFF]|[\u{1FFFE}\u{1FFFF}\u{2FFFE}\u{2FFFF}\u{3FFFE}\u{3FFFF}\u{4FFFE}\u{4FFFF}\u{5FFFE}\u{5FFFF}\u{6FFFE}\u{6FFFF}\u{7FFFE}\u{7FFFF}\u{8FFFE}\u{8FFFF}\u{9FFFE}\u{9FFFF}\u{AFFFE}\u{AFFFF}\u{BFFFE}\u{BFFFF}\u{CFFFE}\u{CFFFF}\u{DFFFE}\u{DFFFF}\u{EFFFE}\u{EFFFF}\u{FFFFE}\u{FFFFF}\u{10FFFE}\u{10FFFF}]/gu;
-const attrValue = (s) => s.replace(removed, '');
+const attrValue = (s) => s.replace(charsTheWriterStrips, '');
 const textValue = (s) => attrValue(s).trim();
 const isAttr = (key) => key.includes(':');
 
-/** The item that parsing must return for `item`, from the documentation. */
 function expectedItem(item) {
   const href = (url) => new URL(url).toString();
   const iso = (date) => date && new Date(date).toISOString();
@@ -294,7 +277,6 @@ function expectedItem(item) {
   };
 }
 
-/** Returns where two values first differ, or undefined if they're equal. */
 function difference(want, got, at = 'result') {
   if (Object.is(want, got)) return undefined;
   if (want && got && typeof want === 'object' && typeof got === 'object') {
@@ -314,8 +296,6 @@ const show = (value) => {
     : s;
 };
 
-// ------------------------------------------------------------- one attempt
-
 class Violation extends Error {
   constructor(property, message) {
     super(message);
@@ -323,19 +303,16 @@ class Violation extends Error {
   }
 }
 
-/** Writes items, reads them back, and throws a Violation if that fails. */
 async function roundTrip(lib, format, items, { options, mayReject } = {}) {
   let xml;
   try {
     xml = await format.write(lib, items, options);
   } catch (err) {
-    // An error is always acceptable for an input that isn't clearly valid:
-    // the caller finds out, and nothing wrong is published.
     if (mayReject) return;
     throw new Violation('read-back', `the writer failed: ${err.message}`);
   }
   try {
-    assertWellFormed(xml);
+    assertWellFormedWriterOutput(xml);
   } catch (err) {
     throw new Violation('well-formed', err.message);
   }
@@ -348,8 +325,6 @@ async function roundTrip(lib, format, items, { options, mayReject } = {}) {
   const problem = difference(items.map(format.expected), got);
   if (problem) throw new Violation('read-back', problem);
 }
-
-// ---------------------------------------------------------------- inputs
 
 const PAGE = 'https://example.com/';
 const HOSTILE =
@@ -389,104 +364,306 @@ const W3C_DATES = [
   '2012-07-16T19:20:30.456Z',
 ];
 
-// [element, field, values, fields that the writer needs beside it]. Values
-// come first in the list if they're representative. `free` fields take any
-// text, so they also get HOSTILE.
-const free = (value) => [value, HOSTILE];
 const FIELDS = [
-  ['item', 'url', [`${PAGE}page`, ...URLS]],
-  ['item', 'lastmod', W3C_DATES],
-  [
-    'item',
-    'changefreq',
-    ['daily', 'always', 'hourly', 'weekly', 'monthly', 'yearly', 'never'],
-  ],
-  ['item', 'priority', Array.from({ length: 101 }, (_, n) => n / 100)],
-  [
-    'item',
-    'priority',
-    Array.from({ length: 1001 }, (_, n) => n / 1000).concat(1e-7),
-    { fullPrecisionPriority: true },
-  ],
-  ['item', 'expires', [W3C_DATES[2], ...W3C_DATES]],
-  ['item', 'androidLink', free('android-app://com.example/https/a')],
-  ['item', 'ampLink', free(`${PAGE}amp`)],
-  ['img', 'url', [`${PAGE}j.jpg`, ...URLS]],
-  ['img', 'caption', free('caption')],
-  ['img', 'title', free('image title')],
-  ['img', 'geoLocation', free('Limerick, Ireland')],
-  ['img', 'license', free(`${PAGE}license`)],
-  ['video', 'thumbnail_loc', free(`${PAGE}u.jpg`)],
-  ['video', 'title', free('other title')],
-  ['video', 'description', free('other description')],
-  ['video', 'content_loc', free(`${PAGE}v.mp4`)],
-  ['video', 'player_loc', free(`${PAGE}player`)],
-  [
-    'video',
-    'player_loc:autoplay',
-    free('ap=1&b=2'),
-    { player_loc: `${PAGE}p` },
-  ],
-  ['video', 'player_loc:allow_embed', YES_NO, { player_loc: `${PAGE}p` }],
-  ['video', 'duration', [600, ...Array(28801).keys()]],
-  ['video', 'expiration_date', [W3C_DATES[2], ...W3C_DATES]],
-  ['video', 'rating', [2.5, ...Array.from({ length: 501 }, (_, n) => n / 100)]],
-  ['video', 'view_count', [7, 0, 1, 2 ** 31, 1e15, 2 ** 53, 1e20]],
-  ['video', 'publication_date', [W3C_DATES[2], ...W3C_DATES]],
-  ['video', 'category', free('Baking')],
-  ['video', 'family_friendly', [...YES_NO, true, false]],
-  [
-    'video',
-    'restriction',
-    ['IE GB US CA', 'IE'],
-    { 'restriction:relationship': 'allow' },
-  ],
-  ['video', 'restriction:relationship', ALLOW_DENY, { restriction: 'IE' }],
-  ['video', 'gallery_loc', free(`${PAGE}gallery`)],
-  [
-    'video',
-    'gallery_loc:title',
-    free('Gallery'),
-    { gallery_loc: `${PAGE}gallery` },
-  ],
-  ['video', 'price', free('1.99')],
-  ['video', 'price:resolution', ['HD', 'hd', 'sd', 'SD'], { price: '1' }],
-  ['video', 'price:currency', ['USD'], { price: '1' }],
-  [
-    'video',
-    'price:type',
-    ['rent', 'purchase', 'RENT', 'PURCHASE'],
-    { price: '1' },
-  ],
-  ['video', 'requires_subscription', [...YES_NO, true, false]],
-  ['video', 'uploader', free('GrillyMcGrillerson')],
-  ['video', 'uploader:info', free(`${PAGE}users/g`), { uploader: 'u' }],
-  ['video', 'platform', ['tv', 'web mobile tv']],
-  ['video', 'platform:relationship', ALLOW_DENY, { platform: 'tv' }],
-  ['video', 'live', [...YES_NO, true, false]],
-  ['video', 'id', free('id-1')],
-  ['video', 'tag', [['one', 'two'], [HOSTILE]]],
-  ['link', 'lang', ['de', 'en-us', 'x-default', HOSTILE]],
-  ['link', 'hreflang', ['fr', HOSTILE], { lang: undefined }],
-  ['link', 'url', [`${PAGE}fr`, ...URLS]],
-  ['news', 'access', ['Registration', 'Subscription']],
-  ['news', 'genres', ['Blog', 'PressRelease, Blog']],
-  ['news', 'publication_date', [W3C_DATES[2], ...W3C_DATES]],
-  ['news', 'title', free('news title')],
-  ['news', 'keywords', free('business, merger')],
-  ['news', 'stock_tickers', ['NASDAQ:A', 'NASDAQ:A, NASDAQ:B']],
-  ['news', 'publication.name', free('The Example Times')],
-  ['news', 'publication.language', ['fr', 'zh-cn', 'zh-tw', 'deu']],
-].map(([element, field, values, beside]) => ({
-  element,
-  field,
-  name: `${element}.${field}${beside?.fullPrecisionPriority ? ' at full precision' : ''}`,
-  values,
-  beside,
+  { element: 'item', field: 'url', typical: `${PAGE}page`, values: URLS },
+  {
+    element: 'item',
+    field: 'lastmod',
+    typical: W3C_DATES[0],
+    values: W3C_DATES,
+  },
+  {
+    element: 'item',
+    field: 'changefreq',
+    typical: 'daily',
+    values: ['always', 'hourly', 'weekly', 'monthly', 'yearly', 'never'],
+  },
+  {
+    element: 'item',
+    field: 'priority',
+    typical: 0.5,
+    values: Array.from({ length: 101 }, (_, n) => n / 100),
+  },
+  {
+    element: 'item',
+    field: 'priority',
+    typical: 0.123,
+    values: Array.from({ length: 1001 }, (_, n) => n / 1000).concat(1e-7),
+    beside: { fullPrecisionPriority: true },
+  },
+  {
+    element: 'item',
+    field: 'expires',
+    typical: W3C_DATES[2],
+    values: W3C_DATES,
+  },
+  {
+    element: 'item',
+    field: 'androidLink',
+    typical: 'android-app://com.example/https/a',
+    values: [HOSTILE],
+  },
+  {
+    element: 'item',
+    field: 'ampLink',
+    typical: `${PAGE}amp`,
+    values: [HOSTILE],
+  },
+  { element: 'img', field: 'url', typical: `${PAGE}j.jpg`, values: URLS },
+  { element: 'img', field: 'caption', typical: 'caption', values: [HOSTILE] },
+  { element: 'img', field: 'title', typical: 'image title', values: [HOSTILE] },
+  {
+    element: 'img',
+    field: 'geoLocation',
+    typical: 'Limerick, Ireland',
+    values: [HOSTILE],
+  },
+  {
+    element: 'img',
+    field: 'license',
+    typical: `${PAGE}license`,
+    values: [HOSTILE],
+  },
+  {
+    element: 'video',
+    field: 'thumbnail_loc',
+    typical: `${PAGE}u.jpg`,
+    values: [HOSTILE],
+  },
+  {
+    element: 'video',
+    field: 'title',
+    typical: 'other title',
+    values: [HOSTILE],
+  },
+  {
+    element: 'video',
+    field: 'description',
+    typical: 'other description',
+    values: [HOSTILE],
+  },
+  {
+    element: 'video',
+    field: 'content_loc',
+    typical: `${PAGE}v.mp4`,
+    values: [HOSTILE],
+  },
+  {
+    element: 'video',
+    field: 'player_loc',
+    typical: `${PAGE}player`,
+    values: [HOSTILE],
+  },
+  {
+    element: 'video',
+    field: 'player_loc:autoplay',
+    typical: 'ap=1&b=2',
+    values: [HOSTILE],
+    beside: { player_loc: `${PAGE}p` },
+  },
+  {
+    element: 'video',
+    field: 'player_loc:allow_embed',
+    typical: YES_NO[0],
+    values: YES_NO,
+    beside: { player_loc: `${PAGE}p` },
+  },
+  {
+    element: 'video',
+    field: 'duration',
+    typical: 600,
+    values: [...Array(28801).keys()],
+  },
+  {
+    element: 'video',
+    field: 'expiration_date',
+    typical: W3C_DATES[2],
+    values: W3C_DATES,
+  },
+  {
+    element: 'video',
+    field: 'rating',
+    typical: 2.5,
+    values: Array.from({ length: 501 }, (_, n) => n / 100),
+  },
+  {
+    element: 'video',
+    field: 'view_count',
+    typical: 7,
+    values: [0, 1, 2 ** 31, 1e15, 2 ** 53, 1e20],
+  },
+  {
+    element: 'video',
+    field: 'publication_date',
+    typical: W3C_DATES[2],
+    values: W3C_DATES,
+  },
+  { element: 'video', field: 'category', typical: 'Baking', values: [HOSTILE] },
+  {
+    element: 'video',
+    field: 'family_friendly',
+    typical: YES_NO[0],
+    values: [...YES_NO, true, false],
+  },
+  {
+    element: 'video',
+    field: 'restriction',
+    typical: 'IE GB US CA',
+    values: ['IE'],
+    beside: { 'restriction:relationship': 'allow' },
+  },
+  {
+    element: 'video',
+    field: 'restriction:relationship',
+    typical: ALLOW_DENY[0],
+    values: ALLOW_DENY,
+    beside: { restriction: 'IE' },
+  },
+  {
+    element: 'video',
+    field: 'gallery_loc',
+    typical: `${PAGE}gallery`,
+    values: [HOSTILE],
+  },
+  {
+    element: 'video',
+    field: 'gallery_loc:title',
+    typical: 'Gallery',
+    values: [HOSTILE],
+    beside: { gallery_loc: `${PAGE}gallery` },
+  },
+  { element: 'video', field: 'price', typical: '1.99', values: [HOSTILE] },
+  {
+    element: 'video',
+    field: 'price:resolution',
+    typical: 'HD',
+    values: ['hd', 'sd', 'SD'],
+    beside: { price: '1' },
+  },
+  {
+    element: 'video',
+    field: 'price:currency',
+    typical: 'USD',
+    values: [],
+    beside: { price: '1' },
+  },
+  {
+    element: 'video',
+    field: 'price:type',
+    typical: 'rent',
+    values: ['purchase', 'RENT', 'PURCHASE'],
+    beside: { price: '1' },
+  },
+  {
+    element: 'video',
+    field: 'requires_subscription',
+    typical: YES_NO[0],
+    values: [...YES_NO, true, false],
+  },
+  {
+    element: 'video',
+    field: 'uploader',
+    typical: 'GrillyMcGrillerson',
+    values: [HOSTILE],
+  },
+  {
+    element: 'video',
+    field: 'uploader:info',
+    typical: `${PAGE}users/g`,
+    values: [HOSTILE],
+    beside: { uploader: 'u' },
+  },
+  {
+    element: 'video',
+    field: 'platform',
+    typical: 'tv',
+    values: ['web mobile tv'],
+  },
+  {
+    element: 'video',
+    field: 'platform:relationship',
+    typical: ALLOW_DENY[0],
+    values: ALLOW_DENY,
+    beside: { platform: 'tv' },
+  },
+  {
+    element: 'video',
+    field: 'live',
+    typical: YES_NO[0],
+    values: [...YES_NO, true, false],
+  },
+  { element: 'video', field: 'id', typical: 'id-1', values: [HOSTILE] },
+  {
+    element: 'video',
+    field: 'tag',
+    typical: ['one', 'two'],
+    values: [[HOSTILE]],
+  },
+  {
+    element: 'link',
+    field: 'lang',
+    typical: 'de',
+    values: ['en-us', 'x-default', HOSTILE],
+  },
+  {
+    element: 'link',
+    field: 'hreflang',
+    typical: 'fr',
+    values: [HOSTILE],
+    beside: { lang: undefined },
+  },
+  { element: 'link', field: 'url', typical: `${PAGE}fr`, values: URLS },
+  {
+    element: 'news',
+    field: 'access',
+    typical: 'Registration',
+    values: ['Subscription'],
+  },
+  {
+    element: 'news',
+    field: 'genres',
+    typical: 'Blog',
+    values: ['PressRelease, Blog'],
+  },
+  {
+    element: 'news',
+    field: 'publication_date',
+    typical: W3C_DATES[2],
+    values: W3C_DATES,
+  },
+  { element: 'news', field: 'title', typical: 'news title', values: [HOSTILE] },
+  {
+    element: 'news',
+    field: 'keywords',
+    typical: 'business, merger',
+    values: [HOSTILE],
+  },
+  {
+    element: 'news',
+    field: 'stock_tickers',
+    typical: 'NASDAQ:A',
+    values: ['NASDAQ:A, NASDAQ:B'],
+  },
+  {
+    element: 'news',
+    field: 'publication.name',
+    typical: 'The Example Times',
+    values: [HOSTILE],
+  },
+  {
+    element: 'news',
+    field: 'publication.language',
+    typical: 'fr',
+    values: ['zh-cn', 'zh-tw', 'deu'],
+  },
+].map((f) => ({
+  ...f,
+  name: `${f.element}.${f.field}${f.beside?.fullPrecisionPriority ? ' at full precision' : ''}`,
+  values: [f.typical, ...f.values],
+  takesAnyText: f.values.includes(HOSTILE),
 }));
 const fieldNamed = (name) => FIELDS.find((f) => f.name === name);
 
-/** Adds one field to an item, in its last element or in a new one. */
 function addField(item, { element, field, beside }, value, inNewElement) {
   let target = item;
   if (element === 'news') {
@@ -510,8 +687,6 @@ const range = function* (from, to) {
   for (let n = from; n <= to; n++) yield n;
 };
 
-// Every symbol that means something to an XML reader or to this library, plus
-// one of each kind of character that a writer or parser could mishandle.
 const SYMBOLS = [
   ...['&', '<', '>', '"', "'", '[', ']', '!', '-', '?', '/', '=', '#', ';'],
   ...[' ', '\t', '\n', '\r', '\u00A0', '\u0085', '\u2028', '\uFEFF'],
@@ -520,7 +695,6 @@ const SYMBOLS = [
   'lt;',
 ];
 
-/** Every string of `length` symbols. */
 function* words(length) {
   if (length === 0) yield '';
   else for (const w of words(length - 1)) for (const s of SYMBOLS) yield w + s;
@@ -532,15 +706,11 @@ function* everyCodePoint() {
 const printable = (s) =>
   s.length <= 8
     ? JSON.stringify(s).replace(
-        // eslint-disable-next-line no-control-regex
         /[^\x20-\x7e]/g,
         (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
       )
     : show(s);
 
-// ---------------------------------------------------------------- groups
-
-/** Collects violations by key, and counts the inputs tried. */
 class Report {
   constructor(isDone = () => false) {
     this.found = new Map();
@@ -558,10 +728,18 @@ class Report {
   }
 }
 
-/**
- * Tries many cases, `{ input, items }`, in batches. Runs the cases of a batch
- * one by one only if the batch fails.
- */
+async function shrinkLeak(run, batch) {
+  const failure = (list) =>
+    run(list).then(
+      () => undefined,
+      (err) => err
+    );
+  let leaked = batch;
+  while (await failure(leaked.slice(1))) leaked = leaked.slice(1);
+  while (await failure(leaked.slice(0, -1))) leaked = leaked.slice(0, -1);
+  return { leaked, violation: await failure(leaked) };
+}
+
 async function tryCases(report, lib, group, cases, options, format = SITEMAP) {
   const size = 200;
   for (let i = 0; i < cases.length && !report.done; i += size) {
@@ -590,25 +768,12 @@ async function tryCases(report, lib, group, cases, options, format = SITEMAP) {
       }
     }
     if (explained) continue;
-    // State leaked from one case to a later one. Drop cases from both ends
-    // while the rest still fails, to find the two that matter.
-    const failure = (list) =>
-      run(list).then(
-        () => undefined,
-        (err) => err
-      );
-    let rest = batch;
-    while (await failure(rest.slice(1))) rest = rest.slice(1);
-    while (await failure(rest.slice(0, -1))) rest = rest.slice(0, -1);
-    const input = `${rest[0].input}; followed by ${rest.at(-1).input}`;
-    report.add(group, input, await failure(rest));
+    const { leaked, violation } = await shrinkLeak(run, batch);
+    const input = `${leaked[0].input}; followed by ${leaked.at(-1).input}`;
+    report.add(group, input, violation);
   }
 }
 
-/**
- * Tries every string with text on both sides, many per field, and reports only
- * strings that contain no shorter string that fails.
- */
 async function tryStrings(report, lib, group, strings, itemFor, isAttribute) {
   const minimal = [];
   const test = async (list) => {
@@ -625,9 +790,9 @@ async function tryStrings(report, lib, group, strings, itemFor, isAttribute) {
         return;
       }
     }
-    const known = list.filter((s) => !minimal.some((m) => s.includes(m)));
-    if (known.length < list.length) {
-      if (known.length) await test(known);
+    const unexplained = list.filter((s) => !minimal.some((m) => s.includes(m)));
+    if (unexplained.length < list.length) {
+      if (unexplained.length) await test(unexplained);
       return;
     }
     const half = list.length >> 1;
@@ -646,7 +811,6 @@ async function tryStrings(report, lib, group, strings, itemFor, isAttribute) {
     }
   }
   if (batch.length) await test(batch);
-  // Strings at the start and end of a value meet the parser's trimming.
   if (!isAttribute && !report.done) {
     const cases = [...words(1), ...words(2)]
       .filter((s) => !minimal.some((m) => s.includes(m)))
@@ -664,13 +828,11 @@ function* allStrings() {
 }
 
 const GROUPS = {
-  // Every code point and every short string, as element text.
   text: (report, lib) =>
     tryStrings(report, lib, 'text', allStrings, (value) =>
       withField(fieldNamed('img.geoLocation'), value)
     ),
 
-  // The same, as an attribute value.
   attribute: (report, lib) =>
     tryStrings(
       report,
@@ -681,7 +843,6 @@ const GROUPS = {
       true
     ),
 
-  // Every value listed for every field, alone in an item.
   async values(report, lib) {
     for (const f of FIELDS) {
       const cases = [...new Set(f.values)].map((value) => ({
@@ -690,8 +851,6 @@ const GROUPS = {
       }));
       await tryCases(report, lib, 'values', cases);
     }
-    // Valid or not, the writer must either report these or write them so that
-    // they can be read back.
     const doubtful = [
       ...['ftp://example.com/a', 'mailto:a@example.com', 'HTTP://EXAMPLE.COM']
         .concat('https://example.com/a\tb', 'relative')
@@ -713,15 +872,11 @@ const GROUPS = {
     }
   },
 
-  // Every ordered pair of fields: in one element, in neighboring elements, and
-  // in neighboring items. Finds state that leaks while parsing.
   async fields(report, lib) {
-    // A field that fails alone would fail in every pair, so it only counts in
-    // the `values` group until it's fixed.
     const usable = [];
     for (const f of FIELDS) {
       try {
-        await roundTrip(lib, SITEMAP, [withField(f, f.values[0])]);
+        await roundTrip(lib, SITEMAP, [withField(f, f.typical)]);
         usable.push(f);
       } catch (err) {
         if (!(err instanceof Violation)) throw err;
@@ -731,10 +886,10 @@ const GROUPS = {
     const cases = [];
     for (const a of usable) {
       for (const b of usable) {
-        const first = () => withField(a, a.values[0]);
+        const first = () => withField(a, a.typical);
         const add = (where, items) =>
           cases.push({ input: `${a.name}, then ${b.name} ${where}`, items });
-        const value = b.values[0];
+        const value = b.typical;
         add('in the same element', [addField(first(), b, value)]);
         add('in the next element', [addField(first(), b, value, true)]);
         add('in the next item', [first(), withField(b, value)]);
@@ -743,7 +898,6 @@ const GROUPS = {
     await tryCases(report, lib, 'fields', cases);
   },
 
-  // Each documented limit, and one past it.
   async sizes(report, lib) {
     const fill = (n) => 'x'.repeat(n);
     const text = (name, max) => [
@@ -788,7 +942,6 @@ const GROUPS = {
     }
   },
 
-  // Options that the caller controls and the writer puts in the file's head.
   async options(report, lib) {
     const attempt = async (
       input,
@@ -840,7 +993,6 @@ const GROUPS = {
         { mayReject: !input.includes('with xmlns:xsi') }
       );
     }
-    // Every choice of namespaces, with an item that uses each extension.
     for (const bits of range(0, 15)) {
       const xmlns = {
         news: !!(bits & 1),
@@ -859,13 +1011,12 @@ const GROUPS = {
         await attempt(
           `xmlns.${ns} is ${xmlns[ns]}, item has ${f.element}`,
           { xmlns },
-          { items: [withField(f, f.values[0])], mayReject: false }
+          { items: [withField(f, f.typical)], mayReject: false }
         );
       }
     }
   },
 
-  // The sitemap index writer and parser.
   async index(report, lib) {
     const cases = [...new Set([...words(1), ...words(2)])].map((s) => ({
       input: `url containing ${printable(s)}`,
@@ -873,7 +1024,6 @@ const GROUPS = {
     }));
     const kept = [];
     for (const one of cases) {
-      // A longer string only repeats what a shorter one already showed.
       if (kept.some((s) => one.items[0].url.includes(s))) continue;
       const before = report.found.size;
       await tryCases(report, lib, 'index', [one], { mayReject: true }, INDEX);
@@ -901,19 +1051,15 @@ const GROUPS = {
     }
   },
 
-  // Every way to split a document in two, every fixed chunk size up to 64, and
-  // every way to split a short document in three, as bytes and as strings.
   async chunks(report, lib) {
     const everyField = { url: PAGE };
     for (const f of FIELDS) {
-      // One valid, non-ASCII value where the field allows it.
-      const value = f.values.includes(HOSTILE) ? 'a & é 😀 b' : f.values[0];
+      const value = f.takesAnyText ? 'a & é 😀 b' : f.typical;
       addField(everyField, f, value);
     }
     everyField.links[0].lang = 'en';
     const ours = await SITEMAP.write(lib, [everyField, { url: URLS[3] }]);
 
-    // Syntax that other tools write and this library doesn't.
     const foreign = Buffer.from(
       `\uFEFF<?xml version='1.0' encoding='UTF-8'?>\r\n<!-- é -->\r\n<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9' xmlns:image='http://www.google.com/schemas/sitemap-image/1.1'>\r\n  <url><loc> https://example.com/?a=1&amp;b=<![CDATA[2&c]]>&#x3D;3 </loc><!-- x -->\r\n    <image:image><image:loc>https://example.com/é😀</image:loc><image:caption>a &#233;\r\n<![CDATA[ <b> ]] 😀 ]]> c</image:caption></image:image>\r\n  </url>\r\n</urlset>\r\n`
     );
@@ -929,8 +1075,6 @@ const GROUPS = {
         'a sitemap with every field',
         SITEMAP,
         ours,
-        // The other groups check this document's values, so here it only has
-        // to read the same split as unsplit.
         await SITEMAP.read(lib, [ours]),
       ],
       [
@@ -973,8 +1117,6 @@ const GROUPS = {
             problem = `the parser failed: ${err.message}`;
           }
           if (problem) {
-            // Splits of one document mostly fail for one reason, so the key
-            // leaves out the position and the message has it.
             report.add(
               'chunks',
               `${name}, ${kind}`,
@@ -1008,8 +1150,6 @@ const GROUPS = {
     }
   },
 };
-
-// ------------------------------------------------------------------- run
 
 const load = (dir) => import(pathToFileURL(path.join(dir, 'index.js')).href);
 
@@ -1071,7 +1211,6 @@ async function checkVariants() {
         path.join(dir, file),
         source.replace(find, () => replace)
       );
-      // A finding that the unbroken code also has does not count as a catch.
       let caught;
       const report = new Report((violated, key) => {
         if (
