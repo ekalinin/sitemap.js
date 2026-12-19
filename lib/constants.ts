@@ -95,3 +95,18 @@ export const LIMITS = {
  * @see https://www.sitemaps.org/protocol.html#index
  */
 export const DEFAULT_SITEMAP_ITEM_LIMIT = 45000;
+
+/** @see https://www.w3.org/TR/xml/#charsets */
+export const INVALID_XML_CHARS_REGEX =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
+
+export const NAMESPACES = {
+  news: 'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"',
+  xhtml: 'xmlns:xhtml="http://www.w3.org/1999/xhtml"',
+  image: 'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"',
+  video: 'xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"',
+} as const;
+export const NAMESPACE_PREFIXES = Object.keys(
+  NAMESPACES
+) as (keyof typeof NAMESPACES)[];

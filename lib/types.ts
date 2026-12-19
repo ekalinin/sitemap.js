@@ -514,3 +514,15 @@ export interface SitemapFileOptions {
    */
   onError: (err: Error) => void;
 }
+
+/**
+ * Which XML namespaces a `SitemapStream` declares on `<urlset>`. An item that
+ * uses a namespace that is off declares it on its own `<url>`.
+ */
+export interface NSArgs {
+  news: boolean;
+  video: boolean;
+  xhtml: boolean;
+  image: boolean;
+  custom?: string[];
+}

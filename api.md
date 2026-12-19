@@ -30,11 +30,14 @@ import { SitemapStream } from 'sitemap'
 const sms = new SitemapStream({
   hostname: 'https://example.com', // optional only necessary if your paths are relative
   lastmodDateOnly: false, // defaults to false, flip to true for baidu
-  xmlns: { // XML namespaces to turn on - all by default
+  // XML namespaces to declare on <urlset> - all by default. If an item uses one
+  // that is off, its <url> declares it instead.
+  xmlns: {
     news: true,
     xhtml: true,
     image: true,
     video: true,
+    // Written as given, so escape & as &amp; and declare each prefix once
     // custom: ['xmlns:custom="https://example.com"']
   },
   logger: (level, ...message) => myLogger[level](...message), // defaults to the console, pass false to silence

@@ -48,8 +48,13 @@ import type {
   VideoItem,
   ErrorHandler,
   LinkItem,
+  NSArgs,
 } from './types.js';
-import { LIMITS } from './constants.js';
+import {
+  INVALID_XML_CHARS_REGEX,
+  LIMITS,
+  NAMESPACE_PREFIXES,
+} from './constants.js';
 import { defaultLogger, loggingErrorHandler } from './logger.js';
 import { isAbsolute } from 'node:path';
 
@@ -379,6 +384,11 @@ export function isValidMaxEntries(n: number): boolean {
   return n === Infinity || (Number.isInteger(n) && n >= 0);
 }
 
+export function hasInvalidXMLChars(value: string): boolean {
+  // search() ignores the regex's `g` flag and lastIndex, unlike test()
+  return value.search(INVALID_XML_CHARS_REGEX) !== -1;
+}
+
 /**
  * Validates that an XSL URL is safe and well-formed
  *
@@ -466,6 +476,14 @@ export function validateXSLUrl(xslUrl: string): void {
     }
   }
 
+  // new URL() accepts control characters, but XML can't contain them
+  if (hasInvalidXMLChars(xslUrl)) {
+    throw new InvalidXSLUrlError(
+      xslUrl,
+      'contains characters that XML does not allow; percent-encode them in the URL'
+    );
+  }
+
   // Reject unencoded XML special characters — these must be percent-encoded in
   // valid URLs and could break out of XML attribute context if left raw.
   if (xslUrl.includes('"') || xslUrl.includes('<') || xslUrl.includes('>')) {
@@ -474,6 +492,121 @@ export function validateXSLUrl(xslUrl: string): void {
       'contains unencoded XML special characters (" < >); percent-encode them in the URL'
     );
   }
+}
+
+const xmlReference = /&(?:amp|lt|gt|apos|quot|#(\d+)|#x([\da-fA-F]+));/g;
+
+function isXMLCodePoint(code: number): boolean {
+  return code <= 0x10ffff && !hasInvalidXMLChars(String.fromCodePoint(code));
+}
+
+function hasInvalidCharReference(value: string): boolean {
+  return [...value.matchAll(xmlReference)].some(
+    ([, dec, hex]) =>
+      (dec !== undefined && !isXMLCodePoint(Number(dec))) ||
+      (hex !== undefined && !isXMLCodePoint(parseInt(hex, 16)))
+  );
+}
+
+function hasUnescapedAmpersand(value: string): boolean {
+  return value.replace(xmlReference, '').includes('&');
+}
+
+const namespaceAttributeRegex = /^[a-zA-Z_][\w.-]*:[a-zA-Z_][\w.-]*="[^"<>]*"$/;
+
+function rejectMaliciousNamespace(ns: string): void {
+  const lowerNs = ns.toLowerCase();
+  if (
+    lowerNs.includes('<script') ||
+    lowerNs.includes('javascript:') ||
+    lowerNs.includes('data:text/html')
+  ) {
+    throw new Error(
+      `Custom namespace contains potentially malicious content: ${ns.substring(0, 50)}`
+    );
+  }
+}
+
+function rejectMalformedNamespace(ns: string): void {
+  if (!namespaceAttributeRegex.test(ns)) {
+    throw new Error(
+      `Invalid namespace format (must be prefix:name="value", e.g., xmlns:prefix="uri" or xsi:schemaLocation="..."): ${ns.substring(0, 50)}`
+    );
+  }
+  if (hasInvalidXMLChars(ns) || hasInvalidCharReference(ns)) {
+    throw new Error(
+      `Custom namespace contains characters that XML does not allow: ${ns.substring(0, 50)}`
+    );
+  }
+  if (hasUnescapedAmpersand(ns)) {
+    throw new Error(
+      `Custom namespace contains an unescaped "&" (write it as &amp;): ${ns.substring(0, 50)}`
+    );
+  }
+}
+
+function validateNamespaceUse(xmlns: NSArgs, custom: string[]): void {
+  const names = new Set(
+    NAMESPACE_PREFIXES.filter((p) => xmlns[p]).map((p) => `xmlns:${p}`)
+  );
+  for (const ns of custom) {
+    const name = ns.slice(0, ns.indexOf('='));
+    if (names.has(name)) {
+      const builtIn = NAMESPACE_PREFIXES.find(
+        (p) => xmlns[p] && name === `xmlns:${p}`
+      );
+      throw new Error(
+        `Custom namespace declares ${name} more than once` +
+          (builtIn
+            ? `; remove it, or set xmlns.${builtIn} to false to replace the built-in declaration`
+            : '')
+      );
+    }
+    names.add(name);
+  }
+  for (const name of names) {
+    const prefix = name.slice(0, name.indexOf(':'));
+    // XML itself declares these two
+    if (
+      prefix !== 'xmlns' &&
+      prefix !== 'xml' &&
+      !names.has(`xmlns:${prefix}`)
+    ) {
+      throw new Error(
+        `Custom namespace uses undeclared prefix "${prefix}" in ${name}; add xmlns:${prefix}="uri"`
+      );
+    }
+  }
+}
+
+export function validateCustomNamespaces(xmlns: NSArgs): void {
+  const custom = xmlns.custom!;
+  if (!Array.isArray(custom)) {
+    throw new Error('Custom namespaces must be an array');
+  }
+
+  if (custom.length > LIMITS.MAX_CUSTOM_NAMESPACES) {
+    throw new Error(
+      `Too many custom namespaces: ${custom.length} exceeds limit of ${LIMITS.MAX_CUSTOM_NAMESPACES}`
+    );
+  }
+
+  for (const ns of custom) {
+    if (typeof ns !== 'string' || ns.length === 0) {
+      throw new Error('Custom namespace must be a non-empty string');
+    }
+
+    if (ns.length > LIMITS.MAX_NAMESPACE_LENGTH) {
+      throw new Error(
+        `Custom namespace exceeds maximum length of ${LIMITS.MAX_NAMESPACE_LENGTH} characters: ${ns.substring(0, 50)}...`
+      );
+    }
+
+    rejectMaliciousNamespace(ns);
+    rejectMalformedNamespace(ns);
+  }
+
+  validateNamespaceUse(xmlns, custom);
 }
 
 /**
