@@ -1,6 +1,5 @@
 import {
   Transform,
-  type TransformOptions,
   type TransformCallback,
   Readable,
   Writable,
@@ -12,6 +11,7 @@ import {
   type ErrorHandler,
   type Logger,
   type NSArgs,
+  type SitemapStreamOptions,
 } from './types.js';
 import { normalizeURL, toError } from './utils.js';
 import { resolveLogger, loggingErrorHandler } from './logger.js';
@@ -63,19 +63,7 @@ const getURLSetNs = (xmlns: NSArgs, xslURL?: string): string => {
 };
 
 export const closetag = '</urlset>';
-export interface SitemapStreamOptions extends TransformOptions {
-  hostname?: string;
-  level?: ErrorLevel;
-  lastmodDateOnly?: boolean;
-  xmlns?: NSArgs;
-  xslUrl?: string;
-  errorHandler?: ErrorHandler;
-  /**
-   * Receives validation warnings. Defaults to the console; pass `false` to
-   * silence. Ignored for validation when `errorHandler` is given.
-   */
-  logger?: Logger | false;
-}
+export type { SitemapStreamOptions };
 const defaultXMLNS: NSArgs = {
   news: true,
   xhtml: true,

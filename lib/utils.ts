@@ -16,7 +16,6 @@ import {
   Transform,
   PassThrough,
   type Duplex,
-  type ReadableOptions,
   type TransformOptions,
   Writable,
   finished,
@@ -33,6 +32,7 @@ import type {
   CharDataBuffer,
   CharDataHandlers,
   SitemapFileOptions,
+  ReadlineStreamOptions,
 } from './types.js';
 import { EnumYesNo } from './types.js';
 import { LIMITS } from './constants.js';
@@ -159,9 +159,7 @@ export function mergeStreams(
   return pipeInto(new PassThrough(options), ...streams);
 }
 
-export interface ReadlineStreamOptions extends ReadableOptions {
-  input: Readable;
-}
+export type { ReadlineStreamOptions };
 
 /**
  * Wraps node's ReadLine in a stream

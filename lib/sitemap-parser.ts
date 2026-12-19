@@ -1,10 +1,5 @@
 import type { QualifiedAttribute, QualifiedTag } from 'sax';
-import {
-  Readable,
-  Transform,
-  type TransformOptions,
-  type TransformCallback,
-} from 'node:stream';
+import { Readable, Transform, type TransformCallback } from 'node:stream';
 import { TagNames } from './types.js';
 import type {
   EnumYesNo,
@@ -14,6 +9,7 @@ import type {
   LinkItem,
   NewsItem,
   XMLToSitemapItemStreamOptions,
+  ObjectStreamToJSONOptions,
 } from './types.js';
 import {
   isValidChangeFreq,
@@ -653,9 +649,7 @@ export async function parseSitemap(xml: Readable): Promise<SitemapItem[]> {
   });
 }
 
-export interface ObjectStreamToJSONOptions extends TransformOptions {
-  lineSeparated: boolean;
-}
+export type { ObjectStreamToJSONOptions };
 
 const defaultObjectStreamOpts: ObjectStreamToJSONOptions = {
   lineSeparated: false,

@@ -1,5 +1,8 @@
-import { URL } from 'node:url';
-import type { TransformOptions } from 'node:stream';
+import type { WriteStream } from 'node:fs';
+import type { Readable, ReadableOptions, TransformOptions } from 'node:stream';
+import type { URL } from 'node:url';
+import type { SitemapStream } from './sitemap-stream.js';
+
 /**
  * How frequently the page is likely to change. This value provides general
  * information to search engines and may not correlate exactly to how often they crawl the page. Please note that the
@@ -525,4 +528,190 @@ export interface NSArgs {
   xhtml: boolean;
   image: boolean;
   custom?: string[];
+}
+
+export interface SitemapStreamOptions extends TransformOptions {
+  hostname?: string;
+  level?: ErrorLevel;
+  lastmodDateOnly?: boolean;
+  xmlns?: NSArgs;
+  xslUrl?: string;
+  errorHandler?: ErrorHandler;
+  /**
+   * Receives validation warnings. Defaults to the console; pass `false` to
+   * silence. Ignored for validation when `errorHandler` is given.
+   */
+  logger?: Logger | false;
+}
+
+export interface SitemapItemStreamOptions extends TransformOptions {
+  level?: ErrorLevel;
+}
+
+/**
+ * Options for the SitemapIndexStream
+ */
+export interface SitemapIndexStreamOptions extends TransformOptions {
+  /**
+   * Whether to output the lastmod date only (no time)
+   *
+   * @default false
+   */
+  lastmodDateOnly?: boolean;
+
+  /**
+   * How to handle errors in passed in urls
+   *
+   * @default ErrorLevel.WARN
+   */
+  level?: ErrorLevel;
+
+  /**
+   * URL to an XSL stylesheet to include in the XML
+   */
+  xslUrl?: string;
+
+  /**
+   * Receives warnings about invalid index items. Defaults to the console;
+   * pass `false` to silence.
+   */
+  logger?: Logger | false;
+}
+
+/**
+ * Callback function type for creating new sitemap streams when the item limit is reached.
+ *
+ * This function is called by SitemapAndIndexStream to create a new sitemap file when
+ * the current one reaches the item limit.
+ *
+ * @param i - The zero-based index of the sitemap file being created (0 for first sitemap,
+ *            1 for second, etc.)
+ * @returns A tuple containing:
+ *          - [0]: IndexItem or URL string to add to the sitemap index
+ *          - [1]: SitemapStream instance for writing sitemap items
+ *          - [2]: WriteStream where the sitemap will be piped (the stream will be
+ *                 awaited for 'finish' before creating the next sitemap)
+ *
+ * If other streams sit between the sitemap and the WriteStream, such as
+ * `createGzip()`, connect them with `pipeline()` from `node:stream` rather than
+ * `pipe()`, so a failure in any of them also fails the WriteStream.
+ *
+ * The index item is checked only after this callback returns. If it is
+ * rejected, the returned streams are destroyed, but a file the callback has
+ * already created stays on disk, so validate the URL (for example with
+ * `validateURL`) before opening the file.
+ *
+ * @example
+ * ```typescript
+ * const getSitemapStream = (i: number) => {
+ *   const sitemapStream = new SitemapStream();
+ *   const path = `./sitemap-${i}.xml`;
+ *   const writeStream = createWriteStream(path);
+ *   sitemapStream.pipe(writeStream);
+ *   return [`https://example.com/${path}`, sitemapStream, writeStream];
+ * };
+ * ```
+ *
+ * Internal: index.ts does not re-export it.
+ */
+export type getSitemapStreamFunc = (
+  i: number
+) => [IndexItem | string, SitemapStream, WriteStream];
+
+/**
+ * Options for the SitemapAndIndexStream
+ *
+ * @extends {SitemapIndexStreamOptions}
+ */
+export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions {
+  /**
+   * Max number of items in each sitemap XML file.
+   *
+   * When the limit is reached the current sitemap file will be closed,
+   * a wait for `finish` on the target write stream will happen,
+   * and a new sitemap file will be created.
+   *
+   * Must be an integer from 1 to 50,000.
+   *
+   * @default 45000
+   */
+  limit?: number;
+
+  /**
+   * Callback for SitemapIndexAndStream that creates a new sitemap stream for a given sitemap index.
+   *
+   * Called when a new sitemap file is needed.
+   *
+   * The write stream is the destination where the sitemap was piped.
+   * SitemapAndIndexStream will wait for the `finish` event on each sitemap's
+   * write stream before moving on to the next sitemap. This ensures that the
+   * contents of the write stream will be fully written before being used
+   * by any following operations (e.g. uploading, reading contents for unit tests).
+   *
+   * @param i - The index of the sitemap file
+   * @returns A tuple containing the index item to be written into the sitemap index, the sitemap stream, and the write stream for the sitemap pipe destination
+   */
+  getSitemapStream: getSitemapStreamFunc;
+}
+
+export interface ObjectStreamToJSONOptions extends TransformOptions {
+  lineSeparated: boolean;
+}
+
+export type IndexObjectStreamToJSONOptions = ObjectStreamToJSONOptions;
+
+/**
+ * Options for the simpleSitemapAndIndex function
+ */
+export interface SimpleSitemapAndIndexOptions {
+  /**
+   * The hostname for all URLs
+   * Must be a valid http:// or https:// URL
+   */
+  hostname: string;
+  /**
+   * The hostname for the sitemaps if different than hostname
+   * Must be a valid http:// or https:// URL
+   */
+  sitemapHostname?: string;
+  /**
+   * The urls you want to make a sitemap out of.
+   * Can be an array of items, a file path string, a Readable stream, or an array of strings
+   */
+  sourceData: SitemapItemLoose[] | string | Readable | string[];
+  /**
+   * Where to write the sitemaps and index
+   * Must be a relative path without path traversal sequences
+   */
+  destinationDir: string;
+  /**
+   * Where the sitemaps are relative to the hostname. Defaults to root.
+   * Must not contain path traversal sequences
+   */
+  publicBasePath?: string;
+  /**
+   * How many URLs to write before switching to a new file
+   * Must be between 1 and 50,000 per sitemaps.org spec
+   * @default 45000
+   */
+  limit?: number;
+  /**
+   * Whether to compress the written files
+   * @default true
+   */
+  gzip?: boolean;
+  /**
+   * Optional URL to an XSL stylesheet
+   * Must be a valid http:// or https:// URL
+   */
+  xslUrl?: string;
+  /**
+   * Receives validation warnings from the sitemap and index streams.
+   * Defaults to the console; pass `false` to silence.
+   */
+  logger?: Logger | false;
+}
+
+export interface ReadlineStreamOptions extends ReadableOptions {
+  input: Readable;
 }
