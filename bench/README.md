@@ -6,7 +6,7 @@
 npm run test:memory
 ```
 
-The command runs each script in `scenarios/` under three limits. Each limit
+The command uses the scripts in `scenarios/` to check three limits. Each limit
 catches a fault that the others miss:
 
 | Limit | Fails when a pipeline |

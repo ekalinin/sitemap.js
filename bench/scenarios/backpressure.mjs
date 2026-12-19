@@ -1,9 +1,10 @@
 import { Writable } from 'node:stream';
-import { setImmediate } from 'node:timers/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { setupScenario } from '../lib/scenario.mjs';
 
 const ACCEPT_LIMIT = 3000;
 const IDLE_TURNS = 20;
+const TURN_MS = 5;
 
 const { lib, size, level } = await setupScenario({
   defaultSize: ACCEPT_LIMIT,
@@ -26,7 +27,7 @@ async function accepted(stream, makeChunk) {
   for (let last = -1; last !== count;) {
     last = count;
     for (let turn = 0; turn < IDLE_TURNS; turn++) {
-      await setImmediate();
+      await sleep(TURN_MS);
     }
   }
   return count;
