@@ -47,6 +47,11 @@
 - `SitemapAndIndexStream` fails with `ERR_STREAM_PREMATURE_CLOSE` when a
   sitemap's write stream is destroyed after `end()` but before its data is
   written. It used to report success and leave an empty or truncated file.
+- `xmlLint` rejects with the error of a stream that fails, such as a missing
+  file. It used to crash the process. `sitemap --validate missing.xml` now
+  prints the error on one line and exits with code 2.
+- `streamToPromise` rejects with `ERR_STREAM_PREMATURE_CLOSE` if the stream is
+  destroyed before it ends. It used to never settle.
 
 ## 10.0.0 - 2026-10-19
 

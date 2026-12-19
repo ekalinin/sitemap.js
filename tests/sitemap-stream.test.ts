@@ -279,6 +279,18 @@ describe('sitemap stream', () => {
     );
   });
 
+  it(
+    'streamToPromise rejects when the stream closes before it ends',
+    { timeout: 5000 },
+    async () => {
+      const stream = new Readable({ read(): void {} });
+      setImmediate(() => stream.destroy());
+      await assert.rejects(streamToPromise(stream), {
+        code: 'ERR_STREAM_PREMATURE_CLOSE',
+      });
+    }
+  );
+
   it('streamToPromise propagates error on read stream', async () => {
     await assert.rejects(
       streamToPromise(
