@@ -52,7 +52,8 @@
   to crash the process, even if the caller handled errors on the returned
   stream. `simpleSitemapAndIndex` crashed the process for the same reason, and
   now rejects. `sitemap missing.txt` prints the error on one line instead of a
-  stack trace.
+  stack trace. They also fail with `ERR_STREAM_PREMATURE_CLOSE` if an input is
+  destroyed before it ends. The returned stream used to never end.
 - With `mergeStreams`, handle errors on the stream that it returns. A listener
   on the input is no longer enough: an input error that nothing handles on the
   merged stream crashes the process.
