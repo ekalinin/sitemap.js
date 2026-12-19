@@ -107,7 +107,7 @@ export class InvalidAttrValue extends Error {
   }
 }
 
-// InvalidAttr is only thrown when attrbuilder is called incorrectly internally
+// Nothing throws InvalidAttr now. It stays because index.ts exports it.
 /* istanbul ignore next */
 export class InvalidAttr extends Error {
   constructor(key: string) {

@@ -10,6 +10,7 @@ sitemap.js is a TypeScript library and CLI tool for generating sitemap XML files
 
 ### Where to Add New Code
 
+- **New video, image or news field?** → Add to [lib/types.ts](lib/types.ts), then add its row to [lib/item-fields.ts](lib/item-fields.ts). See the `add-sitemap-field` skill, which also covers `<url>`-level fields
 - **New constant or limit?** → Add to [lib/constants.ts](lib/constants.ts) (import from here everywhere)
 - **New type guard, or validation logic in a function with another name?** → Add to [lib/validation.ts](lib/validation.ts). Lint recognizes only names such as `isValidDate` and `validateDate`
 - **New utility function?** → Add to [lib/utils.ts](lib/utils.ts)
@@ -23,8 +24,6 @@ sitemap.js is a TypeScript library and CLI tool for generating sitemap XML files
 2. **DON'T break backward compatibility** - Use re-exports if moving code between files
 3. **DO update [index.ts](index.ts)** if adding new public API functions or types. It lists the public types from `lib/types.ts` by name, so a new type stays internal until you add it there
 
-To add a new field to sitemap items, see the `add-sitemap-field` skill.
-
 ### Rules that a check enforces
 
 | Rule | Enforced by |
@@ -37,6 +36,7 @@ To add a new field to sitemap items, see the `add-sitemap-field` skill.
 | Declare functions named `isValid...` or `validate...` in [lib/validation.ts](lib/validation.ts). Lint misses class methods | `npm run lint` |
 | In [lib/types.ts](lib/types.ts), import with `import type` only, so that it loads no other module | `npm run lint` |
 | Import only from earlier in this order: `types`, `constants` and `errors`, `logger`, `validation`, `sitemap-xml`, `utils`, then every other file in `lib/`. Lint misses `import()`, and a cycle between files in the last group | `npm run lint` |
+| Give each field and attribute in `VideoItem`, `Img` and `NewsItem` one row in [lib/item-fields.ts](lib/item-fields.ts) that fits its type. The writer and the parser both use that row | `npm run build`, [tests/item-fields.types.ts](tests/item-fields.types.ts) |
 | End relative imports with `.js`: `import { foo } from './types.js'` | `npm run build` |
 
 The rules for streams and options cover `lib/` and `cli.ts`. The rules for where code goes cover only `lib/`. If a line is a correct exception, disable the rule for that line and give the reason after `--`.
@@ -97,7 +97,9 @@ The codebase is organized around **separation of concerns** and **single source 
 
 3. **Validation in [lib/validation.ts](lib/validation.ts)**: All validation logic centralized. Easy to find, test, and maintain security rules.
 
-4. **Clear file boundaries**: Each file has ONE responsibility. You know exactly where to look for specific functionality.
+4. **Fields in [lib/item-fields.ts](lib/item-fields.ts)**: One row says how a video, image or news field is written and parsed, so the writer and the parser cannot disagree about which fields exist.
+
+5. **Clear file boundaries**: Each file has ONE responsibility. You know exactly where to look for specific functionality.
 
 ### Key Principles
 
