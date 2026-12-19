@@ -6,6 +6,7 @@ import {
   TagNames,
 } from './types.js';
 import { LIMITS } from './constants.js';
+import { ctag, otag } from './sitemap-xml.js';
 import {
   isAllowDeny,
   isPriceType,
@@ -57,7 +58,7 @@ type Field<T, K extends ElementKey<T>> = {
         attrs: { [A in AttrKey<T, K>]-?: Read<NonNullable<T[A]>> };
       });
 
-type AnyField = Omit<FieldRow, 'part' | 'key' | 'attrs'> & {
+type AnyField = Omit<FieldRow, 'part' | 'key' | 'attrs' | 'open' | 'close'> & {
   attrs?: Record<string, Read<unknown>>;
 };
 
@@ -70,6 +71,9 @@ interface FieldRow {
   toText?: (value: unknown) => string;
   fixedAttrs?: Record<string, string>;
   attrs?: { key: string; name: string; read: Read<unknown> }[];
+  /** The tags of an element without attributes, built once for speed */
+  open: string;
+  close: string;
 }
 
 /**
@@ -97,6 +101,8 @@ export function fieldRows<T>(
           name: attrKey.slice(key.length + 1),
           read,
         })),
+      open: otag(field.tag),
+      close: ctag(field.tag),
     })
   );
 }
