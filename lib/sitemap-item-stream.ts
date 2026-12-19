@@ -12,7 +12,7 @@ import {
   PUBLICATION_FIELDS,
   VIDEO_FIELDS,
 } from './item-fields.js';
-import { element, otag, ctag } from './sitemap-xml.js';
+import { element, otag, ctag, text } from './sitemap-xml.js';
 import { toError } from './utils.js';
 import { getLinkHreflang } from './validation.js';
 
@@ -22,8 +22,9 @@ function pushFields(
   rows: typeof VIDEO_FIELDS,
   values: StringObj
 ): void {
-  for (const { key, tag, write, toText, attrs, fixedAttrs } of rows) {
-    const value = values[key];
+  for (const row of rows) {
+    const { tag, write, toText, attrs, fixedAttrs } = row;
+    const value = values[row.key];
     if (write === 'each') {
       if (value && value.length > 0) {
         for (const entry of value) {
@@ -40,9 +41,13 @@ function pushFields(
     ) {
       continue;
     }
-    const text = toText ? toText(value) : value;
+    const content = toText ? toText(value) : value;
     if (!attrs && !fixedAttrs) {
-      parts.push(element(tag, text));
+      parts.push(
+        typeof content === 'string'
+          ? row.open + text(content) + row.close
+          : element(tag, content)
+      );
       continue;
     }
     const attributes: StringObj = { ...fixedAttrs };
@@ -51,7 +56,7 @@ function pushFields(
         attributes[attr.name] = values[attr.key];
       }
     }
-    parts.push(element(tag, attributes, text));
+    parts.push(element(tag, attributes, content));
   }
 }
 
