@@ -328,7 +328,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
    * @throws {InvalidLimitError} If `limit` is not an integer from 1 to 50,000
    */
   constructor(opts: SitemapAndIndexStreamOptions) {
-    super({ ...opts, objectMode: true });
+    super(opts);
     this.itemsWritten = 0;
     this.getSitemapStream = opts.getSitemapStream;
     this.limit = opts.limit ?? DEFAULT_SITEMAP_ITEM_LIMIT;
