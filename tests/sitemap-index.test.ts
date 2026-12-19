@@ -5,7 +5,8 @@ import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   existsSync,
-  unlinkSync,
+  mkdtempSync,
+  rmSync,
   createWriteStream,
   createReadStream,
 } from 'node:fs';
@@ -20,16 +21,6 @@ import { promisify } from 'node:util';
 import { ErrorLevel, type IndexItem } from '../dist/lib/types.js';
 
 const finished = promisify(finishedCallback);
-
-function removeFilesArray(files: string[]): void {
-  if (files && files.length) {
-    files.forEach(function (file) {
-      if (existsSync(file)) {
-        unlinkSync(file);
-      }
-    });
-  }
-}
 
 const xmlDef = '<?xml version="1.0" encoding="UTF-8"?>';
 
@@ -440,26 +431,11 @@ describe('sitemapAndIndex', () => {
   let targetFolder: string;
 
   beforeEach(() => {
-    targetFolder = tmpdir();
-    removeFilesArray([
-      resolve(targetFolder, `./sitemap-0.xml`),
-      resolve(targetFolder, `./sitemap-1.xml`),
-      resolve(targetFolder, `./sitemap-2.xml`),
-      resolve(targetFolder, `./sitemap-3.xml`),
-      resolve(targetFolder, `./sitemap-4.xml`),
-      resolve(targetFolder, `./sitemap-index.xml`),
-    ]);
+    targetFolder = mkdtempSync(join(tmpdir(), 'sitemap-index-'));
   });
 
   afterEach(() => {
-    removeFilesArray([
-      resolve(targetFolder, `./sitemap-0.xml`),
-      resolve(targetFolder, `./sitemap-1.xml`),
-      resolve(targetFolder, `./sitemap-2.xml`),
-      resolve(targetFolder, `./sitemap-3.xml`),
-      resolve(targetFolder, `./sitemap-4.xml`),
-      resolve(targetFolder, `./sitemap-index.xml`),
-    ]);
+    rmSync(targetFolder, { recursive: true, force: true });
   });
 
   it('writes both a sitemap and index', async () => {
