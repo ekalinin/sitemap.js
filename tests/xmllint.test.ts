@@ -1,4 +1,5 @@
 import { describe, it } from 'node:test';
+import type { ExecFileException } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { xmlLint } from '../dist/lib/xmllint.js';
 import {
@@ -135,6 +136,13 @@ WXS schema all.xsd failed to compile
       assert.rejects(xmlLint(xml), (rejection: unknown[]) => {
         assert.strictEqual(rejection.length, 2, String(rejection[0]));
         assert.doesNotMatch(String(rejection[1]), /^.*control\.xml validates/);
+        const { message, stack, code, cmd } = rejection[0] as ExecFileException;
+        for (const text of [message, stack]) {
+          assert.doesNotMatch(String(text), /schema.control\.xml validates/);
+        }
+        assert.ok(message.endsWith(String(rejection[1])), message);
+        assert.ok(code === 1 || code === 3, String(code));
+        assert.match(String(cmd), /^xmllint /);
         return true;
       });
 
