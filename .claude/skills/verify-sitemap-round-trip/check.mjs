@@ -20,10 +20,6 @@ const KNOWN_FINDINGS = [
     key: /^read-back \| values \| (video|news)\.(expiration|publication)_date = "(2012|2012-07|2012-07-16T19:20(Z|\+08:00)|2012-07-16T19:20:30\.45?Z|yesterday)"$/,
   },
   {
-    name: 'the parser drops or cuts values over a limit that the writer does not check',
-    key: /^read-back \| sizes \| (img\.(caption|title), characters = 513|img\.geoLocation, characters = 65537|news\.title, characters = 201|news\.publication\.name, characters = 257|img, elements = 1001|(video|links), elements = 101)$/,
-  },
-  {
     name: 'the writer accepts video numbers that the parser reads as another number',
     key: /^read-back \| values \| (video\.duration = 1\.5|video\.view_count = (1\.5|1e\+21))$/,
   },
@@ -144,6 +140,22 @@ const VARIANTS = [
     find: "write: 'ifTruthyOrZero',",
     replace: "write: 'ifTruthy',",
     group: 'values',
+    property: 'read-back',
+  },
+  {
+    name: 'the writer allows one news title character too many',
+    file: 'lib/validation.js',
+    find: 'title: LIMITS.MAX_NEWS_TITLE_LENGTH',
+    replace: 'title: LIMITS.MAX_NEWS_TITLE_LENGTH + 1',
+    group: 'sizes',
+    property: 'read-back',
+  },
+  {
+    name: 'the writer does not check the number of images, videos, and links',
+    file: 'lib/validation.js',
+    find: 'if (Array.isArray(list) && list.length > max) {',
+    replace: 'if (false) {',
+    group: 'sizes',
     property: 'read-back',
   },
   {
@@ -936,6 +948,13 @@ const GROUPS = {
       text('video.category', 256),
       text('news.title', 200),
       text('news.publication.name', 256),
+      text('news.keywords', 65536),
+      text('video.uploader', 65536),
+      [
+        'video.tag, characters',
+        65536,
+        (n) => withField(fieldNamed('video.tag'), ['x', fill(n)]),
+      ],
       [
         'video.tag, elements',
         32,

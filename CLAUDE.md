@@ -37,6 +37,7 @@ sitemap.js is a TypeScript library and CLI tool for generating sitemap XML files
 | In [lib/types.ts](lib/types.ts), import with `import type` only, so that it loads no other module | `npm run lint` |
 | Import only from earlier in this order: `types`, `constants` and `errors`, `logger`, `validation`, `sitemap-xml`, `utils`, then every other file in `lib/`. Lint misses `import()`, and a cycle between files in the last group | `npm run lint` |
 | Give each field and attribute in `VideoItem`, `Img` and `NewsItem` one row in [lib/item-fields.ts](lib/item-fields.ts) that fits its type. The writer and the parser both use that row | `npm run build`, [tests/item-fields.types.ts](tests/item-fields.types.ts) |
+| Where a row in [lib/item-fields.ts](lib/item-fields.ts) limits the length of text, report the same limit in `validateSMIOptions`. Take both from `LIMITS` | [tests/field-rules.test.ts](tests/field-rules.test.ts) |
 | End relative imports with `.js`: `import { foo } from './types.js'` | `npm run build` |
 
 The rules for streams and options cover `lib/` and `cli.ts`. The rules for where code goes cover only `lib/`. If a line is a correct exception, disable the rule for that line and give the reason after `--`.

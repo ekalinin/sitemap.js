@@ -8,14 +8,27 @@ import {
   LIMITS,
   SitemapStream,
   XMLToSitemapItemStream,
+  normalizeURL,
   streamToPromise,
+  validateSMIOptions,
   type SitemapItem,
   type SitemapItemLoose,
   type VideoItemLoose,
 } from '../dist/index.js';
+import {
+  IMAGE_FIELDS,
+  NEWS_FIELDS,
+  PUBLICATION_FIELDS,
+  VIDEO_FIELDS,
+} from '../dist/lib/item-fields.js';
 
 const url = 'https://example.com/';
 const video = { thumbnail_loc: url, title: 'title', description: 'text' };
+const news = {
+  publication: { name: 'name', language: 'en' },
+  publication_date: '2024-01-02',
+  title: 'title',
+};
 const withVideo = (extra: Partial<VideoItemLoose>): SitemapItemLoose => ({
   url,
   video: { ...video, ...extra },
@@ -111,5 +124,109 @@ describe('player_loc:allow_embed', () => {
       const parsed = (await parse(xml)).item;
       assert.strictEqual(parsed.video[0]['player_loc:allow_embed'], text);
     }
+  });
+});
+
+describe('size limits', () => {
+  const characters = Object.entries(LIMITS)
+    .filter(([name]) => name.endsWith('_LENGTH'))
+    .map(([, max]) => max as number);
+  const many = <T>(length: number, entry: T): T[] => Array(length).fill(entry);
+
+  const itemWith: Record<
+    string,
+    (key: string, value: string) => SitemapItemLoose
+  > = {
+    video: (key, value) => withVideo({ [key]: value }),
+    image: (key, value) => ({ url, img: { url, [key]: value } }),
+    news: (key, value) => ({ url, news: { ...news, [key]: value } }),
+    publication: (key, value) => ({
+      url,
+      news: { ...news, publication: { ...news.publication, [key]: value } },
+    }),
+  };
+  const fields = [
+    ...VIDEO_FIELDS,
+    ...IMAGE_FIELDS,
+    ...PUBLICATION_FIELDS,
+    ...NEWS_FIELDS,
+  ];
+
+  for (const { part, key, tag, read } of fields) {
+    it(`${tag} is rejected at each length that the parser drops or cuts`, () => {
+      for (const max of characters) {
+        const text = 'x'.repeat(max + 1);
+        let tooLong = text.length > LIMITS.MAX_PARSER_CHAR_DATA_LENGTH;
+        read(text, (message) => {
+          tooLong ||= message.includes('exceeds max length');
+        });
+        if (!tooLong) continue;
+        const item = itemWith[part](
+          key,
+          key === 'url' ? url.padEnd(text.length, 'x') : text
+        );
+        assert.throws(
+          () => validateSMIOptions(normalizeURL(item), ErrorLevel.THROW),
+          `${text.length} characters`
+        );
+      }
+    });
+  }
+
+  it('are the same for the validator and the parser', async () => {
+    const { image, news: newsWith, publication, video: video_ } = itemWith;
+    const text = (n: number): string => 'x'.repeat(n);
+    const { MAX_PARSER_CHAR_DATA_LENGTH: anyElement } = LIMITS;
+    const cases: [string, number, (size: number) => SitemapItemLoose][] = [
+      ['news:title', 200, (n) => newsWith('title', text(n))],
+      ['news:name', 256, (n) => publication('name', text(n))],
+      ['image:caption', 512, (n) => image('caption', text(n))],
+      ['image:title', 512, (n) => image('title', text(n))],
+      ['image:geo_location', anyElement, (n) => image('geoLocation', text(n))],
+      ['video:uploader', anyElement, (n) => video_('uploader', text(n))],
+      ['video:tag', anyElement, (n) => withVideo({ tag: ['a', text(n)] })],
+      ['news:keywords', anyElement, (n) => newsWith('keywords', text(n))],
+      ['img', 1000, (n) => ({ url, img: many(n, { url }) })],
+      ['video', 100, (n) => ({ url, video: many(n, video) })],
+      ['links', 100, (n) => ({ url, links: many(n, { url, lang: 'en' }) })],
+    ];
+    for (const [field, max, make] of cases) {
+      const { item } = await parse(await write(make(max)));
+      assert.strictEqual(await write(item), await write(make(max)), field);
+
+      const unit = /^\w+$/.test(field) ? 'entries' : 'characters';
+      await assert.rejects(write(make(max + 1)), {
+        name: 'InvalidFieldSize',
+        message: `${url}: ${field} has ${max + 1} ${unit}, but the limit is ${max}`,
+      });
+      const xml = await write(make(max + 1), ErrorLevel.WARN);
+      await assert.rejects(parse(xml), /exceeds max length|has too many/);
+    }
+  });
+
+  it('do not count white space that the parser trims', async () => {
+    const title = 'x'.repeat(LIMITS.MAX_NEWS_TITLE_LENGTH);
+    const { item } = await parse(
+      await write({ url, news: { ...news, title: ` ${title}\n` } })
+    );
+    assert.strictEqual(item.news?.title, title);
+  });
+
+  it('count white space where the parser cannot trim it in time', async () => {
+    const caption = 'x'.padEnd(LIMITS.MAX_PARSER_CHAR_DATA_LENGTH + 1);
+    await assert.rejects(write({ url, img: { url, caption } }), {
+      message: `${url}: image:caption has 65537 characters, but the limit is 65536`,
+    });
+  });
+
+  it('do not apply to attributes or to fields that are not written', async () => {
+    const long = 'x'.repeat(LIMITS.MAX_PARSER_CHAR_DATA_LENGTH + 1);
+    await write(
+      withVideo({
+        uploader: 'u',
+        'uploader:info': long,
+        transcript: long,
+      } as Partial<VideoItemLoose>)
+    );
   });
 });

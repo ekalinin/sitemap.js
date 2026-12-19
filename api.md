@@ -385,6 +385,8 @@ smis.end()
 |ampLink|string|`http://ampproject.org/article.amp.html`||
 |cdata|boolean|true|wrap url in cdata xml escape|
 
+A URL can have at most 1,000 images, 100 videos and 100 links, and the text of one element at most 65,536 characters. Over a limit, `SitemapStream` warns or throws, depending on its `level`, and the parser drops the text or the extra entries.
+
 ## SitemapImage
 
 Sitemap image
@@ -393,8 +395,8 @@ Sitemap image
 |Option|Type|eg|Description|
 |------|----|--|-----------|
 |url|string|`http://example.com/image.jpg`|The URL of the image.|
-|caption|string - optional|'Here we did the stuff'|The caption of the image.|
-|title|string - optional|'Star Wars EP IV'|The title of the image.|
+|caption|string - optional|'Here we did the stuff'|The caption of the image. Maximum 512 characters.|
+|title|string - optional|'Star Wars EP IV'|The title of the image. Maximum 512 characters.|
 |geoLocation|string - optional|'Limerick, Ireland'|The geographic location of the image.|
 |license|string - optional|`http://example.com/license.txt`|A URL to the license of the image.|
 
@@ -405,7 +407,7 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |Option|Type|eg|Description|
 |------|----|--|-----------|
 |thumbnail_loc|string|`"https://rtv3-img-roosterteeth.akamaized.net/store/0e841100-289b-4184-ae30-b6a16736960a.jpg/sm/thumb3.jpg"`|A URL pointing to the video thumbnail image file|
-|title|string|'2018:E6 - GoldenEye: Source'|The title of the video. |
+|title|string|'2018:E6 - GoldenEye: Source'|The title of the video. Maximum 100 characters.|
 |description|string|'We play gun game in GoldenEye: Source with a good friend of ours. His name is Gruchy. Dan Gruchy.'|A description of the video. Maximum 2048 characters. |
 |content_loc|string - optional|`"http://streamserver.example.com/video123.mp4"`|A URL pointing to the actual video media file. Should be one of the supported formats. HTML is not a supported format. Flash is allowed, but no longer supported on most mobile platforms, and so may be indexed less well. Must not be the same as the `<loc>` URL.|
 |player_loc|string - optional|`"https://roosterteeth.com/embed/rouletsplay-2018-goldeneye-source"`|A URL pointing to a player for a specific video. Usually this is the information in the src element of an `<embed>` tag. Must not be the same as the `<loc>` URL|
@@ -452,10 +454,10 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |------|----|--|-----------|
 |access|string - 'Registration' \| 'Subscription'| 'Registration' - optional||
 |publication| object|see following options||
-|publication['name']| string|'The Example Times'|The `<name>` is the name of the news publication. It must exactly match the name as it appears on your articles on news.google.com, except for anything in parentheses.|
+|publication['name']| string|'The Example Times'|The `<name>` is the name of the news publication. It must exactly match the name as it appears on your articles on news.google.com, except for anything in parentheses. Maximum 256 characters.|
 |publication['language']|string|'en'|The `<language>` is the language of your publication. Use an ISO 639 language code (2 or 3 letters).|
 |genres|string - optional|'PressRelease, Blog'||
 |publication_date|string|'2008-12-23'|Article publication date in W3C format, using either the "complete date" (YYYY-MM-DD) format or the "complete date plus hours, minutes, and seconds"|
-|title|string|'Companies A, B in Merger Talks'|The title of the news article.|
+|title|string|'Companies A, B in Merger Talks'|The title of the news article. Maximum 200 characters.|
 |keywords|string - optional|"business, merger, acquisition, A, B"||
 |stock_tickers|string - optional|"NASDAQ:A, NASDAQ:B"||

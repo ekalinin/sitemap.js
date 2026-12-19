@@ -200,6 +200,18 @@ export class InvalidVideoYesNo extends Error {
 }
 
 /**
+ * A field has more text, or a list more entries, than the parsers keep.
+ * `size` includes the unit, such as `201 characters`.
+ */
+export class InvalidFieldSize extends Error {
+  constructor(url: string, field: string, size: string, max: number) {
+    super(`${url}: ${field} has ${size}, but the limit is ${max}`);
+    this.name = 'InvalidFieldSize';
+    Error.captureStackTrace(this, InvalidFieldSize);
+  }
+}
+
+/**
  * An alternate link has no `lang` or `hreflang`
  */
 export class InvalidLinkHreflang extends Error {

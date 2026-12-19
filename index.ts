@@ -41,6 +41,7 @@ export {
   InvalidVideoCategory,
   InvalidVideoFamilyFriendly,
   InvalidVideoYesNo,
+  InvalidFieldSize,
   InvalidLinkHreflang,
   InvalidVideoRestriction,
   InvalidVideoRestrictionRelationship,
