@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { join } from 'node:path';
@@ -180,7 +180,10 @@ async function copyRepo() {
   });
   for (const file of new Set(files.split('\0'))) {
     const source = join(REPO_ROOT, file);
-    if (file && existsSync(source)) await cp(source, join(COPY, file));
+    const stats = lstatSync(source, { throwIfNoEntry: false });
+    // Git lists a nested repository or a submodule as a folder.
+    if (!stats || stats.isDirectory()) continue;
+    await cp(source, join(COPY, file), { verbatimSymlinks: true });
   }
   await git('init --quiet');
   await git('add --all');

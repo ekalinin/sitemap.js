@@ -114,9 +114,9 @@ code is 1 if any of them differ.
 
 The planted slowdown repeats work that the library already does, so it scales
 with the machine: about 25% on an Apple M5 Pro and 20% on hosted Linux runners.
-One extra parse is only 10% to 12% on those runners. The smallest slowdown that
-20 rounds catch 90% of the time there is 4.6% to 11.5%, so noise could have
-decided that verdict.
+One extra parse is only 10% to 12% on those runners. At the default threshold
+of 2%, the smallest slowdown that 20 rounds catch there 90% of the time is 4.6%
+to 11.5%, so noise could have decided that verdict.
 
 A run takes about 1.3 minutes on an Apple M5 Pro, and 2.5 to 4 minutes on a
 hosted Linux runner.
