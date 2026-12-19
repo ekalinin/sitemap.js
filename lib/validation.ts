@@ -700,22 +700,22 @@ function validate(
   url: string,
   report: Report
 ): void {
-  Object.keys(subject).forEach((key): void => {
+  for (const key of Object.keys(subject)) {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore
     const val = subject[key];
-    if (validators[key] && !validators[key].test(val)) {
-      report(new InvalidAttrValue(key, val, validators[key], url));
+    const validator = validators[key];
+    if (validator && !validator.test(val)) {
+      report(new InvalidAttrValue(key, val, validator, url));
     }
-    const max = maxLengths[key] ?? MAX_TEXT;
-    if (typeof val === 'string' && val.length > max) {
+    if (typeof val === 'string' && val.length > (maxLengths[key] ?? MAX_TEXT)) {
       const tag = `${tagPrefix}:${key}`;
       // Attributes have no limit, and other properties are not written
       if (tag in TagNames) {
-        checkLength(tag, val, max, url, report);
+        checkLength(tag, val, maxLengths[key] ?? MAX_TEXT, url, report);
       }
     }
-  });
+  }
 }
 
 // Default for direct validateSMIOptions() calls: warn through the console
