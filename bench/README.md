@@ -46,6 +46,23 @@ compare numbers from different machines.
 To add a scenario, add a script to `scenarios/` and an entry to `SCENARIOS` in
 `compare.mjs`.
 
+## Read the pull request report
+
+GitHub Actions runs `bench:compare` on each pull request that changes the
+library, its dependencies, its build settings, or the benchmarks. To read the
+report, open the **Benchmark** check and select **Summary**.
+
+The job compares the base branch with the result of merging the pull request,
+on one runner, with 20 rounds and a 5% threshold. It only reports: a regression
+leaves the job green. A red job means that a build or a scenario failed.
+
+Hosted runners are noisy:
+
+- They miss changes under about 7% to 15%, so "no change" doesn't rule out a
+  smaller one. To look for it, run `bench:compare` on your own machine.
+- Before you act on a regression or an improvement, reproduce it on your own
+  machine.
+
 ## Check that streaming uses bounded memory
 
 ```bash
