@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { XMLLintUnavailable } from './errors.js';
 import { findUp } from './utils.js';
 
@@ -47,11 +48,13 @@ function toRejection(error: Error, stderr: string): [Error, string?] {
       schemaMessages
     )?.[1];
   if (address) {
+    const problem = /^https?:/.test(address)
+      ? 'could not be downloaded. Validation needs network access.'
+      : 'could not be loaded.';
     return [
-      new Error(
-        `Could not validate: the schema ${address} could not be downloaded. Validation needs network access.`,
-        { cause: error }
-      ),
+      new Error(`Could not validate: the schema ${address} ${problem}`, {
+        cause: error,
+      }),
     ];
   }
   if (!control) {
@@ -73,7 +76,7 @@ function toRejection(error: Error, stderr: string): [Error, string?] {
  * @param xml what you want validated (string or Readable stream)
  * @return {Promise<void>} resolves on valid. Rejects with [error, stderr] when
  * the xml is invalid, or with [error] alone when validation could not run
- * (xmllint missing or not executable, a schema not found or not downloaded, or
+ * (xmllint missing or not executable, a schema not found or not loaded, or
  * the stream failed).
  */
 export function xmlLint(xml: string | Readable): Promise<void> {
@@ -89,7 +92,7 @@ export function xmlLint(xml: string | Readable): Promise<void> {
     }
     const args = [
       '--schema',
-      schema,
+      pathToFileURL(schema).href, // A path with #, ? or % breaks its imports
       '--noout',
       join(dirname(schema), 'control.xml'), // See toRejection
       '-', // Always read from stdin for security

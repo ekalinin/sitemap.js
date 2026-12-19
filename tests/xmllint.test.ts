@@ -3,6 +3,7 @@ import type { ExecFileException } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { xmlLint } from '../dist/lib/xmllint.js';
 import {
+  cpSync,
   readFileSync,
   createReadStream,
   mkdtempSync,
@@ -213,6 +214,56 @@ WXS schema all.xsd failed to compile
         await rejectsAsInvalid(
           `<!DOCTYPE urlset [<!ENTITY % e SYSTEM "${pathToFileURL(entity)}"> %e;]>${invalid}`
         );
+      });
+    });
+  });
+
+  describe('when installed in another folder', { skip }, () => {
+    const valid = readFileSync('./schema/control.xml', 'utf8');
+
+    // Runs xmlLint from a copy of the package in a folder called `name`
+    const withInstall = async (
+      name: string,
+      run: (lint: typeof xmlLint, root: string) => Promise<void>
+    ): Promise<void> => {
+      const dir = mkdtempSync(join(tmpdir(), 'sitemap-install-'));
+      const root = join(dir, name);
+      const catalog = process.env.XML_CATALOG_FILES;
+      try {
+        for (const path of ['dist/lib', 'schema', 'package.json']) {
+          cpSync(path, join(root, path), { recursive: true });
+        }
+        process.env.XML_CATALOG_FILES = writeSchemaCatalog(dir);
+        const url = pathToFileURL(join(root, 'dist/lib/xmllint.js')).href;
+        await run((await import(url)).xmlLint, root);
+      } finally {
+        if (catalog === undefined) {
+          delete process.env.XML_CATALOG_FILES;
+        } else {
+          process.env.XML_CATALOG_FILES = catalog;
+        }
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    for (const name of ['a b', 'a#b', 'a%41', 'a?b']) {
+      it(
+        `resolves for a valid sitemap: ${name}`,
+        { skip: name.includes('?') && platform() === 'win32' },
+        () => withInstall(name, (lint) => lint(valid))
+      );
+    }
+
+    it('names a local schema that does not load, without blaming the network', async () => {
+      await withInstall('package', async (lint, root) => {
+        rmSync(join(root, 'schema/sitemap.xsd'));
+        await assert.rejects(lint(valid), (rejection: unknown[]) => {
+          assert.strictEqual(rejection.length, 1);
+          const { message } = rejection[0] as Error;
+          assert.match(message, /sitemap\.xsd could not be loaded/);
+          assert.doesNotMatch(message, /download|network/);
+          return true;
+        });
       });
     });
   });
