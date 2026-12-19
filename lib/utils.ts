@@ -18,9 +18,8 @@ import {
   type Duplex,
   type ReadableOptions,
   type TransformOptions,
-  type Writable,
+  Writable,
 } from 'node:stream';
-import { finished } from 'node:stream/promises';
 import { createInterface, Interface } from 'node:readline';
 import { createGzip } from 'node:zlib';
 import { URL } from 'node:url';
@@ -92,36 +91,46 @@ export function createCharDataBuffer({
 }
 
 /**
- * Pipes every source into `dest` and returns `dest`, for a function that
- * returns a stream. `dest` ends after the last source ends, and fails with the
- * first error of any source. The sources are destroyed if `dest` is.
- *
- * Use `pipeline()` instead when no stream is returned. It keeps its own
- * `'error'` listener on a returned stream, so an error that the caller does not
- * handle would disappear instead of crashing the process.
+ * Pipes every source into `dest` and returns `dest`. For a function that
+ * returns a stream: `pipeline()` keeps an `'error'` listener on its last
+ * stream, so returning that one would hide errors the caller doesn't handle.
  */
 export function pipeInto<T extends Duplex>(dest: T, ...sources: Readable[]): T {
-  Promise.all(
-    sources.map((source) => finished(source, { writable: false }))
-  ).then(
-    () => dest.end(),
-    (err: Error) => dest.destroy(err)
-  );
-  dest.once('close', () => sources.forEach(destroyUnread));
-  // pipe() adds one listener per source, which would trigger a leak warning
-  dest.setMaxListeners(dest.getMaxListeners() + sources.length);
-  for (const source of sources) {
-    // eslint-disable-next-line no-restricted-syntax -- finished() above forwards the error
-    source.pipe(dest, { end: false });
+  let open = sources.length;
+  if (open === 0) {
+    dest.end();
   }
+  const writers = sources.map((source) => {
+    const writer = new Writable({
+      objectMode: dest.writableObjectMode,
+      highWaterMark: dest.writableHighWaterMark,
+      decodeStrings: false,
+      write(chunk, encoding, next): void {
+        // Waiting takes a tick, so wait only when dest is full
+        if (dest.writableNeedDrain) {
+          dest.write(chunk, next);
+        } else {
+          dest.write(chunk);
+          next();
+        }
+      },
+      // pipeline() would also wait for close, which some sources never emit
+      final(next): void {
+        if (--open === 0) {
+          dest.end();
+        }
+        next();
+      },
+    });
+    return pipeline(source, writer, (err) => {
+      if (err) {
+        dest.destroy(err);
+      }
+    });
+  });
+  // Not source.destroy(), which cuts off the response to a server request
+  dest.once('close', () => writers.forEach((writer) => writer.destroy()));
   return dest;
-}
-
-/** Destroys `stream` unless it ended, when its writable side may still be in use */
-function destroyUnread(stream: Readable): void {
-  if (!stream.readableEnded) {
-    stream.destroy();
-  }
 }
 
 /**
@@ -146,23 +155,27 @@ export class ReadlineStream extends Readable {
   private _source: Interface;
   constructor(options: ReadlineStreamOptions) {
     super({ ...options, objectMode: true });
-    const { input } = options;
 
+    const input = pipeInto(
+      new PassThrough({
+        // Encoding strings would break a character split over two chunks
+        decodeStrings: false,
+        readableObjectMode: true,
+        readableHighWaterMark: 1,
+      }),
+      options.input
+    );
     this._source = createInterface({
       input,
       terminal: false,
       crlfDelay: Infinity,
     });
 
-    // The interface emits the input's error again, so it needs a listener too
     this._source.on('error', (err: Error) => this.destroy(err));
-    finished(input, { writable: false }).catch((err: Error) =>
-      this.destroy(err)
-    );
 
     this.once('close', () => {
       this._source.close();
-      destroyUnread(input);
+      input.destroy();
     });
 
     // Every time there's data, push it into the internal buffer.
