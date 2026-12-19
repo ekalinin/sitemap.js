@@ -15,10 +15,12 @@ import {
   Readable,
   Transform,
   PassThrough,
+  type Duplex,
   type ReadableOptions,
   type TransformOptions,
   type Writable,
 } from 'node:stream';
+import { finished } from 'node:stream/promises';
 import { createInterface, Interface } from 'node:readline';
 import { createGzip } from 'node:zlib';
 import { URL } from 'node:url';
@@ -90,6 +92,38 @@ export function createCharDataBuffer({
 }
 
 /**
+ * Pipes every source into `dest` and returns `dest`, for a function that
+ * returns a stream. `dest` ends after the last source ends, and fails with the
+ * first error of any source. The sources are destroyed if `dest` is.
+ *
+ * Use `pipeline()` instead when no stream is returned. It keeps its own
+ * `'error'` listener on a returned stream, so an error that the caller does not
+ * handle would disappear instead of crashing the process.
+ */
+export function pipeInto<T extends Duplex>(dest: T, ...sources: Readable[]): T {
+  Promise.all(
+    sources.map((source) => finished(source, { writable: false }))
+  ).then(
+    () => dest.end(),
+    (err: Error) => dest.destroy(err)
+  );
+  dest.once('close', () => sources.forEach(destroyUnread));
+  // pipe() adds one listener per source, which would trigger a leak warning
+  dest.setMaxListeners(dest.getMaxListeners() + sources.length);
+  for (const source of sources) {
+    source.pipe(dest, { end: false });
+  }
+  return dest;
+}
+
+/** Destroys `stream` unless it ended, when its writable side may still be in use */
+function destroyUnread(stream: Readable): void {
+  if (!stream.readableEnded) {
+    stream.destroy();
+  }
+}
+
+/**
  * Combines multiple streams into one
  * @param streams the streams to combine
  */
@@ -97,13 +131,7 @@ export function mergeStreams(
   streams: Readable[],
   options?: TransformOptions
 ): Readable {
-  let pass = new PassThrough(options);
-  let waiting = streams.length;
-  for (const stream of streams) {
-    pass = stream.pipe(pass, { end: false });
-    stream.once('end', () => --waiting === 0 && pass.emit('end'));
-  }
-  return pass;
+  return pipeInto(new PassThrough(options), ...streams);
 }
 
 export interface ReadlineStreamOptions extends ReadableOptions {
@@ -116,16 +144,24 @@ export interface ReadlineStreamOptions extends ReadableOptions {
 export class ReadlineStream extends Readable {
   private _source: Interface;
   constructor(options: ReadlineStreamOptions) {
-    if (options.autoDestroy === undefined) {
-      options.autoDestroy = true;
-    }
-    options.objectMode = true;
-    super(options);
+    super({ ...options, objectMode: true });
+    const { input } = options;
 
     this._source = createInterface({
-      input: options.input,
+      input,
       terminal: false,
       crlfDelay: Infinity,
+    });
+
+    // The interface emits the input's error again, so it needs a listener too
+    this._source.on('error', (err: Error) => this.destroy(err));
+    finished(input, { writable: false }).catch((err: Error) =>
+      this.destroy(err)
+    );
+
+    this.once('close', () => {
+      this._source.close();
+      destroyUnread(input);
     });
 
     // Every time there's data, push it into the internal buffer.
@@ -157,7 +193,7 @@ export function lineSeparatedURLsToSitemapOptions(
   stream: Readable,
   { isJSON }: { isJSON?: boolean } = {}
 ): Readable {
-  return new ReadlineStream({ input: stream }).pipe(
+  return pipeInto(
     new Transform({
       objectMode: true,
       transform: (line, encoding, cb): void => {
@@ -167,7 +203,8 @@ export function lineSeparatedURLsToSitemapOptions(
           cb(null, line);
         }
       },
-    })
+    }),
+    new ReadlineStream({ input: stream })
   );
 }
 

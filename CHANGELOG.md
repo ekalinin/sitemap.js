@@ -47,6 +47,15 @@
 - `SitemapAndIndexStream` fails with `ERR_STREAM_PREMATURE_CLOSE` when a
   sitemap's write stream is destroyed after `end()` but before its data is
   written. It used to report success and leave an empty or truncated file.
+- `lineSeparatedURLsToSitemapOptions`, `ReadlineStream` and `mergeStreams` fail
+  with the error of an input that fails, and close their inputs when they are
+  destroyed. A missing file used to crash the process even if the caller
+  handled errors, and `simpleSitemapAndIndex` with a missing `sourceData` file
+  never settled. `sitemap missing.txt` now prints the error on one line instead
+  of a stack trace.
+- `mergeStreams` delivers every item to a slow reader. It used to end while
+  items were still buffered, which dropped them. It also ends when it is given
+  no streams.
 - `xmlLint` rejects with the error of a stream that fails, such as a missing
   file. It used to crash the process. `sitemap --validate missing.xml` now
   prints the error on one line and exits with code 2.

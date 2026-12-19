@@ -13,17 +13,38 @@ import {
   normalizeURL,
   mergeStreams,
   findUp,
+  ReadlineStream,
 } from '../dist/lib/utils.js';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  createReadStream,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateSMIOptions } from '../dist/lib/validation.js';
 import MemoryStream from 'memorystream';
 import { promisify } from 'node:util';
-import { Readable, Writable, finished } from 'node:stream';
+import { Duplex, Readable, Writable, finished } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { streamToPromise } from '../dist/lib/sitemap-stream.js';
 import type { SitemapItem, SitemapItemLoose } from '../dist/lib/types.js';
 const finishedP = promisify(finished);
+const execFileP = promisify(execFile);
+
+/** Runs `code` as a module in its own process, with the library as `sitemap` */
+const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
+  execFileP(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `import { createReadStream } from 'node:fs';
+     import * as sitemap from ${JSON.stringify(import.meta.resolve('../dist/index.js'))};
+     ${code}`,
+  ]);
 
 describe('utils', () => {
   let itemTemplate: SitemapItem;
@@ -900,6 +921,73 @@ describe('utils', () => {
       assert.deepStrictEqual(drain[0], osampleURLs[0]);
       assert.deepStrictEqual(drain[1], osampleURLs[1]);
     });
+
+    it('fails with the error of a missing input file', async () => {
+      await assert.rejects(
+        lineSeparatedURLsToSitemapOptions(
+          createReadStream('no-such-file.txt')
+        ).toArray(),
+        { code: 'ENOENT' }
+      );
+    });
+
+    it('does not hide an input error that nothing handles', async () => {
+      await assert.rejects(
+        runScript(`
+          sitemap
+            .lineSeparatedURLsToSitemapOptions(createReadStream('no-such-file.txt'))
+            .pipe(process.stdout);`),
+        { code: 1, stderr: /ENOENT/ }
+      );
+    });
+
+    it('closes the input when it is destroyed early', async () => {
+      const input = new Readable({ read(): void {} });
+      input.push('https://example.com/a\n');
+      const items = lineSeparatedURLsToSitemapOptions(input);
+      await once(items, 'readable');
+      items.destroy();
+      await once(input, 'close', { signal: AbortSignal.timeout(1000) });
+    });
+  });
+
+  describe('ReadlineStream', () => {
+    it('fails with the error of its input', async () => {
+      await assert.rejects(
+        new ReadlineStream({
+          input: createReadStream('no-such-file.txt'),
+        }).toArray(),
+        { code: 'ENOENT' }
+      );
+    });
+
+    it(
+      'fails if its input closes before it ends',
+      { timeout: 5000 },
+      async () => {
+        const input = new Readable({ read(): void {} });
+        input.push('https://example.com/a\n');
+        const lines = new ReadlineStream({ input }).toArray();
+        setImmediate(() => input.destroy());
+        await assert.rejects(lines, { code: 'ERR_STREAM_PREMATURE_CLOSE' });
+      }
+    );
+
+    it('leaves the writable side of a duplex input open', async () => {
+      const input = new Duplex({
+        read(): void {},
+        write(chunk, enc, next): void {
+          next();
+        },
+      });
+      input.push('https://example.com/a');
+      input.push(null);
+      const lines = new ReadlineStream({ input });
+      const closed = once(lines, 'close');
+      assert.deepStrictEqual(await lines.toArray(), ['https://example.com/a']);
+      await closed;
+      assert.strictEqual(input.destroyed, false);
+    });
   });
 
   describe('normalizeURL', () => {
@@ -1259,6 +1347,69 @@ describe('utils', () => {
       assert.ok(str.includes('c'));
       assert.ok(str.includes('d'));
       assert.ok(!str.includes('e'));
+    });
+  });
+
+  describe('mergeStreams failures', () => {
+    const objects = (count: number): Readable =>
+      Readable.from(Array.from({ length: count }, (_, i) => ({ i })));
+
+    it('fails with the error of a missing input file', async () => {
+      await assert.rejects(
+        mergeStreams([
+          Readable.from(['a']),
+          createReadStream('no-such-file.txt'),
+        ]).toArray(),
+        { code: 'ENOENT' }
+      );
+    });
+
+    it('does not hide an input error that nothing handles', async () => {
+      await assert.rejects(
+        runScript(`
+          sitemap
+            .mergeStreams([createReadStream('no-such-file.txt')])
+            .pipe(process.stdout);`),
+        { code: 1, stderr: /ENOENT/ }
+      );
+    });
+
+    it('closes the other inputs when one fails', async () => {
+      const open = new Readable({ read(): void {} });
+      const merged = mergeStreams([open, createReadStream('no-such-file.txt')]);
+      await Promise.all([
+        once(open, 'close', { signal: AbortSignal.timeout(1000) }),
+        assert.rejects(merged.toArray(), { code: 'ENOENT' }),
+      ]);
+    });
+
+    it('delivers every item to a slow reader', async () => {
+      const received: unknown[] = [];
+      await pipeline(
+        mergeStreams([objects(100), objects(100)], { objectMode: true }),
+        new Writable({
+          objectMode: true,
+          highWaterMark: 1,
+          write(item, enc, next): void {
+            received.push(item);
+            setImmediate(next);
+          },
+        })
+      );
+      assert.strictEqual(received.length, 200);
+    });
+
+    it('merges many streams without a listener leak warning', async () => {
+      const { stdout, stderr } = await runScript(`
+        import { Readable } from 'node:stream';
+        const sources = Array.from({ length: 20 }, () => Readable.from(['a']));
+        sitemap.mergeStreams(sources).pipe(process.stdout);`);
+      assert.strictEqual(stdout, 'a'.repeat(20));
+      assert.strictEqual(stderr, '');
+    });
+
+    it('ends when there is nothing to merge', { timeout: 5000 }, async () => {
+      assert.deepStrictEqual(await mergeStreams([]).toArray(), []);
     });
   });
 
