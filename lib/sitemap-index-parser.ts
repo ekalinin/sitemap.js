@@ -15,6 +15,7 @@ import { LIMITS } from './constants.js';
 import { SaxParserStream, collectEntries } from './sax-parser-stream.js';
 import { ObjectStreamToJSON } from './sitemap-parser.js';
 
+// eslint-disable-next-line no-restricted-syntax -- knows the tags of this format only, so it stays with its parser
 function isValidTagName(tagName: string): tagName is IndexTagNames {
   // This only works because the enum name and value are the same
   return tagName in IndexTagNames;
