@@ -36,8 +36,31 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+#### The validator, the normalizer, the writer and the parsers follow the same field rules
+
+- `SitemapStream` and `validateSMIOptions` throw the new `InvalidFieldSize`
+  error at `ErrorLevel.THROW`, and warn at `ErrorLevel.WARN`, for a field or list
+  over one of these limits. They used to accept it, and the parsers then dropped
+  or cut it.
+  - News title: 200 characters. News publication name: 256.
+  - Image caption and image title: 512 characters each.
+  - Text of any other video, image or news element: 65,536 characters.
+  - For each URL: 1,000 images, 100 videos and 100 alternate links.
+- `SitemapStream` writes `<video:duration>0</video:duration>` for a video with
+  `duration: 0`. It used to leave the element out.
+- `parseSitemap` and `XMLToSitemapItemStream` set `expires` on items that have
+  `<expires>`, in the form `2019-01-01T00:00:00.000Z`. They used to leave it out
+  and report it as unhandled, which failed the stream at `ErrorLevel.THROW`. Code
+  that compares whole items now sees this property.
+- They report an `<expires>` that isn't a real date in ISO 8601 format as
+  invalid, and leave it out. They used to report it as unhandled.
+- `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
+  the value `undefined` if it isn't set. It used to leave the key out.
+
 ### Bug fixes
 
+- `player_loc:allow_embed` accepts `true` and `false`, which `SitemapStream`
+  writes as `yes` and `no`. A boolean used to fail the stream.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.

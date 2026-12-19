@@ -73,21 +73,18 @@ Run `npm ls sax` to see the installed version of `sax`.
 
 ## Known findings
 
-The current code breaks the properties in these ways. Each has an entry in `KNOWN_FINDINGS`.
+The current code breaks the properties in these four ways. Each has an entry in `KNOWN_FINDINGS`.
 
 | Finding | What happens |
 | --- | --- |
 | `SitemapStream` writes page URLs that are not valid Sitemap URLs | It writes `ftp:` and `mailto:` URLs, and URLs over 2,048 characters, with no error. The parser then returns an item with an empty `url`. `CONTEXT.md` says that one definition applies wherever a URL is read or written. |
 | The parser drops dates that the writer accepts | `LIMITS.ISO_DATE_REGEX` rejects valid W3C dates with no day, no seconds, or a fraction that isn't 3 digits. The writer also accepts `yesterday`. Affects `expiration_date` and both `publication_date` fields. |
-| The parser drops or cuts values over a limit that the writer does not check | A news title of 201 characters is written and then read back as empty. Also affects news names, image titles and captions, text over 65,536 characters, and the number of images, videos, and links. |
-| The parser does not read `<expires>` | It reports `expires` as unhandled text. |
-| The writer drops a video duration of 0 | The `duration` row in `lib/item-fields.ts` has `write: 'ifTruthy'`, which treats 0 as missing, though `isValidVideoDuration` accepts it. |
 | The writer accepts video numbers that the parser reads as another number | A `view_count` of `1e21` reads back as 1, and 1.5 as 1. |
 | Line breaks and tabs are written raw, so every XML reader changes them | XML readers turn `\r` into `\n`, and turn `\r`, `\n`, and tabs in attributes into spaces. Writing `&#13;`, `&#10;`, and `&#9;` would preserve them. |
 
 A known finding hides other violations that match its `key`, and `text` and `attribute` skip longer strings that contain a string that already failed. When you fix a finding, delete its `KNOWN_FINDINGS` entry and its row here. If you find a bug that you can't fix yet, add both, with a `key` that matches as little as possible.
 
-The `fields` group skips a field that fails by itself, and prints `SKIPPED`. Today that is only `expires`.
+The `fields` group skips a field that fails by itself, and prints `SKIPPED`. Today there is none.
 
 ## Read a failure
 

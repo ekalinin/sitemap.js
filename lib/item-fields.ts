@@ -39,11 +39,16 @@ type Read<V> = (
 /** How one field is written and parsed */
 type Field<T, K extends ElementKey<T>> = {
   tag: TagNames;
-  /** When to write the element. `each` writes one for each array entry. */
+  /**
+   * When to write the element. `each` writes one for each array entry. A number
+   * can't be `ifTruthy`, because that drops 0.
+   */
   write: T[K] extends string[]
     ? 'each'
     : undefined extends T[K]
-      ? 'ifTruthy' | 'ifDefined'
+      ? T[K] extends number | undefined
+        ? 'ifTruthyOrZero' | 'ifDefined'
+        : 'ifTruthy' | 'ifDefined'
       : 'always';
   read: Read<NonNullable<T[K]>>;
   /** Always written. The parser ignores every attribute of such an element. */
@@ -66,7 +71,7 @@ interface FieldRow {
   part: 'video' | 'image' | 'news' | 'publication';
   key: string;
   tag: TagNames;
-  write: 'always' | 'ifTruthy' | 'ifDefined' | 'each';
+  write: 'always' | 'ifTruthy' | 'ifTruthyOrZero' | 'ifDefined' | 'each';
   read: Read<unknown>;
   toText?: (value: unknown) => string;
   fixedAttrs?: Record<string, string>;
@@ -200,7 +205,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   duration: {
     tag: TagNames['video:duration'],
-    write: 'ifTruthy', // drops 0, though it is valid
+    write: 'ifTruthyOrZero',
     toText: (duration) => duration.toString(),
     read: number(
       integer,
