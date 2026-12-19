@@ -61,6 +61,8 @@
   prints the error on one line and exits with code 2.
 - `streamToPromise` rejects with `ERR_STREAM_PREMATURE_CLOSE` if the stream is
   destroyed before it ends. It used to never settle.
+- Stream constructors no longer change the options object that they are given,
+  so a frozen object works.
 
 ## 10.0.0 - 2026-10-19
 

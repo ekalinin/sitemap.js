@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 import {
   SitemapIndexStream,
   SitemapAndIndexStream,
@@ -19,7 +20,10 @@ import {
   SitemapItemStream,
   parseSitemapIndex,
   XMLToSitemapIndexStream,
+  XMLToSitemapItemStream,
   IndexObjectStreamToJSON,
+  ObjectStreamToJSON,
+  ReadlineStream,
 } from '../dist/index.js';
 
 describe('sitemap shape', () => {
@@ -44,4 +48,35 @@ describe('sitemap shape', () => {
     assert.notStrictEqual(XMLToSitemapIndexStream, undefined);
     assert.notStrictEqual(IndexObjectStreamToJSON, undefined);
   });
+});
+
+describe('stream constructors', () => {
+  const lineSeparated = false;
+  const construct: Record<string, () => unknown> = {
+    SitemapStream: () => new SitemapStream(Object.freeze({})),
+    SitemapItemStream: () => new SitemapItemStream(Object.freeze({})),
+    SitemapIndexStream: () => new SitemapIndexStream(Object.freeze({})),
+    SitemapAndIndexStream: () =>
+      new SitemapAndIndexStream(
+        Object.freeze({
+          getSitemapStream: () => {
+            throw new Error('not called');
+          },
+        })
+      ),
+    XMLToSitemapItemStream: () => new XMLToSitemapItemStream(Object.freeze({})),
+    XMLToSitemapIndexStream: () =>
+      new XMLToSitemapIndexStream(Object.freeze({})),
+    ObjectStreamToJSON: () =>
+      new ObjectStreamToJSON(Object.freeze({ lineSeparated })),
+    IndexObjectStreamToJSON: () =>
+      new IndexObjectStreamToJSON(Object.freeze({ lineSeparated })),
+    ReadlineStream: () =>
+      new ReadlineStream(Object.freeze({ input: Readable.from([]) })),
+  };
+  for (const [name, create] of Object.entries(construct)) {
+    it(`${name} does not change its options`, () => {
+      assert.doesNotThrow(create);
+    });
+  }
 });

@@ -143,8 +143,7 @@ export class SitemapStream extends Transform {
 
   lastmodDateOnly: boolean;
   constructor(opts = defaultStreamOpts) {
-    opts.objectMode = true;
-    super(opts);
+    super({ ...opts, objectMode: true });
 
     // Validate hostname if provided
     if (opts.hostname !== undefined) {
