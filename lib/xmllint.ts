@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
+import { dirname, join } from 'node:path';
 import { XMLLintUnavailable } from './errors.js';
 import { findUp } from './utils.js';
 
@@ -27,6 +28,38 @@ function findSchema(): string {
 }
 
 /**
+ * Tell a schema that failed to load from XML that failed validation. xmllint's
+ * exit code can't: a skipped import looks like invalid XML (3), and malformed
+ * XML hides a schema that didn't compile (1 instead of 5).
+ *
+ * xmllint prints its messages about the schemas, then `control.xml validates`,
+ * then its messages about the XML. Those quote the XML, so only the text before
+ * the control file's result can be trusted.
+ *
+ * @returns what xmlLint rejects with: the messages about the XML are left out
+ * if validation could not run
+ */
+function toRejection(error: Error, stderr: string): [Error, string?] {
+  const control = /^.*control\.xml validates\r?\n/m.exec(stderr);
+  const schemaMessages = control ? stderr.slice(0, control.index) : stderr;
+  const address =
+    /(?:Failed to locate a schema at location|Failed to parse the XML resource|The XML document) '([^']+)'/.exec(
+      schemaMessages
+    )?.[1];
+  if (address) {
+    return [
+      new Error(
+        `Could not validate: the schema ${address} could not be downloaded. Validation needs network access.`,
+        { cause: error }
+      ),
+    ];
+  }
+  return control
+    ? [error, stderr.slice(control.index + control[0].length)]
+    : [error];
+}
+
+/**
  * Verify the passed in xml is valid. Requires xmllib be installed
  *
  * Security: This function always pipes XML content via stdin to prevent
@@ -36,8 +69,8 @@ function findSchema(): string {
  * @param xml what you want validated (string or Readable stream)
  * @return {Promise<void>} resolves on valid. Rejects with [error, stderr] when
  * the xml is invalid, or with [error] alone when validation could not run
- * (xmllint missing or not executable, the schema not found, or the stream
- * failed).
+ * (xmllint missing or not executable, a schema not found or not downloaded, or
+ * the stream failed).
  */
 export function xmlLint(xml: string | Readable): Promise<void> {
   return new Promise((resolve, reject): void => {
@@ -54,6 +87,7 @@ export function xmlLint(xml: string | Readable): Promise<void> {
       '--schema',
       schema,
       '--noout',
+      join(dirname(schema), 'control.xml'), // See toRejection
       '-', // Always read from stdin for security
     ];
 
@@ -81,7 +115,7 @@ export function xmlLint(xml: string | Readable): Promise<void> {
           // schema, so callers don't report the file as invalid
           reject([error]);
         } else {
-          reject([error, stderr]);
+          reject(toRejection(error, stderr));
         }
         return;
       }

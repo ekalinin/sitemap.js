@@ -166,9 +166,9 @@ Use XMLLib to validate your sitemap (requires xmllib)
     .then((): void => console.log('valid'))
     .catch(([error, stderr]: [Error | null, Buffer?]): void => {
       if (error instanceof XMLLintUnavailable || stderr === undefined) {
-        // No xmllint output to show (xmllint missing, or the schema could
-        // not be found), so report the error itself. Exit 2: validation
-        // could not run, as distinct from a file that failed it.
+        // No xmllint output to show (xmllint missing, or a schema could not
+        // be found or downloaded), so report the error itself. Exit 2:
+        // validation could not run, as distinct from a file that failed it.
         console.error(error?.message);
         process.exitCode = 2;
         return;

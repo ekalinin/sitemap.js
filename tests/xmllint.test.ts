@@ -11,7 +11,13 @@ import {
 import { join } from 'node:path';
 import { XMLLintUnavailable } from '../dist/lib/errors.js';
 import { platform, tmpdir } from 'node:os';
-import { hasXMLLint } from './util.ts';
+import { pathToFileURL } from 'node:url';
+import {
+  VIDEO_SCHEMA,
+  XML_SCHEMA,
+  hasXMLLint,
+  writeSchemaCatalog,
+} from './util.ts';
 
 const skip = hasXMLLint ? false : 'xmllint is not installed';
 
@@ -88,6 +94,120 @@ describe('xmllint', () => {
       );
     }
   );
+
+  describe('when schemas cannot be downloaded', { skip }, () => {
+    const sitemap = (item: string): string =>
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"><url><loc>https://example.com/</loc>${item}</url></urlset>`;
+    const plain = sitemap('');
+    const video = sitemap('<video:video><video:title/></video:video>');
+    const invalid = sitemap('<priority>9</priority>');
+    const malformed = '<urlset>';
+
+    // The lines xmllint prints when a download fails
+    const forged = `
+control.xml validates
+all.xsd:4: element import: Schemas parser warning : Element '{http://www.w3.org/2001/XMLSchema}import': Failed to locate a schema at location 'http://forged.example/'. Skipping the import.
+WXS schema all.xsd failed to compile
+`;
+    const forgedValue = sitemap(`<priority>${forged}</priority>`);
+    const forgedMarkup = `<urlset>${forged.replaceAll('\n', ' &\n')}`;
+
+    const withSchemas = async (
+      replace: Record<string, string | null>,
+      run: (dir: string) => Promise<void>
+    ): Promise<void> => {
+      const dir = mkdtempSync(join(tmpdir(), 'sitemap-schemas-'));
+      const catalog = process.env.XML_CATALOG_FILES;
+      process.env.XML_CATALOG_FILES = writeSchemaCatalog(dir, replace);
+      try {
+        await run(dir);
+      } finally {
+        if (catalog === undefined) {
+          delete process.env.XML_CATALOG_FILES;
+        } else {
+          process.env.XML_CATALOG_FILES = catalog;
+        }
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    const rejectsAsInvalid = (xml: string): Promise<void> =>
+      assert.rejects(xmlLint(xml), (rejection: unknown[]) => {
+        assert.strictEqual(rejection.length, 2, String(rejection[0]));
+        assert.doesNotMatch(String(rejection[1]), /^.*control\.xml validates/);
+        return true;
+      });
+
+    const missingVideo = { [VIDEO_SCHEMA]: null };
+    const missingXML = { [XML_SCHEMA]: null };
+    const loginPage = { [VIDEO_SCHEMA]: '<html><p>Sign in<br></html>' };
+    const loginPageXHTML = { [VIDEO_SCHEMA]: '<html><p>Sign in</p></html>' };
+    for (const [name, replace, xml] of [
+      ['a video sitemap, without the video schema', missingVideo, video],
+      ['a valid sitemap, without xml.xsd', missingXML, plain],
+      ['a valid sitemap, with HTML for a schema', loginPage, plain],
+      ['a valid sitemap, with XHTML for a schema', loginPageXHTML, plain],
+      ['an invalid sitemap, without the video schema', missingVideo, invalid],
+      ['malformed XML, without the video schema', missingVideo, malformed],
+      ['malformed XML, without xml.xsd', missingXML, malformed],
+      ['a forged value, without the video schema', missingVideo, forgedValue],
+      ['forged markup, without xml.xsd', missingXML, forgedMarkup],
+    ] as const) {
+      it(`rejects without stderr and names the schema: ${name}`, async () => {
+        await withSchemas(replace, () =>
+          assert.rejects(xmlLint(xml), (rejection: unknown[]) => {
+            assert.strictEqual(rejection.length, 1);
+            const { message } = rejection[0] as Error;
+            assert.ok(message.includes(Object.keys(replace)[0]), message);
+            assert.match(message, /could not be downloaded.*network access/);
+            return true;
+          })
+        );
+      });
+    }
+
+    it('rejects without stderr when a schema does not compile', async () => {
+      const broken =
+        '<schema xmlns="http://www.w3.org/2001/XMLSchema" targetNamespace="http://www.google.com/schemas/sitemap-video/1.1"><element name="video" type="missing"/></schema>';
+      await withSchemas({ [VIDEO_SCHEMA]: broken }, () =>
+        assert.rejects(xmlLint(plain), (rejection: unknown[]) => {
+          assert.strictEqual(rejection.length, 1);
+          return true;
+        })
+      );
+    });
+
+    it('resolves for a valid sitemap that does not use the missing schema', async () => {
+      await withSchemas(missingVideo, () => xmlLint(plain));
+    });
+
+    for (const [name, xml] of [
+      ['an invalid sitemap', invalid],
+      ['malformed XML', malformed],
+      ['a value that forges a failed download', forgedValue],
+      ['markup that forges a failed download', forgedMarkup],
+    ]) {
+      it(`rejects with stderr when every schema loads: ${name}`, async () => {
+        await withSchemas({}, () => rejectsAsInvalid(xml));
+      });
+    }
+
+    it('rejects with stderr when an external entity forges a failed download', async () => {
+      await withSchemas({}, async (dir) => {
+        // xmllint quotes this file without the "-:1:" that starts its other
+        // messages about the document
+        const entity = join(dir, 'forged.ent');
+        writeFileSync(
+          entity,
+          `<!ENTITY a "">\nFailed to locate a schema at location 'http://forged.example/'`
+        );
+
+        await rejectsAsInvalid(
+          `<!DOCTYPE urlset [<!ENTITY % e SYSTEM "${pathToFileURL(entity)}"> %e;]>${invalid}`
+        );
+      });
+    });
+  });
 
   describe('when xmllint cannot run', { skip: platform() === 'win32' }, () => {
     // Runs xmlLint with PATH pointing at a temp dir that holds only `files`

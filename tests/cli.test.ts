@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import { exec as execCb } from 'node:child_process';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
-import { hasXMLLint } from './util.ts';
+import { VIDEO_SCHEMA, hasXMLLint, writeSchemaCatalog } from './util.ts';
 
 const exec = util.promisify(execCb);
 
@@ -446,6 +446,33 @@ describe('cli', () => {
           exec(`node ./dist/cli.js --validate ${bad}`, { encoding: 'utf8' }),
           (err: { code: number }) => {
             assert.strictEqual(err.code, 1);
+            return true;
+          }
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'exits with code 2 when a schema cannot be downloaded',
+    { timeout: 60000, skip: skipWithoutXMLLint },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const XML_CATALOG_FILES = writeSchemaCatalog(dir, {
+        [VIDEO_SCHEMA]: null,
+      });
+      try {
+        await assert.rejects(
+          exec(
+            'node ./dist/cli.js --validate ./tests/mocks/cli-urls.json.xml',
+            { encoding: 'utf8', env: { ...process.env, XML_CATALOG_FILES } }
+          ),
+          (err: { code: number; stdout: string; stderr: string }) => {
+            assert.strictEqual(err.code, 2);
+            assert.strictEqual(err.stdout, '');
+            assert.ok(err.stderr.includes(VIDEO_SCHEMA), err.stderr);
             return true;
           }
         );
