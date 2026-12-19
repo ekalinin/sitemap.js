@@ -17,6 +17,10 @@ export function hashOutput(data) {
   if (newHash) (hash ??= newHash()).update(data);
 }
 
+export function hashItem(item) {
+  if (newHash) hashOutput(JSON.stringify(item));
+}
+
 export async function hashFiles(dir) {
   if (!newHash) return;
   for (const name of (await readdir(dir)).sort()) {

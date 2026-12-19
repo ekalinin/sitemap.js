@@ -17,7 +17,7 @@ scripts in `scenarios/` against each:
 1. It hashes each scenario's complete output once per side and reports which
    ones differ.
 2. It times one fresh process at a time for 20 rounds, and swaps which side
-   goes first each round.
+   goes first each round. For `cli-startup`, that process is the CLI itself.
 
 Each verdict comes from the 95% bootstrap interval for the change in the
 median:

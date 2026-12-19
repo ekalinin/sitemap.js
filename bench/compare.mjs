@@ -3,18 +3,19 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
-import { CORPUS_SIZE } from './fixtures.mjs';
+import { CORPUS_SIZE, urlItems } from './fixtures.mjs';
 import { REPO_ROOT } from './lib/scenario.mjs';
 import { changeInMedian, median, verdictFor } from './lib/stats.mjs';
 
 const BUILDS = join(REPO_ROOT, 'bench', '.builds');
+const CLI_INPUT = join(BUILDS, 'url.txt');
 const SIDES = ['base', 'head'];
 const MIN_ROUNDS = 5;
 const MB = 1024 * 1024;
 
 const SCENARIOS = {
   startup: { hashed: false },
-  'cli-startup': { script: 'cli', size: 1 },
+  'cli-startup': { script: 'cli', size: 1, timesCli: true },
   'generate-urls': { size: 100_000 },
   'generate-rich': { size: 20_000 },
   'generate-from-lines': { size: 2 * CORPUS_SIZE },
@@ -33,20 +34,26 @@ const METRICS = [
   ['memory', 'MB', (run) => run.memory_peak_resident.value / MB],
 ];
 
-const cancel = new AbortController();
+let canceled = false;
+let child;
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.on(signal, () => cancel.abort());
+  process.on(signal, () => {
+    canceled = true;
+    child?.kill();
+  });
 }
 
 const execFileAsync = promisify(execFile);
 
 async function run(command, args, options) {
+  if (canceled) throw new Error('Canceled');
   try {
-    const { stdout } = await execFileAsync(command, args, {
+    const running = execFileAsync(command, args, {
       cwd: REPO_ROOT,
-      signal: cancel.signal,
       ...options,
     });
+    child = running.child;
+    const { stdout } = await running;
     return stdout.trim();
   } catch (err) {
     const output = `${err.stdout ?? ''}${err.stderr ?? ''}`.trim();
@@ -67,6 +74,11 @@ function parseOptions() {
       json: { type: 'string' },
     },
   });
+  if (positionals.length > 1) {
+    throw new Error(
+      `Expected one ref, but got: ${positionals.join(' ')}. With npm, put -- before the arguments: npm run bench:compare -- <ref> --rounds 10`
+    );
+  }
   const rounds = Number(values.rounds);
   if (!Number.isSafeInteger(rounds) || rounds < MIN_ROUNDS) {
     throw new Error(`--rounds must be an integer of at least ${MIN_ROUNDS}`);
@@ -129,6 +141,8 @@ async function exportSource(side, commit) {
 async function buildSides(base, head) {
   await rm(BUILDS, { recursive: true, force: true });
   await mkdir(BUILDS);
+  const [url] = urlItems(1);
+  await writeFile(CLI_INPUT, `${url}\n`);
   await exportSource('base', base);
   const headTree = await exportSource('head', head);
   const [baseLock, headLock] = await Promise.all(
@@ -174,13 +188,19 @@ async function compareOutput(name) {
 const quote = (arg) => `'${arg.replaceAll("'", `'\\''`)}'`;
 
 async function timeRun(name, side) {
-  const command = [process.execPath, ...scenarioArgs(name, side)];
+  // A wrapper script would hide the CLI's memory: hyperfine reports only the
+  // larger peak of a process and its children.
+  const { timesCli } = SCENARIOS[name];
+  const args = timesCli
+    ? [join(BUILDS, side, 'dist', 'cli.js')]
+    : scenarioArgs(name, side);
   const report = await run('hyperfine', [
     '--shell=none',
     '--style=none',
     '--runs=1',
     '--export-json=-',
-    command.map(quote).join(' '),
+    ...(timesCli ? [`--input=${CLI_INPUT}`] : []),
+    [process.execPath, ...args].map(quote).join(' '),
   ]);
   return JSON.parse(report).results[0].measurements[0];
 }
@@ -242,15 +262,16 @@ function summary({ timings, outputs }) {
       .map((t) => `${t.scenario} ${t.metric} (${signed(t.changePct)})`)
       .join(', ') || 'none';
   const differing = outputs.filter((o) => !o.same).map((o) => o.scenario);
+  const output = differing.length
+    ? `differs in ${differing.join(', ')}`
+    : outputs.length
+      ? `same in every scenario checked (${outputs.length})`
+      : 'none compared';
   return [
     `- Regressions: ${list('regression')}`,
     `- Improvements: ${list('improvement')}`,
     `- Inconclusive: ${list('inconclusive')}`,
-    `- Output: ${
-      differing.length
-        ? `differs in ${differing.join(', ')}`
-        : `same in every scenario checked (${outputs.length})`
-    }`,
+    `- Output: ${output}`,
   ].join('\n');
 }
 
@@ -298,13 +319,13 @@ ${summary(report)}`);
       await writeFile(options.json, JSON.stringify(report, null, 2));
     }
   } finally {
-    await rm(BUILDS, { recursive: true, force: true, maxRetries: 3 });
+    await rm(BUILDS, { recursive: true, force: true });
   }
 }
 
 try {
   await main();
 } catch (err) {
-  console.error(cancel.signal.aborted ? 'Canceled' : `Error: ${err.message}`);
+  console.error(canceled ? 'Canceled' : `Error: ${err.message}`);
   process.exitCode = 1;
 }

@@ -1,5 +1,5 @@
 import { Transform, Writable } from 'node:stream';
-import { hashOutput } from './output-hash.mjs';
+import { hashItem, hashOutput } from './output-hash.mjs';
 
 export function countMatches(buf, needle) {
   let count = 0;
@@ -56,7 +56,7 @@ export function objectCounter() {
     objectMode: true,
     write(item, _enc, cb) {
       sink.count++;
-      hashOutput(JSON.stringify(item));
+      hashItem(item);
       cb();
     },
   });
