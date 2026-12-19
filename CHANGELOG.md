@@ -59,6 +59,10 @@
 - The same three close their inputs when they are destroyed. An input that has
   not ended then emits an `'error'` event with the code
   `ERR_STREAM_PREMATURE_CLOSE`, as it does with `pipeline()` from `node:stream`.
+  If a server stops reading an upload early, it can still reply through
+  `node:http` or the HTTP/2 compatibility API. It can't reply through the HTTP/2
+  `'stream'` event or a raw `net.Socket`, because closing the input closes the
+  connection's write side too.
 - `mergeStreams` delivers every item to a slow reader. It used to end while
   items were still buffered, which dropped them. It also ends when it is given
   no streams.

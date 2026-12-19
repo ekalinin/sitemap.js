@@ -250,28 +250,27 @@ export class SitemapStream extends Transform {
 export function streamToPromise(stream: Readable): Promise<Buffer> {
   return new Promise((resolve, reject): void => {
     const drain: Buffer[] = [];
-    pipeline(
-      stream,
-      new Writable({
-        write(chunk, enc, next): void {
-          drain.push(chunk);
-          next();
-        },
-        // pipeline() would also wait for close, which some streams never emit
-        final(next): void {
-          if (drain.length) {
-            resolve(Buffer.concat(drain));
-          } else {
-            reject(new EmptyStream());
-          }
-          next();
-        },
-      }),
-      (err) => {
-        if (err) {
-          reject(err);
-        }
+    const sink = new Writable({
+      write(chunk, enc, next): void {
+        drain.push(chunk);
+        next();
+      },
+    });
+
+    // The pipeline() callback also waits for close, which some streams never
+    // emit
+    sink.on('finish', () => {
+      if (!drain.length) {
+        reject(new EmptyStream());
+      } else {
+        resolve(Buffer.concat(drain));
       }
-    );
+    });
+
+    pipeline(stream, sink, (err) => {
+      if (err) {
+        reject(err);
+      }
+    });
   });
 }

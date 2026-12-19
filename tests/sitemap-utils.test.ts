@@ -46,13 +46,18 @@ const execFileP = promisify(execFile);
 
 /** Runs `code` as a module in its own process, with the library as `sitemap` */
 const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
-  execFileP(process.execPath, [
-    '--input-type=module',
-    '-e',
-    `import { createReadStream } from 'node:fs';
+  execFileP(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `import { createReadStream } from 'node:fs';
      import * as sitemap from ${JSON.stringify(import.meta.resolve('../dist/index.js'))};
      ${code}`,
-  ]);
+    ],
+    // A script that blocks its own process can't time itself out
+    { timeout: 10000, killSignal: 'SIGKILL' }
+  );
 
 /**
  * Uploads to a server that stops reading `read(req)` after one item, then
@@ -1418,6 +1423,27 @@ describe('utils', () => {
       );
     });
 
+    it('fails with an input error that comes right after the last byte', async () => {
+      const failsAtEnd = (): Readable => {
+        const input = new Readable({
+          read(): void {
+            this.push('truncated');
+            this.push(null);
+          },
+        });
+        input.on('end', () => input.destroy(new Error('checksum mismatch')));
+        return input;
+      };
+      for (const read of [
+        lineSeparatedURLsToSitemapOptions,
+        (input: Readable): Readable => mergeStreams([input]),
+      ]) {
+        await assert.rejects(read(failsAtEnd()).toArray(), {
+          message: 'checksum mismatch',
+        });
+      }
+    });
+
     it('closes the other inputs when one fails', async () => {
       const open = new Readable({ read(): void {} });
       const merged = mergeStreams([open, createReadStream('no-such-file.txt')]);
@@ -1466,6 +1492,19 @@ describe('utils', () => {
         })
       );
       assert.strictEqual(received.length, 200);
+    });
+
+    it('stops reading an input that always has data when it is destroyed', async () => {
+      const { stdout } = await runScript(`
+        import { Readable } from 'node:stream';
+        const input = new Readable({
+          objectMode: true,
+          read() { this.push({ url: '/' }); },
+        });
+        const merged = sitemap.mergeStreams([input], { objectMode: true });
+        merged.once('data', () => merged.destroy());
+        input.once('close', () => console.log('closed'));`);
+      assert.strictEqual(stdout, 'closed\n');
     });
 
     it('merges many streams without a listener leak warning', async () => {
