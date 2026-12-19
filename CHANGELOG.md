@@ -36,8 +36,15 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+#### The validator, the normalizer, the writer and the parsers follow the same field rules
+
+- `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
+  the value `undefined` if it isn't set. It used to leave the key out.
+
 ### Bug fixes
 
+- `player_loc:allow_embed` accepts `true` and `false`, which `SitemapStream`
+  writes as `yes` and `no`. A boolean used to fail the stream.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.

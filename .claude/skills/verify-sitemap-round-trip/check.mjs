@@ -147,6 +147,14 @@ const VARIANTS = [
     property: 'read-back',
   },
   {
+    name: 'the writer does not convert a boolean allow_embed',
+    file: 'lib/utils.js',
+    find: "boolToYESNO(video['player_loc:allow_embed'])",
+    replace: "video['player_loc:allow_embed']",
+    group: 'values',
+    property: 'read-back',
+  },
+  {
     name: 'the parser allows one news title character too few',
     file: 'lib/item-fields.js',
     find: 'textUpTo(LIMITS.MAX_NEWS_TITLE_LENGTH,',
@@ -465,7 +473,7 @@ const FIELDS = [
     element: 'video',
     field: 'player_loc:allow_embed',
     typical: YES_NO[0],
-    values: YES_NO,
+    values: [...YES_NO, true, false],
     beside: { player_loc: `${PAGE}p` },
   },
   {

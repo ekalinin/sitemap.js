@@ -139,10 +139,6 @@ interface VideoItemBase {
    */
   'player_loc:autoplay'?: string;
   /**
-   * Whether the search engine can embed the video in search results. Allowed values are yes or no.
-   */
-  'player_loc:allow_embed'?: EnumYesNo;
-  /**
    * The length of the video in seconds
    * @example 600
    */
@@ -244,6 +240,10 @@ export interface VideoItem extends VideoItemBase {
    */
   tag: string[];
   /**
+   * Whether the search engine can embed the video in search results. Allowed values are yes or no.
+   */
+  'player_loc:allow_embed'?: EnumYesNo;
+  /**
    * The rating of the video. Supported values are float numbers.
    * @example 2.5
    */
@@ -270,6 +270,11 @@ export interface VideoItemLoose extends VideoItemBase {
    * @example ['Baking']
    */
   tag?: string | string[];
+  /**
+   * Whether the search engine can embed the video in search results. Allowed
+   * values are yes or no, or a boolean.
+   */
+  'player_loc:allow_embed'?: EnumYesNo | boolean;
   /**
    * The rating of the video. Supported values are float numbers.
    * @example 2.5
