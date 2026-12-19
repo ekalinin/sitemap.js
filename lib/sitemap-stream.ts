@@ -4,8 +4,8 @@ import {
   type TransformCallback,
   Readable,
   Writable,
+  pipeline,
 } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import {
   type SitemapItemLoose,
   ErrorLevel,
@@ -247,19 +247,31 @@ export class SitemapStream extends Transform {
  * @returns {Promise<Buffer>} A promise that resolves with the concatenated data from the stream as a Buffer, or rejects with an error if one occurred while reading from the stream. If the stream is empty, the promise is rejected with an EmptyStream error.
  * @throws {EmptyStream} If the stream is empty.
  */
-export async function streamToPromise(stream: Readable): Promise<Buffer> {
-  const drain: Buffer[] = [];
-  await pipeline(
-    stream,
-    new Writable({
-      write(chunk, enc, next): void {
-        drain.push(chunk);
-        next();
-      },
-    })
-  );
-  if (!drain.length) {
-    throw new EmptyStream();
-  }
-  return Buffer.concat(drain);
+export function streamToPromise(stream: Readable): Promise<Buffer> {
+  return new Promise((resolve, reject): void => {
+    const drain: Buffer[] = [];
+    pipeline(
+      stream,
+      new Writable({
+        write(chunk, enc, next): void {
+          drain.push(chunk);
+          next();
+        },
+        // pipeline() would also wait for close, which some streams never emit
+        final(next): void {
+          if (drain.length) {
+            resolve(Buffer.concat(drain));
+          } else {
+            reject(new EmptyStream());
+          }
+          next();
+        },
+      }),
+      (err) => {
+        if (err) {
+          reject(err);
+        }
+      }
+    );
+  });
 }
