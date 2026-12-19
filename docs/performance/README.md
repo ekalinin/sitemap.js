@@ -4,97 +4,97 @@ This page explains why sitemap.js measures performance the way it does, and
 what the numbers can and can't tell you. For options and verdicts, see the
 [benchmark instructions](../../bench/README.md).
 
-| Question | Command |
+| Question | Where to look |
 |---|---|
 | Did a change affect speed, memory, or output? | [`npm run bench:compare -- <ref>`](../../bench/README.md#check-whether-a-change-affects-speed-memory-or-output) |
+| Does a pull request have a large effect on speed? | [The **Benchmark** check in CI](../../bench/README.md#read-the-pull-request-report) |
 | Do the streaming pipelines still use bounded memory? | [`npm run test:memory`](../../bench/README.md#check-that-streaming-uses-bounded-memory) |
+| Do these commands still catch problems? | [`npm run bench:selftest`](../../bench/README.md#check-that-these-commands-still-catch-problems) |
 
-All measurements are from 2026-12-19. The [PR 546 fault run][faults] and the
-[PR 547 results][results] tested these commands. The [first][run-1] and
-[second][run-2] calibration runs tested a prototype on GitHub-hosted Linux
-runners. GitHub deletes their samples on 2027-03-19. "Measured locally" means on
-an Apple M5 Pro, as in the PR 547 results, but with no public samples.
+CI uses a 5% threshold and only reports, because hosted runners are noisy. A
+change under about 7% to 15% can read "inconclusive" there, and one under 5% "no
+change". The self-test plants known faults, such as a slowdown of 20% to 25%. It
+proves that the commands catch large faults, not how small a change they detect.
+All 11 cases passed three times each on macOS and hosted Linux ([PR 550](https://github.com/ekalinin/sitemap.js/pull/550)).
+
+All measurements are from 2026-12-19. GitHub deletes hosted run logs after 90
+days. "Measured locally" means on an Apple M5 Pro, with no public samples.
 
 ## Design choices
 
-- **Compare two builds on one machine, and store no history.** The same code
-  took from 1.9 to 3.3 seconds on four hosted runners (`generate-urls` with 1
-  million URLs, [first run][run-1]). Stored results from those runners can't
-  show a 5% slowdown.
+- **Compare two builds on one machine, and store no history.** The same commit
+  took from 259 to 417 ms in six hosted runs (`generate-urls`,
+  [PR 549][pr-549]). Stored results from those runners can't show a 5% slowdown.
 - **Build both sides in sibling folders.** On macOS, the folder that holds a
   build can change its numbers. Copies of one build used 53.5 MB in one folder
   and 57.6 MB in another (`startup`, measured locally). The cause is unknown. In
   sibling folders, memory differed by at most 0.1% in [three runs][results]. To
   test a folder, copy `dist/`, `node_modules/`, and `package.json` into it, then
   run `hyperfine -N 'node bench/scenarios/startup.mjs --lib <folder>'`.
-- **Swap which side goes first.** A change in machine load then affects both
-  sides. The measured gain is small. Without a threshold, 3 of 130 CPU time
-  comparisons of identical builds were false alarms, against 6 of 130 with
-  blocks of five runs ([first run][run-1]).
-- **Use a threshold, and say "inconclusive".** The prototype had no such
-  verdict. It printed "no change" for a planted slowdown that it measured at
-  +2.5%, with an interval from +1.8% to +3.3% ([first run][run-1]).
-- **Hash the output.** Counting items missed 43 of 62 planted faults that
-  changed the output, such as missing XML escaping. Comparing hashes caught all
-  62 ([first run][run-1]).
-- **Check backpressure directly.** With only the heap and Buffer limits, two of
-  three pipelines that ignored backpressure passed ([first run][run-1]). With a
-  stalled target, working streams stop within 1,472 items, and a stream that
-  ignores backpressure accepts all 3,000 ([fault run][faults]).
+- **Swap which side goes first.** A change in load then affects both sides.
+- **Use a threshold, and say "inconclusive".** A planted slowdown raised
+  `parse-xml` CPU time by 2.1% to 2.6%. The intervals crossed the 2% threshold,
+  so all three runs said "inconclusive", not "no change" ([results][results]).
+- **Hash the output.** Item counts stay the same if the library stops escaping
+  XML, corrupts a URL, or drops one item and duplicates another. The hashes
+  differed for all three ([PR 547](https://github.com/ekalinin/sitemap.js/pull/547)).
+- **Check backpressure directly.** Three planted streams that ignored
+  backpressure stayed within the heap and Buffer limits. With a stalled target,
+  they accepted all 3,000 items, but working streams stopped within 1,472
+  ([fault run][faults]).
 - **Judge by wall time.** A planted slowdown raised wall time by 4.8% to 5.0%,
   but CPU time by only 2.9% to 3.2% (`generate-urls`, [results][results]).
 
 ## What `bench:compare` can detect
 
-In three runs each, the command flagged planted slowdowns of about 5% in
-`generate-urls` and `parse-xml`, and 4 MB of extra memory in `cli-startup`.
-Three comparisons of a commit with itself gave no regressions or improvements
-in 90 verdicts. Each took 92 seconds, including the builds ([results][results]).
+- On an Apple M5 Pro at 2%, three of three runs flagged slowdowns of about 5% in
+  `generate-urls` and `parse-xml`, and 4 MB of extra memory in `cli-startup`. A
+  full run took 92 seconds ([results][results]).
+- On hosted Linux at 5%, three of three runs flagged a slowdown of 9.0% to 9.7%
+  in `generate-urls`. The CI job took 3 to 5 minutes ([PR 549][pr-549]).
+- Three runs on each with unchanged code gave no regressions or improvements.
 
-The following table estimates the smallest wall time slowdown that 20 rounds flag
-90% of the time, for the typical scenario and then the least sensitive one:
+This table estimates the smallest wall time slowdown that 20 rounds flag 90% of
+the time, for the typical scenario and then the least sensitive one:
 
-| Machine | Time without builds | 2% threshold | 5% threshold |
-|---|--:|--:|--:|
-| Apple M5 Pro | 1.4 min | 3.1%, 3.8% | 6.1%, 6.9% |
-| Linux, AMD EPYC 7763 | 4.2 min | 3.6%, 4.6% | 6.7%, 7.7% |
-| Linux, Intel Xeon Platinum 8573C | 3.7 min | 4.1%, 5.5% | 7.2%, 8.6% |
-| Linux, AMD EPYC 9V74 | 3.5 min | 6.3%, 11.5% | 9.4%, 14.8% |
+| Machine | 2% threshold | 5% threshold |
+|---|--:|--:|
+| Apple M5 Pro | 3.1%, 3.8% | 6.1%, 6.9% |
+| Linux, AMD EPYC 7763 | 3.6%, 4.6% | 6.7%, 7.7% |
+| Linux, Intel Xeon Platinum 8573C | 4.1%, 5.5% | 7.2%, 8.6% |
+| Linux, AMD EPYC 9V74 | 6.3%, 11.5% | 9.4%, 14.8% |
 
-The estimates come from 40 prototype runs per side of identical builds, without
-the startup scenarios. The prototype had no `stream-to-promise` scenario, and
-PR 547 later changed the parse scenarios. The Linux rows are from the
-[second run][run-2]. The Mac row was measured locally. For your own machine, run
-`npm run bench:compare -- HEAD` on a clean checkout, then add the width of a
-scenario's interval to the threshold.
+The estimates come from 40 runs per side of identical builds in a prototype. They
+leave out the startup scenarios and `stream-to-promise`, and PR 547 later changed
+the parse scenarios. The Linux rows are from a [calibration run][run-2]. The Mac
+row was measured locally. For your machine, run `npm run bench:compare -- HEAD`
+on a clean checkout, then add a scenario's interval width to the threshold.
 
 ## Known limits
 
 - **Startup is hard to judge at 2%.** In three comparisons of a commit with
   itself, all 12 wall and CPU time verdicts for `startup` and `cli-startup` were
   inconclusive ([results][results]). Use more `--rounds`.
-- **Memory readings differ between tools.** The medians of 10 runs were up to
-  1.1 MB apart (measured locally), so be careful near the threshold. To compare,
-  run `hyperfine -N 'node bench/scenarios/parse-index.mjs --size 200000'` and
-  `/usr/bin/time -l node bench/scenarios/parse-index.mjs --size 200000`.
+- **A memory change can be about 2 MB off.** The same build with a planted leak
+  used about 78.5 MB in 78 runs and 80.5 MB in 82 runs (`generate-urls`, measured
+  locally). Be careful near the threshold.
 - **`parse-xml` memory covers one process.** It's the larger of the parser and
   the process that feeds it, so growth in the smaller one doesn't show.
 - **`test:memory` can miss faults.** A partial leak within the limits passes. So
   does a stream that ignores backpressure but waits more than about 100 ms
   between items ([PR 546](https://github.com/ekalinin/sitemap.js/pull/546)).
-- **Platforms.** CI runs `test:memory` only on Linux with Node.js 24.
-  `bench:compare` hasn't been tested on Windows.
+- **Platforms.** `bench:compare` has run on macOS and on hosted Linux with
+  Node.js 24, but not on Windows. CI runs `test:memory` only on that Linux setup.
 
 ## Past issues
 
 - [Slow `streamToPromise` (307)](https://github.com/ekalinin/sitemap.js/issues/307):
   no benchmark covered it. The `stream-to-promise` scenario does.
-- [Out of memory (323)](https://github.com/ekalinin/sitemap.js/issues/323):
-  `test:memory` fails when a pipeline that it covers keeps its items.
 - [PR 537](https://github.com/ekalinin/sitemap.js/pull/537) upgraded `sax` after
-  10.0.0. `parse-xml` takes 87% less time than in 10.0.0 ([first run][run-1]).
+  10.0.0, and `parse-xml` time fell by 87% ([calibration run][run-1]).
 
 [faults]: https://github.com/derduher/sitemap.js/actions/runs/50526271408
+[pr-549]: https://github.com/ekalinin/sitemap.js/pull/549
 [results]: https://github.com/ekalinin/sitemap.js/pull/547#issuecomment-7873271334
 [run-1]: https://github.com/derduher/sitemap.js/actions/runs/50515994179
 [run-2]: https://github.com/derduher/sitemap.js/actions/runs/50521064940
