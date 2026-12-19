@@ -306,6 +306,19 @@ describe('sitemap stream', () => {
     }
   );
 
+  it('streamToPromise rejects when the stream fails in its own end handler', async () => {
+    const stream = new Readable({
+      read(): void {
+        this.push('truncated');
+        this.push(null);
+      },
+    });
+    stream.on('end', () => stream.destroy(new Error('checksum mismatch')));
+    await assert.rejects(streamToPromise(stream), {
+      message: 'checksum mismatch',
+    });
+  });
+
   it('streamToPromise propagates error on read stream', async () => {
     await assert.rejects(
       streamToPromise(
