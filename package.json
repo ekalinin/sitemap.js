@@ -36,6 +36,7 @@
     "schema"
   ],
   "scripts": {
+    "bench:compare": "node bench/compare.mjs",
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint \"{lib,tests}/**/*.ts\" ./cli.ts",
     "lint:fix": "eslint --fix \"{lib,tests}/**/*.ts\" ./cli.ts",
@@ -47,7 +48,6 @@
     "test:coverage": "npm run build && node --experimental-strip-types --experimental-test-coverage --test-coverage-branches=80 --test-coverage-functions=90 --test-coverage-lines=90 --test tests/*.test.ts",
     "test:full": "npm run lint && npm run test:coverage && npm run test:xmllint",
     "test:memory": "npm run build && node bench/memory-bound.mjs",
-    "test:perf": "node ./tests/perf.mjs",
     "test:schema": "node ./tests/xmllint-schema.mjs",
     "test:typecheck": "tsc --noEmit",
     "test:xmllint": "node ./tests/xmllint-schema.mjs --skip-if-missing"
@@ -81,7 +81,6 @@
     "memorystream": "^0.3.1",
     "prettier": "^3.2.5",
     "sort-package-json": "^4.1.0",
-    "stats-lite": "^2.2.0",
     "stream-json": "^3.7.0",
     "through2-map": "^4.0.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2"

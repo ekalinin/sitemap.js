@@ -6,7 +6,7 @@ import { waitForExit } from '../lib/child.mjs';
 import { REPO_ROOT, setupScenario } from '../lib/scenario.mjs';
 import { objectCounter } from '../lib/sinks.mjs';
 
-const { lib, size, level } = await setupScenario();
+const { lib, size } = await setupScenario();
 
 const writer = spawn(
   process.execPath,
@@ -17,11 +17,7 @@ const sink = objectCounter();
 await Promise.all([
   pipeline(
     writer.stdout,
-    new lib.XMLToSitemapItemStream({
-      level,
-      logger: false,
-      maxEntries: Infinity,
-    }),
+    new lib.XMLToSitemapItemStream({ logger: false, maxEntries: Infinity }),
     sink
   ),
   waitForExit(writer),

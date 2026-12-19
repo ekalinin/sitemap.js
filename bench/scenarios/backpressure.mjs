@@ -6,7 +6,7 @@ const ACCEPT_LIMIT = 3000;
 const IDLE_TURNS = 20;
 const TURN_MS = 5;
 
-const { lib, size, level } = await setupScenario({
+const { lib, size } = await setupScenario({
   defaultSize: ACCEPT_LIMIT,
 });
 
@@ -33,20 +33,19 @@ async function accepted(stream, makeChunk) {
   return count;
 }
 
-const generator = new lib.SitemapStream({ level });
+const generator = new lib.SitemapStream();
 generator.pipe(stalled());
 
 const splitter = new lib.SitemapAndIndexStream({
-  level,
   getSitemapStream: () => {
-    const sitemap = new lib.SitemapStream({ level });
+    const sitemap = new lib.SitemapStream();
     const file = stalled();
     sitemap.pipe(file);
     return ['https://example.com/sitemap.xml', sitemap, file];
   },
 });
 
-const parser = new lib.XMLToSitemapItemStream({ level });
+const parser = new lib.XMLToSitemapItemStream();
 parser.pipe(stalled({ objectMode: true }));
 parser.write('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
 

@@ -6,19 +6,20 @@ import { join } from 'node:path';
 import { Readable, pipeline } from 'node:stream';
 import { pipeline as pipelinePromise } from 'node:stream/promises';
 import { urlItems } from '../fixtures.mjs';
-import { setupScenario } from '../lib/scenario.mjs';
+import { hashFiles } from '../lib/output-hash.mjs';
+import { failOnLog, setupScenario } from '../lib/scenario.mjs';
 import { countingPassThrough } from '../lib/sinks.mjs';
 
-const { lib, size, level } = await setupScenario();
+const { lib, size } = await setupScenario();
 
 const dir = await mkdtemp(join(tmpdir(), 'sitemap-bench-'));
 try {
   const files = [];
   const stream = new lib.SitemapAndIndexStream({
-    level,
+    logger: failOnLog,
     getSitemapStream: (i) => {
       const name = `sitemap-${i}.xml`;
-      const sitemap = new lib.SitemapStream({ level });
+      const sitemap = new lib.SitemapStream({ logger: failOnLog });
       const urls = countingPassThrough();
       const file = createWriteStream(join(dir, name));
       pipeline(sitemap, urls, file, (err) => {
@@ -38,6 +39,7 @@ try {
   const urls = files.reduce((sum, { count }) => sum + count, 0);
   assert.equal(urls, size, 'URLs in the sitemap files');
   assert.equal(index.counter.count, files.length, 'sitemaps in the index');
+  await hashFiles(dir);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }
