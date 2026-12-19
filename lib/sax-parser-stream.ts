@@ -88,6 +88,11 @@ export abstract class SaxParserStream<T> extends Transform {
     this.saxParser.ontext = charData.append;
     this.saxParser.oncdata = charData.append;
     this.saxParser.onattribute = (attr): void => {
+      // Any element may declare a namespace. sax has already applied it, and
+      // it isn't part of the entry.
+      if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) {
+        return;
+      }
       this.onAttribute(currentTag, attr);
     };
 

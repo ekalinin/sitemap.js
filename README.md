@@ -199,7 +199,7 @@ const smStream = new SitemapStream({
   xslUrl: "https://example.com/style.xsl",
   lastmodDateOnly: false, // print date not time
   xmlns: { // trim the xml namespace
-    news: true, // flip to false to omit the xml namespace for news
+    news: true, // flip to false to declare the news namespace only on items that use it
     xhtml: true,
     image: true,
     video: true,

@@ -6,25 +6,7 @@
 
 import { TagNames, IndexTagNames, type StringObj } from './types.js';
 import { InvalidXMLAttributeNameError } from './errors.js';
-
-/**
- * Regular expression matching invalid XML 1.0 Unicode characters that must be removed.
- *
- * Based on the XML 1.0 specification (https://www.w3.org/TR/xml/#charsets):
- * - Control characters (U+0000-U+001F except tab, newline, carriage return)
- * - Delete character (U+007F)
- * - Invalid control characters (U+0080-U+009F except U+0085)
- * - Surrogate pairs (U+D800-U+DFFF)
- * - Non-characters (\p{NChar} - permanently reserved code points)
- *
- * Performance note: This regex uses Unicode property escapes and may be slower
- * on very large strings (100KB+). Consider pre-validation for untrusted input.
- *
- * @see https://www.w3.org/TR/xml/#charsets
- */
-const invalidXMLUnicodeRegex =
-  // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
+import { INVALID_XML_CHARS_REGEX } from './constants.js';
 
 /**
  * Regular expressions for XML entity escaping
@@ -106,7 +88,7 @@ export function text(txt: string): string {
     .replace(amp, '&amp;')
     .replace(lt, '&lt;')
     .replace(gt, '&gt;')
-    .replace(invalidXMLUnicodeRegex, '');
+    .replace(INVALID_XML_CHARS_REGEX, '');
 }
 
 /**
@@ -165,7 +147,7 @@ export function otag(
       .replace(gt, '&gt;')
       .replace(apos, '&apos;')
       .replace(quot, '&quot;')
-      .replace(invalidXMLUnicodeRegex, '');
+      .replace(INVALID_XML_CHARS_REGEX, '');
 
     attrstr += ` ${k}="${val}"`;
   }

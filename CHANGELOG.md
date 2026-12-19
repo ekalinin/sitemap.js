@@ -27,8 +27,23 @@
   too, with a different message than before, and so do numeric strings such as
   `'100'`.
 
+#### `SitemapStream` rejects options that make the XML invalid
+
+- The constructor throws if a value in `xmlns.custom` has an unescaped `&` or a
+  character that XML doesn't allow, if an attribute is repeated, or if a prefix
+  isn't declared. Declaring a built-in prefix, such as `xmlns:video`, now needs
+  `video: false`. Each of these used to produce a file that XML parsers reject.
+- `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
+  `xslUrl` has a character that XML doesn't allow, for the same reason.
+
 ### Bug fixes
 
+- If an item uses a namespace that the `xmlns` option turned off, such as
+  `links` with `xhtml: false`, `SitemapStream` declares it on that item's
+  `<url>`. The prefix used to be undeclared, which made the file invalid.
+- The parser streams accept namespace declarations on any element. They used to
+  report one outside `<urlset>` as an unhandled attribute, which failed the
+  stream at `ErrorLevel.THROW`.
 - `SitemapAndIndexStream` fails with `ERR_STREAM_PREMATURE_CLOSE` when a
   sitemap's write stream is destroyed after `end()` but before its data is
   written. It used to report success and leave an empty or truncated file.

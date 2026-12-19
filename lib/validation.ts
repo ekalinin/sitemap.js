@@ -48,8 +48,13 @@ import type {
   VideoItem,
   ErrorHandler,
   LinkItem,
+  NSArgs,
 } from './types.js';
-import { LIMITS } from './constants.js';
+import {
+  INVALID_XML_CHARS_REGEX,
+  LIMITS,
+  NAMESPACE_PREFIXES,
+} from './constants.js';
 import { defaultLogger, loggingErrorHandler } from './logger.js';
 import { isAbsolute } from 'node:path';
 
@@ -380,6 +385,14 @@ export function isValidMaxEntries(n: number): boolean {
 }
 
 /**
+ * Whether `value` contains a character that the XML writer would remove
+ */
+export function hasInvalidXMLChars(value: string): boolean {
+  // search() ignores the regex's `g` flag and lastIndex, unlike test()
+  return value.search(INVALID_XML_CHARS_REGEX) !== -1;
+}
+
+/**
  * Validates that an XSL URL is safe and well-formed
  *
  * Security: This function validates XSL stylesheet URLs to prevent
@@ -466,6 +479,14 @@ export function validateXSLUrl(xslUrl: string): void {
     }
   }
 
+  // new URL() accepts control characters, but XML can't contain them
+  if (hasInvalidXMLChars(xslUrl)) {
+    throw new InvalidXSLUrlError(
+      xslUrl,
+      'contains characters that XML does not allow; percent-encode them in the URL'
+    );
+  }
+
   // Reject unencoded XML special characters — these must be percent-encoded in
   // valid URLs and could break out of XML attribute context if left raw.
   if (xslUrl.includes('"') || xslUrl.includes('<') || xslUrl.includes('>')) {
@@ -474,6 +495,131 @@ export function validateXSLUrl(xslUrl: string): void {
       'contains unencoded XML special characters (" < >); percent-encode them in the URL'
     );
   }
+}
+
+/** A reference that XML defines without a DTD, capturing any code point */
+const xmlReference = /&(?:amp|lt|gt|apos|quot|#(\d+)|#x([\da-fA-F]+));/g;
+
+/**
+ * Replaces each valid reference in an attribute value with its character, for
+ * validation. Removes the references to markup characters, which are safe.
+ */
+function resolveReferences(value: string): string {
+  return value.replace(xmlReference, (_, dec?: string, hex?: string) => {
+    if (dec === undefined && hex === undefined) return '';
+    const code = dec === undefined ? parseInt(hex!, 16) : Number(dec);
+    // XML allows no character past U+10FFFF, and none at 0
+    const char = code > 0x10ffff ? '\0' : String.fromCodePoint(code);
+    return char === '&' ? '' : char;
+  });
+}
+
+/**
+ * Validates that the attributes of `<urlset>` form well-formed XML: none is
+ * repeated, and every prefix is declared
+ */
+function validateNamespaceUse(xmlns: NSArgs, custom: string[]): void {
+  const names = new Set(
+    NAMESPACE_PREFIXES.filter((p) => xmlns[p]).map((p) => `xmlns:${p}`)
+  );
+  for (const ns of custom) {
+    const name = ns.slice(0, ns.indexOf('='));
+    if (names.has(name)) {
+      const builtIn = NAMESPACE_PREFIXES.find(
+        (p) => xmlns[p] && name === `xmlns:${p}`
+      );
+      throw new Error(
+        `Custom namespace declares ${name} more than once` +
+          (builtIn
+            ? `; remove it, or set xmlns.${builtIn} to false to replace the built-in declaration`
+            : '')
+      );
+    }
+    names.add(name);
+  }
+  for (const name of names) {
+    const prefix = name.slice(0, name.indexOf(':'));
+    // XML itself declares these two
+    if (
+      prefix !== 'xmlns' &&
+      prefix !== 'xml' &&
+      !names.has(`xmlns:${prefix}`)
+    ) {
+      throw new Error(
+        `Custom namespace uses undeclared prefix "${prefix}" in ${name}; add xmlns:${prefix}="uri"`
+      );
+    }
+  }
+}
+
+/**
+ * Validates custom namespace declarations for security, and that the XML they
+ * are written into stays well-formed
+ * @param xmlns - The namespace options, with `custom` set
+ * @throws {Error} If namespace format is invalid or contains malicious content
+ */
+export function validateCustomNamespaces(xmlns: NSArgs): void {
+  const custom = xmlns.custom!;
+  if (!Array.isArray(custom)) {
+    throw new Error('Custom namespaces must be an array');
+  }
+
+  // Limit number of custom namespaces to prevent DoS
+  if (custom.length > LIMITS.MAX_CUSTOM_NAMESPACES) {
+    throw new Error(
+      `Too many custom namespaces: ${custom.length} exceeds limit of ${LIMITS.MAX_CUSTOM_NAMESPACES}`
+    );
+  }
+
+  // Basic format validation for xmlns declarations and namespace-qualified attributes
+  // Supports both xmlns:prefix="uri" and prefix:attribute="value" (e.g., xsi:schemaLocation)
+  const xmlAttributePattern = /^[a-zA-Z_][\w.-]*:[a-zA-Z_][\w.-]*="[^"<>]*"$/;
+
+  for (const ns of custom) {
+    if (typeof ns !== 'string' || ns.length === 0) {
+      throw new Error('Custom namespace must be a non-empty string');
+    }
+
+    if (ns.length > LIMITS.MAX_NAMESPACE_LENGTH) {
+      throw new Error(
+        `Custom namespace exceeds maximum length of ${LIMITS.MAX_NAMESPACE_LENGTH} characters: ${ns.substring(0, 50)}...`
+      );
+    }
+
+    // Check for potentially malicious content BEFORE format check
+    // (format check will reject < and > but we want specific error message)
+    const lowerNs = ns.toLowerCase();
+    if (
+      lowerNs.includes('<script') ||
+      lowerNs.includes('javascript:') ||
+      lowerNs.includes('data:text/html')
+    ) {
+      throw new Error(
+        `Custom namespace contains potentially malicious content: ${ns.substring(0, 50)}`
+      );
+    }
+
+    // Check format matches xmlns declaration or namespace-qualified attribute
+    if (!xmlAttributePattern.test(ns)) {
+      throw new Error(
+        `Invalid namespace format (must be prefix:name="value", e.g., xmlns:prefix="uri" or xsi:schemaLocation="..."): ${ns.substring(0, 50)}`
+      );
+    }
+
+    const resolved = resolveReferences(ns);
+    if (hasInvalidXMLChars(resolved)) {
+      throw new Error(
+        `Custom namespace contains characters that XML does not allow: ${ns.substring(0, 50)}`
+      );
+    }
+    if (resolved.includes('&')) {
+      throw new Error(
+        `Custom namespace contains an unescaped "&" (write it as &amp;): ${ns.substring(0, 50)}`
+      );
+    }
+  }
+
+  validateNamespaceUse(xmlns, custom);
 }
 
 /**
