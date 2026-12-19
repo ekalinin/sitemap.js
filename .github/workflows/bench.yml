@@ -10,6 +10,8 @@ on:
       - package-lock.json
       - 'tsconfig*.json'
       - 'bench/**'
+      - tests/mocks/perf-data.xml
+      - tests/mocks/perf-data.json.txt
       - '.github/actions/**'
       - .github/workflows/bench.yml
 
@@ -41,4 +43,4 @@ jobs:
         shell: bash
         run: |
           npm run --silent bench:compare -- HEAD^1 --rounds 20 --threshold 5 | tee -a "$GITHUB_STEP_SUMMARY"
-          echo '- Hosted runners miss changes under about 7% to 15%, so "no change" does not rule them out.' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Hosted runners can report a change under about 7% to 15% as "inconclusive", and one under 5% as "no change".' | tee -a "$GITHUB_STEP_SUMMARY"
