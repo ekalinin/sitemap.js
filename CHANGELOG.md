@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### [BREAKING CHANGES]
+
+#### Upgraded `sax` to 2.0
+
+- `parseSitemap`, `parseSitemapIndex` and the parser streams now reject some
+  malformed XML that they used to accept: whitespace before the XML
+  declaration, more than one root element, a repeated attribute on one tag, and
+  an empty or whitespace-only document.
+- Line endings in parsed text are normalized to `\n`, as the XML specification
+  requires.
+- The messages of some XML syntax errors changed.
+- The parser streams no longer have a `saxStream` property. sax 2 removed the
+  Node.js stream it exposed.
+- Documents passed as bytes are decoded with the encoding that their XML
+  declaration names, such as ISO-8859-1. They used to be rejected.
+- `@types/sax` is no longer a dependency, because sax 2 includes its own types.
+
 ## 10.0.0 - 2026-10-19
 
 ### [BREAKING CHANGES]

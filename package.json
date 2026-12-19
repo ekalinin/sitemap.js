@@ -62,8 +62,7 @@
   },
   "dependencies": {
     "@types/node": "^22.0.0 || ^24.0.0 || ^26.0.0",
-    "@types/sax": "^1.2.1",
-    "sax": "^1.4.1"
+    "sax": "^2.0.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",

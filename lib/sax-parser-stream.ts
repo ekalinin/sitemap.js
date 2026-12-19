@@ -1,5 +1,4 @@
-import sax from 'sax';
-import type { QualifiedAttribute, QualifiedTag, SAXStream } from 'sax';
+import { SAXParser, type QualifiedAttribute, type QualifiedTag } from 'sax';
 import { type Readable, Transform, type TransformCallback } from 'node:stream';
 import {
   type Logger,
@@ -35,7 +34,7 @@ export abstract class SaxParserStream<T> extends Transform {
   errorCount: number;
   /** Number of entries emitted or dropped past `maxEntries` */
   entryCount: number;
-  saxStream: SAXStream;
+  private saxParser: SAXParser<true>;
   private maxEntries: number;
   private overflowMessage: (maxEntries: number) => string;
 
@@ -53,9 +52,10 @@ export abstract class SaxParserStream<T> extends Transform {
     }
     this.level = opts.level || ErrorLevel.WARN;
     this.logger = resolveLogger(this.level, opts.logger);
-    this.saxStream = sax.createStream(true, {
+    // No onerror handler: in strict mode write() and close() then throw, which
+    // _transform and _flush turn into a stream error.
+    this.saxParser = new SAXParser(true, {
       xmlns: true,
-      // @ts-expect-error - SAX types don't include strictEntities option
       strictEntities: true,
       // No sax trim: it trims each text chunk separately, dropping whitespace
       // between text and CDATA. The char-data buffer trims the joined value.
@@ -73,28 +73,28 @@ export abstract class SaxParserStream<T> extends Transform {
     });
     let currentTag = '';
 
-    this.saxStream.on('opentagstart', (tag): void => {
+    this.saxParser.onopentagstart = (tag): void => {
       charData.openTag(tag.name);
       currentTag = tag.name;
-    });
+    };
 
-    this.saxStream.on('opentag', (tag): void => {
+    this.saxParser.onopentag = (tag): void => {
       if (!config.isKnownTag(tag.name)) {
         this.logger('warn', 'unhandled tag', tag.name);
         this.err(`unhandled tag: ${tag.name}`);
       }
-      this.onOpenTag(tag as QualifiedTag);
-    });
-    this.saxStream.on('text', charData.append);
-    this.saxStream.on('cdata', charData.append);
-    this.saxStream.on('attribute', (attr): void => {
-      this.onAttribute(currentTag, attr as QualifiedAttribute);
-    });
+      this.onOpenTag(tag);
+    };
+    this.saxParser.ontext = charData.append;
+    this.saxParser.oncdata = charData.append;
+    this.saxParser.onattribute = (attr): void => {
+      this.onAttribute(currentTag, attr);
+    };
 
-    this.saxStream.on('closetag', (tag): void => {
+    this.saxParser.onclosetag = (tag): void => {
       charData.closeTag();
       this.onCloseTag(tag);
-    });
+    };
   }
 
   /** The first parse error, or null if there has been none */
@@ -131,22 +131,15 @@ export abstract class SaxParserStream<T> extends Transform {
   }
 
   _transform(
-    data: string,
+    data: string | Uint8Array,
     encoding: string,
     callback: TransformCallback
   ): void {
     try {
-      const cb = () =>
-        callback(this.level === ErrorLevel.THROW ? this.error : null);
-      // correcting the type here can be done without making it a breaking change
-      // TODO fix this
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      if (!this.saxStream.write(data, encoding)) {
-        this.saxStream.once('drain', cb);
-      } else {
-        process.nextTick(cb);
-      }
+      this.saxParser.write(data);
+      process.nextTick(() =>
+        callback(this.level === ErrorLevel.THROW ? this.error : null)
+      );
     } catch (error) {
       callback(error as Error);
     }
@@ -165,7 +158,7 @@ export abstract class SaxParserStream<T> extends Transform {
       return;
     }
     try {
-      this.saxStream.end();
+      this.saxParser.close();
       callback();
     } catch (error) {
       callback(error as Error);
