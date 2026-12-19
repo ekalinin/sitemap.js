@@ -70,7 +70,13 @@ Control validation strictness with `ErrorLevel`:
 - `THROW`: Throw on invalid data (strict mode, good for testing)
 
 ### Performance
-`npm run test:perf` (`tests/perf.mjs`) has known methodology bugs; don't trust its numbers for before/after comparisons. See [docs/performance/methodology-review.md](docs/performance/methodology-review.md) for the issues and [docs/performance/measurement-plan.md](docs/performance/measurement-plan.md) for the metrics and the replacement harness.
+
+| Question | Command |
+| --- | --- |
+| Did my change make the library slower, use more memory, or change its output? | `npm run bench:compare -- <ref>` |
+| Do the streaming pipelines still use bounded memory? | `npm run test:memory` |
+
+`bench:compare` needs [hyperfine](https://github.com/sharkdp/hyperfine) 2.0.0 or later. See [bench/README.md](bench/README.md) for how to read the results.
 
 ## Package Distribution
 

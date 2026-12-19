@@ -1,4 +1,13 @@
 import { Transform, Writable } from 'node:stream';
+import { hashItem, hashOutput } from './output-hash.mjs';
+
+export function countMatches(buf, needle) {
+  let count = 0;
+  for (let i = buf.indexOf(needle); i !== -1; i = buf.indexOf(needle, i + 1)) {
+    count++;
+  }
+  return count;
+}
 
 class TagCounter {
   constructor(needle) {
@@ -10,13 +19,7 @@ class TagCounter {
   add(chunk) {
     const { needle } = this;
     const buf = Buffer.concat([this.tail, chunk]);
-    for (
-      let i = buf.indexOf(needle);
-      i !== -1;
-      i = buf.indexOf(needle, i + 1)
-    ) {
-      this.count++;
-    }
+    this.count += countMatches(buf, needle);
     this.tail = Buffer.from(
       buf.subarray(Math.max(0, buf.length - (needle.length - 1)))
     );
@@ -28,6 +31,7 @@ export function countingSink(tag = '</url>') {
   const sink = new Writable({
     write(chunk, _enc, cb) {
       counter.add(chunk);
+      hashOutput(chunk);
       cb();
     },
   });
@@ -50,8 +54,9 @@ export function countingPassThrough(tag = '</url>') {
 export function objectCounter() {
   const sink = new Writable({
     objectMode: true,
-    write(_item, _enc, cb) {
+    write(item, _enc, cb) {
       sink.count++;
+      hashItem(item);
       cb();
     },
   });

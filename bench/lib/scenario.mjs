@@ -1,6 +1,7 @@
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { loadHasher } from './output-hash.mjs';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -9,17 +10,19 @@ export async function setupScenario({ defaultSize = 1_000_000 } = {}) {
     options: {
       lib: { type: 'string', default: REPO_ROOT },
       size: { type: 'string', default: String(defaultSize) },
-      level: { type: 'string', default: 'warn' },
+      hash: { type: 'boolean', default: false },
     },
   });
   const size = Number(values.size);
   if (!Number.isSafeInteger(size) || size < 1) {
     throw new Error('--size must be a positive integer');
   }
-  if (!['silent', 'warn'].includes(values.level)) {
-    throw new Error('--level must be silent or warn');
-  }
-  const entry = resolve(values.lib, 'dist', 'index.js');
-  const lib = await import(pathToFileURL(entry).href);
-  return { lib, size, level: values.level };
+  if (values.hash) await loadHasher();
+  const dist = resolve(values.lib, 'dist');
+  const lib = await import(pathToFileURL(join(dist, 'index.js')).href);
+  return { lib, cli: join(dist, 'cli.js'), size };
+}
+
+export function failOnLog(_level, ...message) {
+  throw new Error(`The library logged: ${message.join(' ')}`);
 }
