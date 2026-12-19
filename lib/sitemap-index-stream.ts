@@ -16,8 +16,8 @@ import { resolveLogger } from './logger.js';
 import { errorMessage } from './utils.js';
 import { SitemapStream, stylesheetInclude } from './sitemap-stream.js';
 import { element, otag, ctag } from './sitemap-xml.js';
-import { LIMITS, DEFAULT_SITEMAP_ITEM_LIMIT } from './constants.js';
-import { validateURL, validateXSLUrl } from './validation.js';
+import { DEFAULT_SITEMAP_ITEM_LIMIT } from './constants.js';
+import { validateLimit, validateURL, validateXSLUrl } from './validation.js';
 import { toError } from './utils.js';
 
 // Re-export IndexTagNames for backward compatibility
@@ -261,7 +261,7 @@ export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions 
    * a wait for `finish` on the target write stream will happen,
    * and a new sitemap file will be created.
    *
-   * Range: 1 - 50,000
+   * Must be an integer from 1 to 50,000.
    *
    * @default 45000
    */
@@ -326,6 +326,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
    * before `finish` will be emitted. Failure to read the stream will result in hangs.
    *
    * @param {SitemapAndIndexStreamOptions} opts - Stream options.
+   * @throws {InvalidLimitError} If `limit` is not an integer from 1 to 50,000
    */
   constructor(opts: SitemapAndIndexStreamOptions) {
     opts.objectMode = true;
@@ -334,16 +335,8 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     this.getSitemapStream = opts.getSitemapStream;
     this.limit = opts.limit ?? DEFAULT_SITEMAP_ITEM_LIMIT;
 
-    // Validate limit is within acceptable range per sitemaps.org spec
-    // See: https://www.sitemaps.org/protocol.html#index
-    if (
-      this.limit < LIMITS.MIN_SITEMAP_ITEM_LIMIT ||
-      this.limit > LIMITS.MAX_SITEMAP_ITEM_LIMIT
-    ) {
-      throw new Error(
-        `limit must be between ${LIMITS.MIN_SITEMAP_ITEM_LIMIT} and ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} per sitemaps.org spec, got ${this.limit}`
-      );
-    }
+    // Rotation counts items modulo the limit, so it must be an integer.
+    validateLimit(this.limit);
   }
 
   _transform(
@@ -498,7 +491,21 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     const finishedBoth = Promise.all([
       finished(sitemap, opts),
       target && finished(target, opts),
-    ]).then(() => undefined);
+    ]).then(() => {
+      // finished() also resolves when a stream is destroyed after end() but
+      // before its data is written, which would pass off a truncated file as
+      // complete.
+      for (const stream of [sitemap, target]) {
+        if (stream?.writableFinished === false) {
+          throw Object.assign(
+            new Error(
+              `Sitemap ${sitemapIndex} was destroyed before it was fully written`
+            ),
+            { code: 'ERR_STREAM_PREMATURE_CLOSE' }
+          );
+        }
+      }
+    });
     finishedBoth.catch((err: Error) => this.destroy(err));
     this.current = { sitemap, target, finished: finishedBoth };
 
