@@ -18,6 +18,7 @@ import {
   normalizeURL,
   SitemapStream,
   SitemapItemStream,
+  ErrorLevel,
   parseSitemapIndex,
   XMLToSitemapIndexStream,
   XMLToSitemapItemStream,
@@ -79,4 +80,20 @@ describe('stream constructors', () => {
       assert.doesNotThrow(create);
     });
   }
+
+  it('SitemapAndIndexStream honors inherited options', () => {
+    const stream = new SitemapAndIndexStream(
+      Object.create({
+        level: ErrorLevel.THROW,
+        lastmodDateOnly: true,
+        xslUrl: 'https://example.com/style.xsl',
+        getSitemapStream: () => {
+          throw new Error('not called');
+        },
+      })
+    );
+    assert.strictEqual(stream.level, ErrorLevel.THROW);
+    assert.strictEqual(stream.lastmodDateOnly, true);
+    assert.strictEqual(stream.xslUrl, 'https://example.com/style.xsl');
+  });
 });

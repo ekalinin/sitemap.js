@@ -291,6 +291,21 @@ describe('sitemap stream', () => {
     }
   );
 
+  it(
+    'streamToPromise resolves when the stream ends, even if it never closes',
+    { timeout: 5000 },
+    async () => {
+      const stream = new Readable({
+        read(): void {
+          this.push('data');
+          this.push(null);
+        },
+        destroy(): void {},
+      });
+      assert.strictEqual((await streamToPromise(stream)).toString(), 'data');
+    }
+  );
+
   it('streamToPromise propagates error on read stream', async () => {
     await assert.rejects(
       streamToPromise(

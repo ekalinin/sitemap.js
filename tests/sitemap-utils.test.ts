@@ -24,6 +24,8 @@ import {
 } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateSMIOptions } from '../dist/lib/validation.js';
@@ -31,9 +33,15 @@ import MemoryStream from 'memorystream';
 import { promisify } from 'node:util';
 import { Duplex, Readable, Writable, finished } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { streamToPromise } from '../dist/lib/sitemap-stream.js';
 import type { SitemapItem, SitemapItemLoose } from '../dist/lib/types.js';
 const finishedP = promisify(finished);
+/** Resolves when `input` is destroyed before it ends, as pipeline() does it */
+const closedEarly = (input: Readable): Promise<void> =>
+  assert.rejects(finishedP(input, { signal: AbortSignal.timeout(1000) }), {
+    code: 'ERR_STREAM_PREMATURE_CLOSE',
+  });
 const execFileP = promisify(execFile);
 
 /** Runs `code` as a module in its own process, with the library as `sitemap` */
@@ -45,6 +53,35 @@ const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
      import * as sitemap from ${JSON.stringify(import.meta.resolve('../dist/index.js'))};
      ${code}`,
   ]);
+
+/**
+ * Uploads to a server that stops reading `read(req)` after one item, then
+ * replies 400. Returns the status the client gets.
+ */
+const rejectUpload = async (
+  read: (req: Readable) => Readable
+): Promise<number> => {
+  const server = createServer(async (req, res) => {
+    for await (const item of read(req)) {
+      assert.ok(item);
+      break;
+    }
+    await sleep(10);
+    res.writeHead(400).end();
+  }).listen(0);
+  try {
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    const { status } = await fetch(`http://localhost:${port}`, {
+      method: 'POST',
+      body: 'https://example.com/a\n'.repeat(5000),
+    });
+    return status;
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+};
 
 describe('utils', () => {
   let itemTemplate: SitemapItem;
@@ -947,7 +984,14 @@ describe('utils', () => {
       const items = lineSeparatedURLsToSitemapOptions(input);
       await once(items, 'readable');
       items.destroy();
-      await once(input, 'close', { signal: AbortSignal.timeout(1000) });
+      await closedEarly(input);
+    });
+
+    it('leaves a server able to reply to an upload it stops reading', async () => {
+      const status = await rejectUpload((req) =>
+        lineSeparatedURLsToSitemapOptions(req)
+      );
+      assert.strictEqual(status, 400);
     });
   });
 
@@ -1378,10 +1422,35 @@ describe('utils', () => {
       const open = new Readable({ read(): void {} });
       const merged = mergeStreams([open, createReadStream('no-such-file.txt')]);
       await Promise.all([
-        once(open, 'close', { signal: AbortSignal.timeout(1000) }),
+        closedEarly(open),
         assert.rejects(merged.toArray(), { code: 'ENOENT' }),
       ]);
     });
+
+    it('leaves a server able to reply to an upload it stops reading', async () => {
+      const status = await rejectUpload((req) => mergeStreams([req]));
+      assert.strictEqual(status, 400);
+    });
+
+    it(
+      'ends when its inputs end, even if they never close',
+      { timeout: 5000 },
+      async () => {
+        const neverCloses = (data: string): Readable =>
+          new Readable({
+            read(): void {
+              this.push(data);
+              this.push(null);
+            },
+            destroy(): void {},
+          });
+        const merged = mergeStreams([neverCloses('a'), neverCloses('b')]);
+        assert.strictEqual(
+          Buffer.concat(await merged.toArray()).toString(),
+          'ab'
+        );
+      }
+    );
 
     it('delivers every item to a slow reader', async () => {
       const received: unknown[] = [];
