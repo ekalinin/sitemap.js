@@ -29,6 +29,51 @@ const streamRules = [{
     message: "This changes the caller's object. Use a copy, such as super({ ...opts, objectMode: true }).",
 }];
 
+const exportedTypeRule = {
+    selector: ":matches(ExportNamedDeclaration, ExportDefaultDeclaration) > :matches(TSInterfaceDeclaration, TSTypeAliasDeclaration, TSEnumDeclaration)",
+    message: "Declare exported types in lib/types.ts. If this file must export the name too, import it and write export type { Name }.",
+};
+
+const validatorRule = {
+    selector: ":matches(FunctionDeclaration, VariableDeclarator:matches([init.type='ArrowFunctionExpression'], [init.type='FunctionExpression']))[id.name=/^(isValid|validate)[A-Z]/]",
+    message: "Declare validators in lib/validation.ts and import them from there.",
+};
+
+const typeOnlyImportRule = {
+    selector: ":matches(ImportDeclaration[importKind!='type'], ExportNamedDeclaration[source][exportKind!='type'], ExportAllDeclaration[exportKind!='type'])",
+    message: "lib/types.ts must not load other modules. Use import type, and keep code out of this file.",
+};
+
+// ESLint replaces this list, instead of merging it, when a later entry matches
+// the same file. Build every entry here so that none loses the stream rules.
+const restrictSyntax = (files, ...rules) => ({
+    files,
+
+    rules: {
+        "no-restricted-syntax": ["error", ...streamRules, ...rules],
+    },
+});
+
+const importLayers = [["types"], ["constants", "errors"], ["logger"], ["validation"], ["sitemap-xml"], ["utils"]];
+
+// typeOnlyImportRule covers the first layer: a type may refer to a stream class.
+const importLayerConfigs = importLayers.slice(1).map((names, i) => {
+    const earlier = importLayers.slice(0, i + 1).flat();
+
+    return {
+        files: names.map((name) => `lib/${name}.ts`),
+
+        rules: {
+            "no-restricted-imports": ["error", {
+                patterns: [{
+                    regex: `^\\.(?!/(${earlier.join("|")})\\.js$)`,
+                    message: `This can form an import cycle. From lib/, this file may import only ${earlier.join(", ")}. Move the code you need to one of those files.`,
+                }],
+            }],
+        },
+    };
+});
+
 export default defineConfig([globalIgnores([
     "test/",
     "**/__test__",
@@ -103,13 +148,13 @@ export default defineConfig([globalIgnores([
             args: "none",
         }],
     },
-}, {
-    files: ["lib/**/*.ts", "cli.ts"],
-
-    rules: {
-        "no-restricted-syntax": ["error", ...streamRules],
-    },
-}, {
+},
+restrictSyntax(["cli.ts"]),
+restrictSyntax(["lib/**/*.ts"], exportedTypeRule, validatorRule),
+restrictSyntax(["lib/types.ts"], validatorRule, typeOnlyImportRule),
+restrictSyntax(["lib/validation.ts"], exportedTypeRule),
+...importLayerConfigs,
+{
     files: ["**/*.js"],
 
     rules: {

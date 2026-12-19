@@ -10,21 +10,18 @@ sitemap.js is a TypeScript library and CLI tool for generating sitemap XML files
 
 ### Where to Add New Code
 
-- **New type or interface?** → Add to [lib/types.ts](lib/types.ts)
 - **New constant or limit?** → Add to [lib/constants.ts](lib/constants.ts) (import from here everywhere)
-- **New validation function or type guard?** → Add to [lib/validation.ts](lib/validation.ts)
+- **New type guard, or validation logic in a function with another name?** → Add to [lib/validation.ts](lib/validation.ts). Lint recognizes only names such as `isValidDate` and `validateDate`
 - **New utility function?** → Add to [lib/utils.ts](lib/utils.ts)
-- **New logging helper?** → Add to [lib/logger.ts](lib/logger.ts), not utils.ts: `validation.ts` uses these helpers, and `utils.ts` imports `validation.ts`, so keeping them in utils.ts would create an import cycle
+- **New logging helper?** → Add to [lib/logger.ts](lib/logger.ts), not utils.ts
 - **New error class?** → Add to [lib/errors.ts](lib/errors.ts)
 - **New public API?** → Export from [index.ts](index.ts)
 
 ### Common Pitfalls to Avoid
 
 1. **DON'T duplicate constants** - Always import from [lib/constants.ts](lib/constants.ts)
-2. **DON'T define types in implementation files** - Put them in [lib/types.ts](lib/types.ts)
-3. **DON'T scatter validation logic** - Keep it all in [lib/validation.ts](lib/validation.ts)
-4. **DON'T break backward compatibility** - Use re-exports if moving code between files
-5. **DO update [index.ts](index.ts)** if adding new public API functions or types. It lists the public types from `lib/types.ts` by name, so a new type stays internal until you add it there
+2. **DON'T break backward compatibility** - Use re-exports if moving code between files
+3. **DO update [index.ts](index.ts)** if adding new public API functions or types. It lists the public types from `lib/types.ts` by name, so a new type stays internal until you add it there
 
 To add a new field to sitemap items, see the `add-sitemap-field` skill.
 
@@ -36,9 +33,13 @@ To add a new field to sitemap items, see the `add-sitemap-field` skill.
 | Handle the error in a `pipeline()` callback. Lint catches only an inline callback with no parameters, an empty body, or `undefined` as its whole body | `npm run lint` |
 | Report a stream error through the callback or `destroy(err)`, not `emit('error')` | `npm run lint` |
 | Copy `opts` with `super({ ...opts, objectMode: true })`, not `opts.objectMode = true` or `Object.assign(opts, ...)` | `npm run lint`, [tests/sitemap-shape.test.ts](tests/sitemap-shape.test.ts) |
+| Declare exported interfaces, type aliases and enums in [lib/types.ts](lib/types.ts). Another file can still export the name with `export type { Name }`. Lint misses a type that one statement declares and another exports | `npm run lint` |
+| Declare functions named `isValid...` or `validate...` in [lib/validation.ts](lib/validation.ts). Lint misses class methods | `npm run lint` |
+| In [lib/types.ts](lib/types.ts), import with `import type` only, so that it loads no other module | `npm run lint` |
+| Import only from earlier in this order: `types`, `constants` and `errors`, `logger`, `validation`, `sitemap-xml`, `utils`, then every other file in `lib/`. Lint misses `import()`, and a cycle between files in the last group | `npm run lint` |
 | End relative imports with `.js`: `import { foo } from './types.js'` | `npm run build` |
 
-The lint rules cover `lib/` and `cli.ts`. If a line is a correct exception, disable the rule for that line and give the reason after `--`.
+The rules for streams and options cover `lib/` and `cli.ts`. The rules for where code goes cover only `lib/`. If a line is a correct exception, disable the rule for that line and give the reason after `--`.
 
 ## Key Patterns
 

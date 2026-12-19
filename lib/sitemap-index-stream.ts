@@ -1,14 +1,13 @@
 import { WriteStream } from 'node:fs';
-import {
-  Transform,
-  type TransformOptions,
-  type TransformCallback,
-} from 'node:stream';
+import { Transform, type TransformCallback } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import {
   type IndexItem,
   type SitemapItemLoose,
   type Logger,
+  type SitemapIndexStreamOptions,
+  type SitemapAndIndexStreamOptions,
+  type getSitemapStreamFunc,
   ErrorLevel,
   IndexTagNames,
 } from './types.js';
@@ -29,35 +28,7 @@ const sitemapIndexTagStart =
   '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
 const closetag = '</sitemapindex>';
 
-/**
- * Options for the SitemapIndexStream
- */
-export interface SitemapIndexStreamOptions extends TransformOptions {
-  /**
-   * Whether to output the lastmod date only (no time)
-   *
-   * @default false
-   */
-  lastmodDateOnly?: boolean;
-
-  /**
-   * How to handle errors in passed in urls
-   *
-   * @default ErrorLevel.WARN
-   */
-  level?: ErrorLevel;
-
-  /**
-   * URL to an XSL stylesheet to include in the XML
-   */
-  xslUrl?: string;
-
-  /**
-   * Receives warnings about invalid index items. Defaults to the console;
-   * pass `false` to silence.
-   */
-  logger?: Logger | false;
-}
+export type { SitemapIndexStreamOptions };
 const defaultStreamOpts: SitemapIndexStreamOptions = {};
 
 /**
@@ -209,79 +180,7 @@ export class SitemapIndexStream extends Transform {
   }
 }
 
-/**
- * Callback function type for creating new sitemap streams when the item limit is reached.
- *
- * This function is called by SitemapAndIndexStream to create a new sitemap file when
- * the current one reaches the item limit.
- *
- * @param i - The zero-based index of the sitemap file being created (0 for first sitemap,
- *            1 for second, etc.)
- * @returns A tuple containing:
- *          - [0]: IndexItem or URL string to add to the sitemap index
- *          - [1]: SitemapStream instance for writing sitemap items
- *          - [2]: WriteStream where the sitemap will be piped (the stream will be
- *                 awaited for 'finish' before creating the next sitemap)
- *
- * If other streams sit between the sitemap and the WriteStream, such as
- * `createGzip()`, connect them with `pipeline()` from `node:stream` rather than
- * `pipe()`, so a failure in any of them also fails the WriteStream.
- *
- * The index item is checked only after this callback returns. If it is
- * rejected, the returned streams are destroyed, but a file the callback has
- * already created stays on disk, so validate the URL (for example with
- * `validateURL`) before opening the file.
- *
- * @example
- * ```typescript
- * const getSitemapStream = (i: number) => {
- *   const sitemapStream = new SitemapStream();
- *   const path = `./sitemap-${i}.xml`;
- *   const writeStream = createWriteStream(path);
- *   sitemapStream.pipe(writeStream);
- *   return [`https://example.com/${path}`, sitemapStream, writeStream];
- * };
- * ```
- */
-type getSitemapStreamFunc = (
-  i: number
-) => [IndexItem | string, SitemapStream, WriteStream];
-
-/**
- * Options for the SitemapAndIndexStream
- *
- * @extends {SitemapIndexStreamOptions}
- */
-export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions {
-  /**
-   * Max number of items in each sitemap XML file.
-   *
-   * When the limit is reached the current sitemap file will be closed,
-   * a wait for `finish` on the target write stream will happen,
-   * and a new sitemap file will be created.
-   *
-   * Must be an integer from 1 to 50,000.
-   *
-   * @default 45000
-   */
-  limit?: number;
-
-  /**
-   * Callback for SitemapIndexAndStream that creates a new sitemap stream for a given sitemap index.
-   *
-   * Called when a new sitemap file is needed.
-   *
-   * The write stream is the destination where the sitemap was piped.
-   * SitemapAndIndexStream will wait for the `finish` event on each sitemap's
-   * write stream before moving on to the next sitemap. This ensures that the
-   * contents of the write stream will be fully written before being used
-   * by any following operations (e.g. uploading, reading contents for unit tests).
-   *
-   * @param i - The index of the sitemap file
-   * @returns A tuple containing the index item to be written into the sitemap index, the sitemap stream, and the write stream for the sitemap pipe destination
-   */
-  getSitemapStream: getSitemapStreamFunc;
-}
+export type { SitemapAndIndexStreamOptions };
 
 /**
  * `SitemapAndIndexStream` is a Transform stream that takes in sitemap items,

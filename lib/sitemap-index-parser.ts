@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import {
   type IndexItem,
   type XMLToSitemapIndexItemStreamOptions,
+  type IndexObjectStreamToJSONOptions,
   IndexTagNames,
 } from './types.js';
 import {
@@ -12,11 +13,9 @@ import {
 } from './validation.js';
 import { LIMITS } from './constants.js';
 import { SaxParserStream, collectEntries } from './sax-parser-stream.js';
-import {
-  ObjectStreamToJSON,
-  type ObjectStreamToJSONOptions,
-} from './sitemap-parser.js';
+import { ObjectStreamToJSON } from './sitemap-parser.js';
 
+// eslint-disable-next-line no-restricted-syntax -- knows the tags of this format only, so it stays with its parser
 function isValidTagName(tagName: string): tagName is IndexTagNames {
   // This only works because the enum name and value are the same
   return tagName in IndexTagNames;
@@ -148,7 +147,7 @@ export async function parseSitemapIndex(
   );
 }
 
-export type IndexObjectStreamToJSONOptions = ObjectStreamToJSONOptions;
+export type { IndexObjectStreamToJSONOptions };
 
 /**
  * A Transform that converts a stream of objects into a JSON Array or a line

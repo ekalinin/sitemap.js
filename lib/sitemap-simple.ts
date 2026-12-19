@@ -11,7 +11,7 @@ import { createWriteStream, createReadStream, promises } from 'node:fs';
 import { normalize, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { SitemapItemLoose, Logger } from './types.js';
+import type { SimpleSitemapAndIndexOptions } from './types.js';
 import { URL } from 'node:url';
 import {
   validateURL,
@@ -21,57 +21,7 @@ import {
   validateXSLUrl,
 } from './validation.js';
 
-/**
- * Options for the simpleSitemapAndIndex function
- */
-export interface SimpleSitemapAndIndexOptions {
-  /**
-   * The hostname for all URLs
-   * Must be a valid http:// or https:// URL
-   */
-  hostname: string;
-  /**
-   * The hostname for the sitemaps if different than hostname
-   * Must be a valid http:// or https:// URL
-   */
-  sitemapHostname?: string;
-  /**
-   * The urls you want to make a sitemap out of.
-   * Can be an array of items, a file path string, a Readable stream, or an array of strings
-   */
-  sourceData: SitemapItemLoose[] | string | Readable | string[];
-  /**
-   * Where to write the sitemaps and index
-   * Must be a relative path without path traversal sequences
-   */
-  destinationDir: string;
-  /**
-   * Where the sitemaps are relative to the hostname. Defaults to root.
-   * Must not contain path traversal sequences
-   */
-  publicBasePath?: string;
-  /**
-   * How many URLs to write before switching to a new file
-   * Must be between 1 and 50,000 per sitemaps.org spec
-   * @default 45000
-   */
-  limit?: number;
-  /**
-   * Whether to compress the written files
-   * @default true
-   */
-  gzip?: boolean;
-  /**
-   * Optional URL to an XSL stylesheet
-   * Must be a valid http:// or https:// URL
-   */
-  xslUrl?: string;
-  /**
-   * Receives validation warnings from the sitemap and index streams.
-   * Defaults to the console; pass `false` to silence.
-   */
-  logger?: Logger | false;
-}
+export type { SimpleSitemapAndIndexOptions };
 
 /**
  * A simpler interface for creating sitemaps and indexes.

@@ -1,11 +1,8 @@
-import {
-  Transform,
-  type TransformOptions,
-  type TransformCallback,
-} from 'node:stream';
+import { Transform, type TransformCallback } from 'node:stream';
 import { InvalidAttr } from './errors.js';
 import {
   type SitemapItem,
+  type SitemapItemStreamOptions,
   ErrorLevel,
   TagNames,
   type StringObj,
@@ -319,9 +316,7 @@ export function sitemapItemToXML(item: SitemapItem): string {
   return parts.join('');
 }
 
-export interface SitemapItemStreamOptions extends TransformOptions {
-  level?: ErrorLevel;
-}
+export type { SitemapItemStreamOptions };
 
 /**
  * Takes a stream of SitemapItemOptions and spits out xml for each

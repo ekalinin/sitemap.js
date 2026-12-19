@@ -1,10 +1,5 @@
 import type { QualifiedAttribute, QualifiedTag } from 'sax';
-import {
-  Readable,
-  Transform,
-  type TransformOptions,
-  type TransformCallback,
-} from 'node:stream';
+import { Readable, Transform, type TransformCallback } from 'node:stream';
 import { TagNames } from './types.js';
 import type {
   EnumYesNo,
@@ -14,6 +9,7 @@ import type {
   LinkItem,
   NewsItem,
   XMLToSitemapItemStreamOptions,
+  ObjectStreamToJSONOptions,
 } from './types.js';
 import {
   isValidChangeFreq,
@@ -31,6 +27,7 @@ import {
 import { LIMITS } from './constants.js';
 import { SaxParserStream, collectEntries } from './sax-parser-stream.js';
 
+// eslint-disable-next-line no-restricted-syntax -- knows the tags of this format only, so it stays with its parser
 function isValidTagName(tagName: string): tagName is TagNames {
   // This only works because the enum name and value are the same
   return tagName in TagNames;
@@ -653,9 +650,7 @@ export async function parseSitemap(xml: Readable): Promise<SitemapItem[]> {
   });
 }
 
-export interface ObjectStreamToJSONOptions extends TransformOptions {
-  lineSeparated: boolean;
-}
+export type { ObjectStreamToJSONOptions };
 
 const defaultObjectStreamOpts: ObjectStreamToJSONOptions = {
   lineSeparated: false,

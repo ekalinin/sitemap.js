@@ -10,6 +10,7 @@ import {
   InvalidLimitError,
   InvalidPublicBasePathError,
   InvalidXSLUrlError,
+  InvalidXMLAttributeNameError,
   ChangeFreqInvalidError,
   InvalidAttrValue,
   InvalidNewsAccessValue,
@@ -491,6 +492,40 @@ export function validateXSLUrl(xslUrl: string): void {
       xslUrl,
       'contains unencoded XML special characters (" < >); percent-encode them in the URL'
     );
+  }
+}
+
+/**
+ * Valid XML attribute name pattern. XML names must:
+ * - Start with a letter, underscore, or colon
+ * - Contain only letters, digits, hyphens, underscores, colons, or periods
+ *
+ * This is a simplified validation that accepts the most common attribute names.
+ * Note: In practice, this library only uses namespaced attributes like "video:title"
+ * which are guaranteed to be valid.
+ *
+ * @see https://www.w3.org/TR/xml/#NT-Name
+ */
+const validAttributeNameRegex = /^[a-zA-Z_:][\w:.-]*$/;
+
+/**
+ * Validates that an attribute name is a valid XML identifier.
+ *
+ * XML attribute names must start with a letter, underscore, or colon,
+ * and contain only alphanumeric characters, hyphens, underscores, colons, or periods.
+ *
+ * @param name - The attribute name to validate
+ * @throws {InvalidXMLAttributeNameError} If the attribute name is invalid
+ *
+ * @example
+ * validateAttributeName('href'); // OK
+ * validateAttributeName('xml:lang'); // OK
+ * validateAttributeName('data-value'); // OK
+ * validateAttributeName('<script>'); // Throws InvalidXMLAttributeNameError
+ */
+export function validateAttributeName(name: string): void {
+  if (!validAttributeNameRegex.test(name)) {
+    throw new InvalidXMLAttributeNameError(name);
   }
 }
 
