@@ -139,7 +139,7 @@ interface VideoItemBase {
    */
   'player_loc:autoplay'?: string;
   /**
-   * The length of the video in seconds
+   * The length of the video in seconds, from 0 to 28800
    * @example 600
    */
   duration?: number;

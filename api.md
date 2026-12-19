@@ -410,7 +410,7 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |player_loc|string - optional|`"https://roosterteeth.com/embed/rouletsplay-2018-goldeneye-source"`|A URL pointing to a player for a specific video. Usually this is the information in the src element of an `<embed>` tag. Must not be the same as the `<loc>` URL|
 |'player_loc:autoplay'|string - optional|'ap=1'|a string the search engine can append as a query param to enable automatic playback|
 |'player_loc:allow_embed'|string 'YES'\|'NO' or boolean - optional|'yes'|Whether the search engine can embed the video in search results. Allowed values are yes or no. `true` is written as yes, and `false` as no.|
-|duration|number - optional| 600| duration of video in seconds|
+|duration|number - optional| 600| duration of video in seconds, from 0 to 28800|
 |expiration_date| string - optional|"2012-07-16T19:20:30+08:00"|The date after which the video will no longer be available|
 |view_count|number - optional|'21000000000'|The number of times the video has been viewed.|
 |publication_date| string - optional|"2018-04-27T17:00:00.000Z"|The date the video was first published, in W3C format.|

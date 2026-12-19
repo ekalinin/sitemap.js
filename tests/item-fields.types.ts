@@ -37,3 +37,6 @@ fieldRows<Item>('video', { title, rating: { ...rating, write: 'always' } });
 
 // @ts-expect-error a number has no toText, so it would become an empty tag
 fieldRows<Item>('video', { title, rating: noToText });
+
+// @ts-expect-error a number would lose 0
+fieldRows<Item>('video', { title, rating: { ...rating, write: 'ifTruthy' } });

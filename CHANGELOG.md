@@ -38,6 +38,8 @@
 
 #### The validator, the normalizer, the writer and the parsers follow the same field rules
 
+- `SitemapStream` writes `<video:duration>0</video:duration>` for a video with
+  `duration: 0`. It used to leave the element out.
 - `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
   the value `undefined` if it isn't set. It used to leave the key out.
 

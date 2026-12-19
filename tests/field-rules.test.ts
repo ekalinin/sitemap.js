@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import {
   ErrorLevel,
+  LIMITS,
   SitemapStream,
   XMLToSitemapItemStream,
   streamToPromise,
@@ -37,6 +38,27 @@ async function parse(
   const [item] = await Readable.from([xml]).compose(parser).toArray();
   return { item, errors: parser.errors.map(({ message }) => message) };
 }
+
+describe('video duration', () => {
+  it('keeps 0, the shortest duration that the validator accepts', async () => {
+    const xml = await write(withVideo({ duration: LIMITS.MIN_VIDEO_DURATION }));
+    assert.match(xml, /<video:duration>0<\/video:duration>/);
+    const { item } = await parse(xml);
+    assert.strictEqual(item.video[0].duration, 0);
+    assert.strictEqual(await write(item), xml);
+  });
+
+  it('still leaves out a duration with no number', async () => {
+    for (const duration of [undefined, null, NaN, '', false]) {
+      const item = withVideo({ duration: duration as number });
+      assert.doesNotMatch(
+        await write(item, ErrorLevel.SILENT),
+        /duration/,
+        String(duration)
+      );
+    }
+  });
+});
 
 describe('player_loc:allow_embed', () => {
   it('takes a boolean, like the other yes/no fields', async () => {

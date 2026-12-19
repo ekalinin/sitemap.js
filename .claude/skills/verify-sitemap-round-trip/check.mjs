@@ -28,10 +28,6 @@ const KNOWN_FINDINGS = [
     key: /^read-back \| values \| item\.expires = /,
   },
   {
-    name: 'the writer drops a video duration of 0',
-    key: /^read-back \| values \| video\.duration = 0$/,
-  },
-  {
     name: 'the writer accepts video numbers that the parser reads as another number',
     key: /^read-back \| values \| (video\.duration = 1\.5|video\.view_count = (1\.5|1e\+21))$/,
   },
@@ -143,6 +139,14 @@ const VARIANTS = [
     file: 'lib/item-fields.js',
     find: "tag: TagNames['video:rating'],\n        write: 'ifDefined',",
     replace: "tag: TagNames['video:rating'],\n        write: 'ifTruthy',",
+    group: 'values',
+    property: 'read-back',
+  },
+  {
+    name: 'the writer drops a video duration of 0',
+    file: 'lib/item-fields.js',
+    find: "write: 'ifTruthyOrZero',",
+    replace: "write: 'ifTruthy',",
     group: 'values',
     property: 'read-back',
   },

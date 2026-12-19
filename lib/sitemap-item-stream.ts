@@ -33,8 +33,10 @@ function pushFields(
       continue;
     }
     if (
-      (write === 'ifTruthy' && !value) ||
-      (write === 'ifDefined' && value === undefined)
+      !value &&
+      (write === 'ifTruthy' ||
+        (write === 'ifTruthyOrZero' && value !== 0) ||
+        (write === 'ifDefined' && value === undefined))
     ) {
       continue;
     }
