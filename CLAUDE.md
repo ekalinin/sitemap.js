@@ -76,7 +76,7 @@ Control validation strictness with `ErrorLevel`:
 | Did my change make the library slower, use more memory, or change its output? | `npm run bench:compare -- <ref>` |
 | Do the streaming pipelines still use bounded memory? | `npm run test:memory` |
 
-`bench:compare` needs [hyperfine](https://github.com/sharkdp/hyperfine) 2.0.0 or later. See [bench/README.md](bench/README.md) for how to read the results.
+`bench:compare` needs [hyperfine](https://github.com/sharkdp/hyperfine) 2.0.0 or later. See [bench/README.md](bench/README.md) for how to read the results. See [docs/performance/README.md](docs/performance/README.md) for how small a change it can detect and its known limits.
 
 ## Package Distribution
 
