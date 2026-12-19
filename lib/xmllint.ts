@@ -60,9 +60,8 @@ function toRejection(error: Error, stderr: string): [Error, string?] {
   if (!control) {
     return [error];
   }
-  // Node copies stderr into the message, and the message into the stack
+  // Node copies all of stderr into the message
   error.message = error.message.replace(control[0], '');
-  error.stack = error.stack?.replace(control[0], '');
   return [error, stderr.slice(control.index + control[0].length)];
 }
 
