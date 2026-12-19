@@ -384,9 +384,6 @@ export function isValidMaxEntries(n: number): boolean {
   return n === Infinity || (Number.isInteger(n) && n >= 0);
 }
 
-/**
- * Whether `value` contains a character that the XML writer would remove
- */
 export function hasInvalidXMLChars(value: string): boolean {
   // search() ignores the regex's `g` flag and lastIndex, unlike test()
   return value.search(INVALID_XML_CHARS_REGEX) !== -1;
@@ -497,27 +494,57 @@ export function validateXSLUrl(xslUrl: string): void {
   }
 }
 
-/** A reference that XML defines without a DTD, capturing any code point */
 const xmlReference = /&(?:amp|lt|gt|apos|quot|#(\d+)|#x([\da-fA-F]+));/g;
 
-/**
- * Replaces each valid reference in an attribute value with its character, for
- * validation. Removes the references to markup characters, which are safe.
- */
-function resolveReferences(value: string): string {
-  return value.replace(xmlReference, (_, dec?: string, hex?: string) => {
-    if (dec === undefined && hex === undefined) return '';
-    const code = dec === undefined ? parseInt(hex!, 16) : Number(dec);
-    // XML allows no character past U+10FFFF, and none at 0
-    const char = code > 0x10ffff ? '\0' : String.fromCodePoint(code);
-    return char === '&' ? '' : char;
-  });
+function isXMLCodePoint(code: number): boolean {
+  return code <= 0x10ffff && !hasInvalidXMLChars(String.fromCodePoint(code));
 }
 
-/**
- * Validates that the attributes of `<urlset>` form well-formed XML: none is
- * repeated, and every prefix is declared
- */
+function hasInvalidCharReference(value: string): boolean {
+  return [...value.matchAll(xmlReference)].some(
+    ([, dec, hex]) =>
+      (dec !== undefined && !isXMLCodePoint(Number(dec))) ||
+      (hex !== undefined && !isXMLCodePoint(parseInt(hex, 16)))
+  );
+}
+
+function hasUnescapedAmpersand(value: string): boolean {
+  return value.replace(xmlReference, '').includes('&');
+}
+
+const namespaceAttributeRegex = /^[a-zA-Z_][\w.-]*:[a-zA-Z_][\w.-]*="[^"<>]*"$/;
+
+function rejectMaliciousNamespace(ns: string): void {
+  const lowerNs = ns.toLowerCase();
+  if (
+    lowerNs.includes('<script') ||
+    lowerNs.includes('javascript:') ||
+    lowerNs.includes('data:text/html')
+  ) {
+    throw new Error(
+      `Custom namespace contains potentially malicious content: ${ns.substring(0, 50)}`
+    );
+  }
+}
+
+function rejectMalformedNamespace(ns: string): void {
+  if (!namespaceAttributeRegex.test(ns)) {
+    throw new Error(
+      `Invalid namespace format (must be prefix:name="value", e.g., xmlns:prefix="uri" or xsi:schemaLocation="..."): ${ns.substring(0, 50)}`
+    );
+  }
+  if (hasInvalidXMLChars(ns) || hasInvalidCharReference(ns)) {
+    throw new Error(
+      `Custom namespace contains characters that XML does not allow: ${ns.substring(0, 50)}`
+    );
+  }
+  if (hasUnescapedAmpersand(ns)) {
+    throw new Error(
+      `Custom namespace contains an unescaped "&" (write it as &amp;): ${ns.substring(0, 50)}`
+    );
+  }
+}
+
 function validateNamespaceUse(xmlns: NSArgs, custom: string[]): void {
   const names = new Set(
     NAMESPACE_PREFIXES.filter((p) => xmlns[p]).map((p) => `xmlns:${p}`)
@@ -552,28 +579,17 @@ function validateNamespaceUse(xmlns: NSArgs, custom: string[]): void {
   }
 }
 
-/**
- * Validates custom namespace declarations for security, and that the XML they
- * are written into stays well-formed
- * @param xmlns - The namespace options, with `custom` set
- * @throws {Error} If namespace format is invalid or contains malicious content
- */
 export function validateCustomNamespaces(xmlns: NSArgs): void {
   const custom = xmlns.custom!;
   if (!Array.isArray(custom)) {
     throw new Error('Custom namespaces must be an array');
   }
 
-  // Limit number of custom namespaces to prevent DoS
   if (custom.length > LIMITS.MAX_CUSTOM_NAMESPACES) {
     throw new Error(
       `Too many custom namespaces: ${custom.length} exceeds limit of ${LIMITS.MAX_CUSTOM_NAMESPACES}`
     );
   }
-
-  // Basic format validation for xmlns declarations and namespace-qualified attributes
-  // Supports both xmlns:prefix="uri" and prefix:attribute="value" (e.g., xsi:schemaLocation)
-  const xmlAttributePattern = /^[a-zA-Z_][\w.-]*:[a-zA-Z_][\w.-]*="[^"<>]*"$/;
 
   for (const ns of custom) {
     if (typeof ns !== 'string' || ns.length === 0) {
@@ -586,37 +602,8 @@ export function validateCustomNamespaces(xmlns: NSArgs): void {
       );
     }
 
-    // Check for potentially malicious content BEFORE format check
-    // (format check will reject < and > but we want specific error message)
-    const lowerNs = ns.toLowerCase();
-    if (
-      lowerNs.includes('<script') ||
-      lowerNs.includes('javascript:') ||
-      lowerNs.includes('data:text/html')
-    ) {
-      throw new Error(
-        `Custom namespace contains potentially malicious content: ${ns.substring(0, 50)}`
-      );
-    }
-
-    // Check format matches xmlns declaration or namespace-qualified attribute
-    if (!xmlAttributePattern.test(ns)) {
-      throw new Error(
-        `Invalid namespace format (must be prefix:name="value", e.g., xmlns:prefix="uri" or xsi:schemaLocation="..."): ${ns.substring(0, 50)}`
-      );
-    }
-
-    const resolved = resolveReferences(ns);
-    if (hasInvalidXMLChars(resolved)) {
-      throw new Error(
-        `Custom namespace contains characters that XML does not allow: ${ns.substring(0, 50)}`
-      );
-    }
-    if (resolved.includes('&')) {
-      throw new Error(
-        `Custom namespace contains an unescaped "&" (write it as &amp;): ${ns.substring(0, 50)}`
-      );
-    }
+    rejectMaliciousNamespace(ns);
+    rejectMalformedNamespace(ns);
   }
 
   validateNamespaceUse(xmlns, custom);

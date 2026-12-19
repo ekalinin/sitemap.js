@@ -24,9 +24,6 @@ import { sitemapItemToXML } from './sitemap-item-stream.js';
 import { EmptyStream } from './errors.js';
 import { NAMESPACE_PREFIXES, NAMESPACES } from './constants.js';
 
-// Re-export NSArgs for backward compatibility
-export type { NSArgs };
-
 const xmlDec = '<?xml version="1.0" encoding="UTF-8"?>';
 export const stylesheetInclude = (url: string): string => {
   const safe = url
@@ -38,6 +35,9 @@ export const stylesheetInclude = (url: string): string => {
 };
 const urlsetTagStart =
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
+
+const hasTagWithPrefix = (xml: string, prefix: string): boolean =>
+  xml.includes(`<${prefix}:`);
 
 const getURLSetNs = (xmlns: NSArgs, xslURL?: string): string => {
   let ns = xmlDec;
@@ -138,7 +138,6 @@ export class SitemapStream extends Transform {
     this.xmlns = value;
   }
 
-  /** Built-in prefixes that the written `<urlset>` doesn't declare */
   private undeclaredPrefixes: typeof NAMESPACE_PREFIXES = [];
 
   lastmodDateOnly: boolean;
@@ -190,14 +189,9 @@ export class SitemapStream extends Transform {
     return head;
   }
 
-  /**
-   * Declares, on the `<url>` itself, each namespace that the item uses but the
-   * `xmlns` option turned off. Without a declaration the file is invalid.
-   */
   private declareMissingNamespaces(urlXML: string): string {
-    // "<" is escaped in values, so a match is always a tag
     const missing = this.undeclaredPrefixes.filter((p) =>
-      urlXML.includes(`<${p}:`)
+      hasTagWithPrefix(urlXML, p)
     );
     if (!missing.length) return urlXML;
     const declarations = missing.map((p) => ` ${NAMESPACES[p]}`).join('');

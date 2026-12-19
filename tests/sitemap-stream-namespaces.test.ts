@@ -40,6 +40,7 @@ describe('xmlns.custom', () => {
   it('rejects characters that XML does not allow', () => {
     const values = ['\0', '\u0001', '\uFFFE', '\uD800'];
     values.push('&#0;', '&#1;', '&#xFFFE;', '&#xD800;', '&#x110000;');
+    values.push('&#xD83D;&#xDE00;');
     for (const value of values) {
       assert.throws(
         () => create(`xmlns:x="a${value}b"`),
@@ -79,10 +80,15 @@ describe('xmlns.custom', () => {
     );
   });
 
+  it('accepts a declaration after the attribute that uses it', () => {
+    assert.doesNotThrow(() =>
+      create('xsi:schemaLocation="a b"', 'xmlns:xsi="urn:xsi"')
+    );
+  });
+
   it('accepts attributes with a built-in, custom or xml prefix', () => {
     assert.doesNotThrow(() => {
-      // The declaration may come after the attribute, as in the README
-      create('xsi:schemaLocation="a b"', 'xmlns:xsi="urn:xsi"');
+      create('xmlns:xsi="urn:xsi"', 'xsi:schemaLocation="a b"');
       create('xml:lang="en"');
       new SitemapStream({
         xmlns: { ...off, xhtml: true, custom: ['xhtml:a="1"'] },
@@ -131,8 +137,10 @@ describe('a namespace that the xmlns option turns off', () => {
         xml
       );
       assert.strictEqual(xml.split('xmlns:').length, 2, xml);
+    });
 
-      // The parser must not report the declaration as an unknown attribute
+    it(`is read back without an error when a <url> declares ${prefix}`, async () => {
+      const xml = await write([{ url }, { url, ...fields }], off);
       const parser = new XMLToSitemapItemStream({ level: ErrorLevel.THROW });
       const items: SitemapItem[] = [];
       for await (const item of Readable.from([xml]).pipe(parser)) {
@@ -142,6 +150,12 @@ describe('a namespace that the xmlns option turns off', () => {
       assert.deepStrictEqual(parser.errors, []);
     });
   }
+
+  it('is not declared for text that only looks like a tag', async () => {
+    const title = '<xhtml:link>';
+    const xml = await write([{ url, img: [{ url, title }] }], off);
+    assert.ok(!xml.includes('xmlns:xhtml'), xml);
+  });
 
   it('covers androidLink and ampLink', async () => {
     for (const field of ['androidLink', 'ampLink']) {

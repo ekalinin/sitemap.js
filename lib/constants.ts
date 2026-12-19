@@ -96,26 +96,11 @@ export const LIMITS = {
  */
 export const DEFAULT_SITEMAP_ITEM_LIMIT = 45000;
 
-/**
- * Regular expression matching invalid XML 1.0 Unicode characters that must be removed.
- *
- * Based on the XML 1.0 specification (https://www.w3.org/TR/xml/#charsets):
- * - Control characters (U+0000-U+001F except tab, newline, carriage return)
- * - Delete character (U+007F)
- * - Invalid control characters (U+0080-U+009F except U+0085)
- * - Surrogate pairs (U+D800-U+DFFF)
- * - Non-characters (\p{NChar} - permanently reserved code points)
- *
- * Performance note: This regex uses Unicode property escapes and may be slower
- * on very large strings (100KB+). Consider pre-validation for untrusted input.
- *
- * @see https://www.w3.org/TR/xml/#charsets
- */
+/** @see https://www.w3.org/TR/xml/#charsets */
 export const INVALID_XML_CHARS_REGEX =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
 
-/** The built-in namespaces, in the order they are declared */
 export const NAMESPACES = {
   news: 'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"',
   xhtml: 'xmlns:xhtml="http://www.w3.org/1999/xhtml"',
