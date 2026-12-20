@@ -1,10 +1,11 @@
-import { describe, it, afterEach } from 'node:test';
+import { describe, it, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import fsPromises, { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer, request, type Server } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -127,29 +128,107 @@ describe('serveSitemap', () => {
     assert.strictEqual(headers.get('vary'), 'Origin, Accept-Encoding');
   });
 
-  it('generates again if its temporary files are deleted', async () => {
+  describe('when its temporary files are deleted', () => {
     const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP };
-    const temp = await mkdtemp(join(tmpdir(), 'sitemap-cleaned-'));
-    try {
+    let temp = '';
+    beforeEach(async () => {
+      temp = await mkdtemp(join(tmpdir(), 'sitemap-cleaned-'));
       process.env.TMPDIR = process.env.TEMP = temp;
-      const get = await serve(serveSitemap({ hostname, entries: ['/a'] }));
-      const expected = await (await get('/sitemap.xml')).text();
+    });
+
+    afterEach(async () => {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      await rm(temp, { recursive: true, force: true });
+    });
+    async function deleteFiles(): Promise<void> {
       const folders = await readdir(temp);
       assert.strictEqual(folders.length, 1);
       await rm(join(temp, folders[0]), { recursive: true });
+    }
+
+    it('generates them again', async () => {
+      const get = await serve(serveSitemap({ hostname, entries: ['/a'] }));
+      const expected = await (await get('/sitemap.xml')).text();
+      await deleteFiles();
 
       const all = await Promise.all([get('/sitemap.xml'), get('/sitemap.xml')]);
       for (const res of all) {
         assert.strictEqual(res.status, 200);
         assert.strictEqual(await res.text(), expected);
       }
-    } finally {
-      for (const [name, value] of Object.entries(saved)) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
+    });
+
+    it('starts a run again if they are deleted during it', async () => {
+      const logged: unknown[][] = [];
+      const answers: (() => void)[] = [];
+      const get = await serve(
+        serveSitemap({
+          hostname,
+          entries: () =>
+            new Promise<string[]>((resolve) => {
+              answers.push(() => resolve(['/a']));
+            }),
+          logger: (...args) => logged.push(args),
+        })
+      );
+      const answered = get('/sitemap.xml');
+      // The run's own folder, which holds the files it is writing
+      const started = async (): Promise<boolean> => {
+        const files = await readdir(temp, { recursive: true });
+        return files.some((file) => file.endsWith('.gz'));
+      };
+      while (!(await started())) await sleep(1);
+      await deleteFiles();
+      answers[0]();
+      while (answers.length < 2) await sleep(1);
+      answers[1]();
+      assert.strictEqual((await answered).status, 200);
+      assert.deepStrictEqual(logged, []);
+    });
+
+    it('generates them again if a refresh finished in the meantime', async () => {
+      let reads = 0;
+      const get = await serve(
+        serveSitemap({
+          hostname,
+          maxAge: 0.05,
+          entries: () => [`/${++reads}`],
+          logger: false,
+        })
+      );
+      await (await get('/sitemap.xml')).text();
+      await sleep(60);
+
+      const { open } = fsPromises;
+      let openNow = (): void => undefined;
+      const delay = new Promise<void>((resolve) => {
+        openNow = resolve;
+      });
+      try {
+        fsPromises.open = async (...args) => {
+          fsPromises.open = open;
+          syncBuiltinESMExports();
+          await delay;
+          return open(...args);
+        };
+        syncBuiltinESMExports();
+        // Starts a refresh, and is still opening the old file when it finishes
+        const delayed = get('/sitemap.xml');
+        const refreshed = async (): Promise<boolean> =>
+          /\/2</.test(await (await get('/sitemap.xml')).text());
+        while (fsPromises.open !== open) await sleep(1);
+        while (!(await refreshed())) await sleep(1);
+        await deleteFiles();
+        openNow();
+        assert.strictEqual((await delayed).status, 200);
+      } finally {
+        fsPromises.open = open;
+        syncBuiltinESMExports();
       }
-      await rm(temp, { recursive: true, force: true });
-    }
+    });
   });
 
   it('gives up on a run that takes longer than timeout, then recovers', async () => {

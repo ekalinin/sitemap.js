@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { mkdtemp, open, rm, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,9 @@ const MAX_RETRY_DELAY = 60;
 
 /** The longest delay a Node.js timer takes, in milliseconds */
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
+/** How many copies to look in when something else deletes the files */
+const MAX_OPEN_ATTEMPTS = 3;
 
 const ACCEPTS_GZIP = /\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))/i;
 
@@ -97,7 +100,7 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
   let previous: Copy | undefined;
   let running: Promise<Copy> | undefined;
 
-  const generate = async (): Promise<Copy> => {
+  const generate = async (canRestart = true): Promise<Copy> => {
     root ??= await makeTemporaryFolder();
     const dir = join(root, String(generation++));
     // Without a limit, a source that never answers would block every refresh
@@ -111,7 +114,13 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
         '.xml'
       ));
     } catch (err) {
+      const deleted = !existsSync(dir);
       await rm(dir, { recursive: true, force: true });
+      if (deleted && canRestart) {
+        // Something else, such as a system cleanup, deleted the folder
+        root = undefined;
+        return generate(false);
+      }
       throw err;
     }
     const old = previous;
@@ -123,7 +132,8 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
     };
     current = copy;
     if (old) {
-      await rm(old.dir, { recursive: true, force: true }).catch((err) =>
+      // Not awaited: until this run settles, no other run can replace its copy
+      void rm(old.dir, { recursive: true, force: true }).catch((err) =>
         logger('warn', 'Deleting an old sitemap copy failed:', err)
       );
     }
@@ -151,26 +161,30 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
 
   /** Opens a file of the current copy, or returns undefined if it has none */
   const openFile = async (name: string): Promise<FileHandle | undefined> => {
-    const copy = await getCopy();
-    // A client may still follow an index from before the last refresh
-    const source = [copy, previous].find((c) => c?.names.has(name));
-    if (!source) {
-      return undefined;
-    }
-    try {
-      return await open(join(source.dir, name));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw err;
+    for (let attempt = 1; ; attempt++) {
+      const copy = await getCopy();
+      // A client may still follow an index from before the last refresh
+      const source = [copy, previous].find((c) => c?.names.has(name));
+      if (!source) {
+        return undefined;
+      }
+      try {
+        return await open(join(source.dir, name));
+      } catch (err) {
+        if (
+          (err as NodeJS.ErrnoException).code !== 'ENOENT' ||
+          attempt === MAX_OPEN_ATTEMPTS
+        ) {
+          throw err;
+        }
+      }
+      // A refresh replaced this copy, or something else deleted the file
+      source.names.delete(name);
+      if (current === source) {
+        current = undefined;
+        root = undefined;
       }
     }
-    // Something else, such as a system cleanup, deleted the temporary files
-    if (current === source) {
-      current = undefined;
-      root = undefined;
-    }
-    const { dir, names } = await getCopy();
-    return names.has(name) ? open(join(dir, name)) : undefined;
   };
 
   return async (req, res, next) => {
