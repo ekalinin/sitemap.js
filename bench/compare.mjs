@@ -24,7 +24,7 @@ const SCENARIOS = {
   'parse-xml': { size: 100_000 },
   'parse-index': { size: 200_000 },
   'round-trip': { size: 2 * CORPUS_SIZE },
-  'simple-gzip': { size: 100_000, timed: false },
+  'simple-gzip': { size: 100_000 },
   cli: { size: 100_000, timed: false },
 };
 

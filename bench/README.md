@@ -39,8 +39,8 @@ it.
 | `--only` | All | Comma-separated scenarios to run |
 | `--json` | None | File for the results, with every sample |
 
-A full run takes about 1.5 minutes plus the build on an Apple M5 Pro. The exit
-code is 0 whatever the verdicts, and 1 if a build or a scenario fails. Don't
+A full run takes about 2 minutes, including the build, on an Apple M5 Pro. The
+exit code is 0 whatever the verdicts, and 1 if a build or a scenario fails. Don't
 compare numbers from different machines.
 
 To add a scenario, add a script to `scenarios/` and an entry to `SCENARIOS` in

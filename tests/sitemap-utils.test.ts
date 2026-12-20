@@ -1,4 +1,4 @@
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EnumYesNo,
@@ -13,6 +13,8 @@ import {
   normalizeURL,
   mergeStreams,
   findUp,
+  joinChunks,
+  pipeSitemapToFile,
   ReadlineStream,
 } from '../dist/lib/utils.js';
 import {
@@ -31,6 +33,7 @@ import { join } from 'node:path';
 import { validateSMIOptions } from '../dist/lib/validation.js';
 import MemoryStream from 'memorystream';
 import { promisify } from 'node:util';
+import { Gzip, gunzipSync } from 'node:zlib';
 import { Duplex, Readable, Writable, finished } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -1518,6 +1521,143 @@ describe('utils', () => {
 
     it('ends when there is nothing to merge', { timeout: 5000 }, async () => {
       assert.deepStrictEqual(await mergeStreams([]).toArray(), []);
+    });
+  });
+
+  describe('joinChunks', () => {
+    // Not compose() or toArray(), which can merge chunks on Node.js 22
+    const join = async (chunks: string[]): Promise<Buffer[]> => {
+      const output: Buffer[] = [];
+      await pipeline(
+        Readable.from(chunks),
+        joinChunks(),
+        new Writable({
+          write(chunk, enc, next): void {
+            output.push(chunk);
+            next();
+          },
+        })
+      );
+      return output;
+    };
+
+    it('joins small chunks and keeps the partial last one', async () => {
+      const entry = '<url><loc>https://example.com/é/😀</loc></url>';
+      const input = Array.from({ length: 5000 }, (_, i) => `${i}${entry}`);
+      const output = await join(input);
+
+      assert.strictEqual(Buffer.concat(output).toString(), input.join(''));
+      const last = output.pop();
+      assert.ok(last && last.length < 64 * 1024);
+      assert.ok(output.length > 1);
+      for (const chunk of output) {
+        assert.ok(chunk.toString().length >= 64 * 1024);
+      }
+    });
+
+    it('emits one chunk for input below the chunk size', async () => {
+      const output = await join(['<urlset>', '</urlset>']);
+      assert.deepStrictEqual(output.map(String), ['<urlset></urlset>']);
+    });
+
+    it('adds no chunk when the input ends on the chunk size', async () => {
+      const output = await join(['a'.repeat(64 * 1024 - 1), 'b']);
+      assert.strictEqual(output.length, 1);
+    });
+
+    it('emits nothing for empty input', async () => {
+      assert.deepStrictEqual(await join([]), []);
+    });
+  });
+
+  describe('pipeSitemapToFile with gzip', () => {
+    const items = function* (count = Infinity): Generator<string> {
+      for (let i = 0; i < count; i++) yield `https://example.com/${i}`;
+    };
+
+    it('writes the same XML as without gzip', async () => {
+      const write = async (gzip: boolean): Promise<Buffer> => {
+        const chunks: Buffer[] = [];
+        const file = new Writable({
+          write(chunk, enc, next): void {
+            chunks.push(Buffer.from(chunk));
+            next();
+          },
+        });
+        const sitemap = new SitemapStream();
+        pipeSitemapToFile(sitemap, file, gzip, assert.ifError);
+        Readable.from(items(5000)).pipe(sitemap);
+        await finishedP(file);
+        return Buffer.concat(chunks);
+      };
+      const [zipped, plain] = [await write(true), await write(false)];
+      assert.ok(gunzipSync(zipped).equals(plain));
+    });
+
+    it('stops reading while the file is stalled', async () => {
+      let read = 0;
+      const source = Readable.from(
+        (function* (): Generator<string> {
+          for (const item of items()) {
+            read++;
+            // Random text, so that gzip can't shrink it to almost nothing
+            yield `${item}/${Array.from({ length: 20 }, () => Math.random().toString(36).slice(2)).join('')}`;
+          }
+        })()
+      );
+      const sitemap = new SitemapStream();
+      const errors: Error[] = [];
+      const file = new Writable({ highWaterMark: 1, write(): void {} });
+      pipeSitemapToFile(sitemap, file, true, (err) => errors.push(err));
+      source.pipe(sitemap);
+
+      let before = -1;
+      const deadline = Date.now() + 10000;
+      while (read !== before) {
+        assert.ok(Date.now() < deadline, `still reading after ${read} items`);
+        before = read;
+        await sleep(200);
+      }
+      assert.ok(read > 0 && read < 10000, `read ${read} items`);
+
+      source.destroy();
+      file.destroy();
+      await assert.rejects(finishedP(sitemap));
+      assert.strictEqual(errors.length, 1);
+    });
+
+    it('fails the write stream when gzip fails', async () => {
+      const failure = new Error('gzip failed');
+      const failing = mock.method(
+        Gzip.prototype,
+        '_transform',
+        (chunk: Buffer, enc: string, cb: (err: Error) => void) => cb(failure)
+      );
+      try {
+        const sitemap = new SitemapStream();
+        const file = new Writable({ write: (chunk, enc, next) => next() });
+        const onError = mock.fn();
+        pipeSitemapToFile(sitemap, file, true, onError);
+        const failed = assert.rejects(finishedP(file), failure);
+        sitemap.end('https://example.com/');
+        await failed;
+        assert.strictEqual(onError.mock.calls[0].arguments[0], failure);
+        assert.strictEqual(sitemap.destroyed, true);
+      } finally {
+        failing.mock.restore();
+      }
+    });
+
+    it('destroys the sitemap when the file fails', async () => {
+      const failure = new Error('disk full');
+      const sitemap = new SitemapStream();
+      const file = new Writable({ write: (chunk, enc, next) => next(failure) });
+      const failed = new Promise((resolve) =>
+        pipeSitemapToFile(sitemap, file, true, resolve)
+      );
+      sitemap.end('https://example.com/');
+      assert.strictEqual(await failed, failure);
+      assert.strictEqual(sitemap.destroyed, true);
     });
   });
 
