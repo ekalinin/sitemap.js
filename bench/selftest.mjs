@@ -74,31 +74,31 @@ const CASES = [
       'callback(null, xml);',
       keep('{ item, xml }')
     ),
-    expected: 'heap, generate-urls',
+    expected: 'heap, generate-urls, exit code 1',
   },
   {
     name: 'SitemapAndIndexStream keeps items',
     check: checkMemory,
     head: insertBefore(SPLITTER, 'this.itemsWritten++;', keep('{ item }')),
-    expected: 'heap, split-and-index',
+    expected: 'heap, split-and-index, exit code 1',
   },
   {
     name: 'XMLToSitemapItemStream keeps items',
     check: checkMemory,
     head: insertBefore(PARSER, 'this.push(item);', keep('item')),
-    expected: 'heap, parse-xml',
+    expected: 'heap, parse-xml, exit code 1',
   },
   {
     name: 'XMLToSitemapItemStream keeps Buffers',
     check: checkMemory,
     head: insertBefore(PARSER, 'this.saxParser.write(data);', keep('data')),
-    expected: 'Buffers, parse-xml',
+    expected: 'Buffers, parse-xml, exit code 1',
   },
   {
     name: 'SitemapStream ignores backpressure',
     check: checkMemory,
     head: neverPushBack(GENERATOR),
-    expected: 'SitemapStream, SitemapAndIndexStream, backpressure',
+    expected: 'SitemapStream, SitemapAndIndexStream, backpressure, exit code 1',
   },
   {
     name: 'SitemapAndIndexStream ignores backpressure',
@@ -108,13 +108,13 @@ const CASES = [
       find: "sitemap.once('drain', callback);",
       code: 'process.nextTick(callback);',
     },
-    expected: 'SitemapAndIndexStream, backpressure',
+    expected: 'SitemapAndIndexStream, backpressure, exit code 1',
   },
   {
     name: 'XMLToSitemapItemStream ignores backpressure',
     check: checkMemory,
     head: neverPushBack(PARSER),
-    expected: 'XMLToSitemapItemStream, backpressure',
+    expected: 'XMLToSitemapItemStream, backpressure, exit code 1',
   },
 ];
 
@@ -242,7 +242,10 @@ async function checkMemory() {
   const failures = output.match(
     /heap(?= out of memory)|^Buffers(?= took)|(?<=^FAIL )\S+/gm
   );
-  return { got: failures?.join(', ') ?? `exit code ${code}`, output };
+  return {
+    got: [...(failures ?? []), `exit code ${code}`].join(', '),
+    output,
+  };
 }
 
 async function main() {

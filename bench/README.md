@@ -107,16 +107,14 @@ runs `bench:compare` or `test:memory` on it. It needs hyperfine too.
 | `SitemapStream` parses each URL two more times | Wall time regression in `generate-urls` |
 | The same change, in the base instead | Wall time improvement in `generate-urls` |
 | `SitemapStream` writes `&` instead of `&amp;` | The output differs, although the item counts match |
-| One of the three streams keeps its items or ignores backpressure, or the parser keeps its input Buffers | Exactly the checks that cover that stream fail |
+| One of the three streams keeps its items or ignores backpressure, or the parser keeps its input Buffers | Exactly the checks meant to catch that fault fail, and `test:memory` exits with 1 |
 
 Each case prints one line with the expected and the actual result. The exit
 code is 1 if any of them differ.
 
-The planted slowdown repeats work that the library already does, so it scales
-with the machine: about 25% on an Apple M5 Pro and 20% on hosted Linux runners.
-One extra parse is only 10% to 12% on those runners. At the default threshold
-of 2%, the smallest slowdown that 20 rounds catch there 90% of the time is 4.6%
-to 11.5%, so noise could have decided that verdict.
+The planted slowdown is large on purpose, to leave a wide margin: about 25% on
+an Apple M5 Pro and 20% on hosted Linux runners. It repeats work that the
+library already does, so it scales with the machine.
 
 A run takes about 1.3 minutes on an Apple M5 Pro, and 2.5 to 4 minutes on a
 hosted Linux runner.
