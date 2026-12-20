@@ -71,9 +71,9 @@ export const LIMITS = {
    */
   MAX_URL_ENTRIES: 50000,
 
-  // Date validation - ISO 8601 / W3C format
+  // Date validation - ISO 8601 / W3C datetime profile
   ISO_DATE_REGEX:
-    /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d{3})?([+-]\d{2}:\d{2}|Z)?)?$/,
+    /^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[+-]\d{2}:\d{2}|Z)?)?)?)?$/,
 
   // Custom namespace limits to prevent DoS
   MAX_CUSTOM_NAMESPACES: 20,
