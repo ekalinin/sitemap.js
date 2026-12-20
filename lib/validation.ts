@@ -50,6 +50,7 @@ import type {
   LinkItem,
   NSArgs,
   SitemapEntries,
+  SitemapEntry,
 } from './types.js';
 import {
   INVALID_XML_CHARS_REGEX,
@@ -234,6 +235,42 @@ export function getURLError(
   }
 }
 
+export function isIterable(value: unknown): value is SitemapEntries {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (Symbol.asyncIterator in value || Symbol.iterator in value)
+  );
+}
+
+/**
+ * Checks one entry. Without a URL it would become the page `/undefined`.
+ *
+ * @throws {TypeError} If it isn't one URL, or an object with a `url`
+ */
+export function validateEntry(entry: unknown): asserts entry is SitemapEntry {
+  if (typeof entry === 'string') {
+    // URL parsing removes line breaks, which would join the lines of a file
+    if (!/[\r\n]/.test(entry.trim())) {
+      return;
+    }
+  } else if (
+    typeof entry === 'object' &&
+    entry !== null &&
+    'url' in entry &&
+    entry.url !== undefined &&
+    entry.url !== null
+  ) {
+    return;
+  }
+  const isFileChunk = typeof entry === 'string' || ArrayBuffer.isView(entry);
+  throw new TypeError(
+    isFileChunk
+      ? 'Each entry must be one URL, got a chunk of text or bytes. To read URLs from a file, pass (await open(path)).readLines()'
+      : `Each entry must be a URL or an object with a url, got ${entry === null ? 'null' : typeof entry}`
+  );
+}
+
 /**
  * Checks that a value can be looped over for sitemap entries. Rejects a string,
  * which is iterable, because a file path would become one entry per character.
@@ -243,11 +280,7 @@ export function getURLError(
 export function validateEntries(
   entries: unknown
 ): asserts entries is SitemapEntries {
-  if (
-    typeof entries === 'object' &&
-    entries !== null &&
-    (Symbol.asyncIterator in entries || Symbol.iterator in entries)
-  ) {
+  if (isIterable(entries)) {
     return;
   }
   const hint =

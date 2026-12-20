@@ -30,13 +30,13 @@ the minimum is 22.22.1 to match the toolchain used to develop it.
 
 ## Generate a sitemap
 
-Splitting at the protocol's limits, the sitemap index, compression, and error handling are automatic. Pick the function for where the sitemap goes:
+Pick the function for where the sitemap goes. One sitemap holds at most 50,000 URLs and 50 MB of XML:
 
-| You want | Call |
-| --- | --- |
-| A string | [`renderSitemap()`](#generate-a-sitemap-from-an-array) |
-| A route on your server | [`serveSitemap()`](#serve-a-sitemap-from-express) |
-| Files on disk | [`writeSitemap()`](#write-more-than-50000-urls) |
+| You want | Call | Past those limits | Gzip |
+| --- | --- | --- | --- |
+| A string | [`renderSitemap()`](#generate-a-sitemap-from-an-array) | Rejects with a `RangeError` | No |
+| A route on your server | [`serveSitemap()`](#serve-a-sitemap-from-express) | Splits and adds an index | For clients that accept it |
+| Files on disk | [`writeSitemap()`](#write-more-than-50000-urls) | Splits and adds an index | With `gzip: true` |
 
 All three need `hostname` and `entries`, and share the [same options](./api.md#shared-options). To generate a sitemap without writing code, use the CLI:
 
@@ -79,7 +79,7 @@ Your sitemap is at `/sitemap.xml`. The first request generates it, and later req
 
 ### Write more than 50,000 URLs
 
-Pass anything you can loop over with `for await`, such as a database cursor. Entries are read as the files are written, so memory use stays flat.
+Pass anything you can loop over with `for await` that yields URLs, paths, or objects with a `url`, such as a database cursor. To read URLs from a text file, see [writeSitemap](./api.md#writesitemap). Entries are read as the files are written, so memory use stays flat.
 
 ```js
 import { writeSitemap } from 'sitemap';
@@ -97,7 +97,7 @@ const { url, files, count } = await writeSitemap({
 console.log(`${count} URLs in ${files.length} files. Submit ${url}`);
 ```
 
-The address to submit is always `/sitemap.xml`. If the entries fit in one file, that file is the sitemap. If there are more than 45,000, or more than 50 MB of XML, it is an index of `sitemap-0.xml`, `sitemap-1.xml`, and so on. `serveSitemap()` follows the same rule.
+The address to submit is always `/sitemap.xml`, or `/sitemap.xml.gz` if you set `gzip: true`. If the entries fit in one file, that file is the sitemap. If there are more than 45,000, or more than 50 MB of XML, it is an index of `sitemap-0.xml`, `sitemap-1.xml`, and so on. `serveSitemap()` follows the same rule.
 
 When the promise resolves, every file is complete. If it rejects because an entry or the source failed, the files from your last successful run are unchanged.
 

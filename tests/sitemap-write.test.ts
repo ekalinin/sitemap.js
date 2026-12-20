@@ -5,6 +5,7 @@ import { mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import {
   EnumChangefreq,
@@ -85,6 +86,48 @@ describe('renderSitemap', () => {
     for (const entries of kinds) {
       assert.strictEqual(await renderSitemap({ hostname, entries }), expected);
     }
+  });
+
+  it('rejects an entry without a URL, at every level', async () => {
+    const urls = join(mocks, 'cli-urls.txt');
+    const kinds: [string, Iterable<unknown> | AsyncIterable<unknown>][] = [
+      ['an object without url', [{ loc: '/a' }]],
+      ['a null url', [{ url: null }]],
+      ['undefined', [undefined]],
+      ['file bytes', createReadStream(urls)],
+      ['file text', createReadStream(urls, 'utf8')],
+    ];
+    for (const [name, entries] of kinds) {
+      await assert.rejects(
+        renderSitemap({
+          hostname,
+          entries: entries as Iterable<string>,
+          level: ErrorLevel.SILENT,
+        }),
+        TypeError,
+        name
+      );
+    }
+    // URL parsing drops line breaks at the ends, so these stay valid
+    assert.strictEqual(
+      await renderSitemap({ hostname, entries: ['/p/1\n'] }),
+      await viaStream(['/p/1'])
+    );
+  });
+
+  it('iterates a query that is also a promise for every row', async () => {
+    const query = {
+      async *[Symbol.asyncIterator]() {
+        yield '/p/1';
+      },
+      then() {
+        throw new Error('loaded every row');
+      },
+    };
+    assert.strictEqual(
+      await renderSitemap({ hostname, entries: () => query }),
+      await viaStream(['/p/1'])
+    );
   });
 
   it('awaits promises in an array, as for await does', async () => {
@@ -335,6 +378,22 @@ describe('writeSitemap', () => {
       await assert.rejects(written, { name: 'AbortError' });
       assert.deepStrictEqual(await readdir(dir), []);
     }
+  });
+
+  it('destroys a stalled source stream on abort', async () => {
+    const controller = new AbortController();
+    const source = new Readable({ objectMode: true, read: () => undefined });
+    source.push('/p/1');
+    const written = writeSitemap({
+      hostname,
+      entries: source,
+      dir,
+      signal: controller.signal,
+    });
+    while (source.readableLength > 0) await setImmediate();
+    controller.abort();
+    await assert.rejects(written, { name: 'AbortError' });
+    assert.ok(source.destroyed);
   });
 
   it('stops on an abort while it creates the folder', async () => {

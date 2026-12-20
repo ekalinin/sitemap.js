@@ -277,6 +277,56 @@ describe('serveSitemap', () => {
     }
   });
 
+  it('still serves the sitemaps of the index before a refresh', async () => {
+    let count = 5;
+    const get = await serve(
+      serveSitemap({
+        hostname,
+        maxAge: 0.05,
+        limit: 2,
+        entries: () => paths(count),
+      })
+    );
+    await (await get('/sitemap.xml')).text();
+    count = 4;
+    await sleep(60);
+    const deadline = Date.now() + 5000;
+    while (/sitemap-2/.test(await (await get('/sitemap.xml')).text())) {
+      assert.ok(Date.now() < deadline, 'the new index was never served');
+      await sleep(5);
+    }
+    assert.strictEqual((await get('/sitemap-2.xml')).status, 200);
+    assert.strictEqual((await get('/sitemap-3.xml')).status, 404);
+  });
+
+  it('logs nothing when the client leaves during generation', async () => {
+    const logged: unknown[][] = [];
+    let finish: (() => void) | undefined;
+    const handler = serveSitemap({
+      hostname,
+      entries: () =>
+        new Promise<string[]>((resolve) => {
+          finish = () => resolve(['/a']);
+        }),
+      logger: (...args) => logged.push(args),
+    });
+    let settled: Promise<void> | undefined;
+    let closed: Promise<unknown> | undefined;
+    const port = await listen((req, res) => {
+      closed = once(res, 'close');
+      return (settled = handler(req, res));
+    });
+    const req = request({ port, host: '127.0.0.1', path: '/sitemap.xml' });
+    req.on('error', () => undefined).end();
+    while (!closed) await sleep(1);
+    req.destroy();
+    await closed;
+    while (!finish) await sleep(1);
+    finish();
+    await settled;
+    assert.deepStrictEqual(logged, []);
+  });
+
   it('logs nothing when the client leaves early', async () => {
     const logged: unknown[][] = [];
     const entries = Array.from(

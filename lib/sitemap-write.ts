@@ -1,6 +1,7 @@
 import { createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import {
@@ -20,7 +21,9 @@ import type {
   WrittenSitemap,
 } from './types.js';
 import {
+  isIterable,
   validateEntries,
+  validateEntry,
   validateLimit,
   validatePublicBasePath,
   validateURL,
@@ -48,6 +51,7 @@ class SitemapRenderer extends SitemapStream {
   }
 
   render(entry: SitemapEntry): string {
+    validateEntry(entry);
     return this.itemXML(entry as string | SitemapItemLoose);
   }
 }
@@ -59,6 +63,7 @@ class SitemapRenderer extends SitemapStream {
 class SitemapSplitter {
   /** Entries passed to a sitemap so far */
   count = 0;
+  private source: unknown;
   private iterator?: Iterator<SitemapEntry> | AsyncIterator<SitemapEntry>;
   private pending?: string;
   private opening?: Promise<void>;
@@ -87,9 +92,13 @@ class SitemapSplitter {
 
   private async open(): Promise<void> {
     const { entries } = this;
-    const source: unknown =
-      typeof entries === 'function' ? await entries() : entries;
+    let source: unknown = typeof entries === 'function' ? entries() : entries;
+    // Some query objects are iterable and also promises for every row at once
+    if (!isIterable(source)) {
+      source = await source;
+    }
     validateEntries(source);
+    this.source = source;
     this.iterator =
       Symbol.asyncIterator in source
         ? source[Symbol.asyncIterator]()
@@ -107,6 +116,9 @@ class SitemapSplitter {
     iterator: NonNullable<SitemapSplitter['iterator']>
   ): Promise<void> {
     const { done, value } = await iterator.next();
+    if (done) {
+      this.source = undefined;
+    }
     this.pending = done ? undefined : this.renderer.render(await value);
   }
 
@@ -141,6 +153,10 @@ class SitemapSplitter {
     this.closed = true;
     const release = async (): Promise<unknown> => this.iterator?.return?.();
     release().catch(() => undefined);
+    // return() waits for the pending read, so it can't stop a stalled stream
+    if (this.source instanceof Readable) {
+      this.source.destroy();
+    }
   }
 }
 
@@ -297,9 +313,9 @@ export async function writeSitemapFiles(
 }
 
 /**
- * Writes a sitemap to `dir`. The address to submit is always `sitemap.xml`. If
- * the entries don't fit in one file, that file is an index of `sitemap-0.xml`,
- * `sitemap-1.xml` and so on.
+ * Writes a sitemap to `dir`. The address to submit is always `sitemap.xml`, or
+ * `sitemap.xml.gz` with `gzip`. If the entries don't fit in one file, that file
+ * is an index of `sitemap-0.xml`, `sitemap-1.xml` and so on.
  *
  * Reads entries as it writes them, so memory use doesn't grow with their
  * number. When the promise resolves, every file is complete. If the entries

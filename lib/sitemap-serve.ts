@@ -93,7 +93,7 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
   let root: string | undefined;
   let generation = 0;
   let current: Copy | undefined;
-  // Kept for one more refresh, for a response that is about to open its file
+  // Kept for one more refresh, for clients that still use its index
   let previous: Copy | undefined;
   let running: Promise<Copy> | undefined;
 
@@ -152,18 +152,20 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
   /** Opens a file of the current copy, or returns undefined if it has none */
   const openFile = async (name: string): Promise<FileHandle | undefined> => {
     const copy = await getCopy();
-    if (!copy.names.has(name)) {
+    // A client may still follow an index from before the last refresh
+    const source = [copy, previous].find((c) => c?.names.has(name));
+    if (!source) {
       return undefined;
     }
     try {
-      return await open(join(copy.dir, name));
+      return await open(join(source.dir, name));
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw err;
       }
     }
     // Something else, such as a system cleanup, deleted the temporary files
-    if (current === copy) {
+    if (current === source) {
       current = undefined;
       root = undefined;
     }
@@ -199,6 +201,9 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
       file = await openFile(`${name}.gz`);
       if (!file) {
         notFound();
+        return;
+      }
+      if (res.destroyed) {
         return;
       }
       const gzip = ACCEPTS_GZIP.test(String(req.headers['accept-encoding']));

@@ -48,11 +48,16 @@ import { open } from 'node:fs/promises';
 import { writeSitemap } from 'sitemap';
 
 const file = await open('./urls.txt');
-const { url, files, count } = await writeSitemap({
-  hostname: 'https://example.com',
-  entries: file.readLines(),
-  dir: './public',
-});
+try {
+  const { url, files, count } = await writeSitemap({
+    hostname: 'https://example.com',
+    entries: file.readLines(),
+    dir: './public',
+  });
+  console.log(`${count} URLs in ${files.length} files. Submit ${url}`);
+} finally {
+  await file.close(); // writeSitemap doesn't close it if it rejects
+}
 ```
 
 Takes the [shared options](#shared-options), and:
@@ -89,9 +94,9 @@ Takes the [shared options](#shared-options), `limit` and `publicBasePath` from [
 - **maxAge**: Seconds until a copy is refreshed. Also sent to clients in `Cache-Control`. Default: 3600
 - **timeout**: Most seconds that generating a copy can take. A run that takes longer fails. Default: 600
 
-`entries` must be an array or a function, because the handler reads the entries again on every refresh.
+`entries` must be an array or a function, because the handler reads the entries again on every refresh. If your query object is also a promise for all rows, return it from a function that isn't `async`, as above, so that rows are read one at a time.
 
-The handler answers `GET` and `HEAD` requests for `/sitemap.xml` and the sitemaps it lists. It passes other requests to the next handler, or answers 404 if there is none. If you mount it on a path, such as `app.use('/maps', handler)`, set `publicBasePath` to the same path. The handler answers only under `publicBasePath`.
+The handler answers `GET` and `HEAD` requests for `/sitemap.xml` and the sitemaps it lists. After a refresh, it still serves the sitemaps that only the previous index listed, until the next refresh. It passes other requests to the next handler, or answers 404 if there is none. If you mount it on a path, such as `app.use('/maps', handler)`, set `publicBasePath` to the same path. The handler answers only under `publicBasePath`.
 
 The first request waits until the whole sitemap is generated. If that fails, the handler passes the error to the next handler, or logs it and answers 500. If a later refresh fails, the handler logs the error and keeps serving the last good copy.
 
@@ -102,7 +107,7 @@ Each process keeps its copy in a folder in the system's temporary directory, and
 `renderSitemap`, `writeSitemap` and `serveSitemap` take these options:
 
 - **hostname** (required): Where the pages live. Entries that are paths are resolved against it.
-- **entries** (required): The pages, as URLs, paths or [item options](#sitemap-item-options). Pass an array, anything you can loop over with `for await`, or a function that returns either.
+- **entries** (required): The pages, as URLs, paths or [item options](#sitemap-item-options). Pass an array, anything you can loop over with `for await`, or a function that returns either. An entry that isn't a URL and has no `url` rejects with a `TypeError`, whatever the `level`.
 - **level**: How to handle invalid entries. Default: `ErrorLevel.WARN`
 - **logger**: Receives warnings. Pass `false` to silence them. Default: the console
 - **errorHandler**: Replaces the default handling of invalid entries.
