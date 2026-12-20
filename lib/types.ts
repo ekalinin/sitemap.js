@@ -79,22 +79,26 @@ export interface Img {
    */
   url: string;
   /**
-   * The caption of the image
+   * The caption of the image.
+   * Google ignores this field.
    * @example 'Thanksgiving dinner'
    */
   caption?: string;
   /**
-   * The title of the image
+   * The title of the image.
+   * Google ignores this field.
    * @example 'Star Wars EP IV'
    */
   title?: string;
   /**
    * The geographic location of the image.
+   * Google ignores this field.
    * @example 'Limerick, Ireland'
    */
   geoLocation?: string;
   /**
    * A URL to the license of the image.
+   * Google ignores this field.
    * @example 'https://example.com/license.txt'
    */
   license?: string;
@@ -132,11 +136,13 @@ interface VideoItemBase {
   /**
    * A string the search engine can append as a query param to enable automatic
    * playback. Equivilant to auto play attr on player_loc tag.
+   * Google ignores this field.
    * @example 'ap=1'
    */
   'player_loc:autoplay'?: string;
   /**
    * Whether the search engine can embed the video in search results. Allowed values are yes or no.
+   * Google ignores this field.
    */
   'player_loc:allow_embed'?: EnumYesNo;
   /**
@@ -160,6 +166,7 @@ interface VideoItemBase {
   publication_date?: string;
   /**
    * A short description of the broad category that the video belongs to. This is a string no longer than 256 characters.
+   * Google ignores this field.
    * @example Baking
    */
   category?: string;
@@ -173,6 +180,9 @@ interface VideoItemBase {
    * @example 'deny'
    */
   'restriction:relationship'?: EnumAllowDeny;
+  /**
+   * Google ignores this field.
+   */
   gallery_loc?: string;
   /**
    * [Optional] Specifies the URL of a webpage with additional information about this uploader. This URL must be in the same domain as the <loc> tag.
@@ -180,24 +190,31 @@ interface VideoItemBase {
    * @example http://www.example.com/users/grillymcgrillerson
    */
   'uploader:info'?: string;
+  /**
+   * Google ignores this field.
+   */
   'gallery_loc:title'?: string;
   /**
    * The price to download or view the video. Omit this tag for free videos.
+   * Google ignores this field.
    * @example "1.99"
    */
   price?: string;
   /**
    * Specifies the resolution of the purchased version. Supported values are hd and sd.
+   * Google ignores this field.
    * @example "HD"
    */
   'price:resolution'?: Resolution;
   /**
    * Specifies the currency in ISO4217 format.
+   * Google ignores this field.
    * @example "USD"
    */
   'price:currency'?: string;
   /**
    * Specifies the purchase option. Supported values are rend and own.
+   * Google ignores this field.
    * @example "rent"
    */
   'price:type'?: PriceType;
@@ -302,6 +319,9 @@ export interface IndexItem {
 
 interface SitemapItemBase {
   lastmod?: string;
+  /**
+   * Google and Bing ignore this field.
+   */
   changefreq?: EnumChangefreq;
   fullPrecisionPriority?: boolean;
   news?: NewsItem;
@@ -315,6 +335,9 @@ interface SitemapItemBase {
  * Strict options for individual sitemap entries
  */
 export interface SitemapItem extends SitemapItemBase {
+  /**
+   * Google and Bing ignore this field.
+   */
   priority?: number;
   img: Img[];
   video: VideoItem[];
@@ -328,6 +351,7 @@ export interface SitemapItemLoose extends SitemapItemBase {
   /**
    * A number between 0 and 1. A numeric string such as `'0.5'` is converted
    * to a number.
+   * Google and Bing ignore this field.
    */
   priority?: number | string;
   video?: VideoItemLoose | VideoItemLoose[];

@@ -215,12 +215,14 @@ streamToPromise(smStream).then(console.log)
 
 smStream.write({
   url: '/page1',
-  changefreq: 'weekly',
-  priority: 0.8, // A hint to the crawler that it should prioritize this over items less than 0.8
+  lastmod: '2026-12-01', // Use the date of the last significant change to the page
+  changefreq: 'weekly', // Google and Bing ignore changefreq and priority
+  priority: 0.8,
 })
 
 // each sitemap entry supports many options
-// See [Sitemap Item Options](./api.md#sitemap-item-options) below for details
+// For details, including which fields search engines ignore, see
+// [Sitemap Item Options](./api.md#sitemap-item-options)
 smStream.write({
   url: 'http://test.com/page-1/',
   img: [
