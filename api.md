@@ -1,6 +1,10 @@
 # API
 
 - [API](#api)
+  - [renderSitemap](#rendersitemap)
+  - [writeSitemap](#writesitemap)
+  - [serveSitemap](#servesitemap)
+  - [Shared options](#shared-options)
   - [SitemapStream](#sitemapstream)
   - [XMLToSitemapItemStream](#xmltositemapitemstream)
   - [SitemapAndIndexStream](#sitemapandindexstream)
@@ -19,6 +23,91 @@
   - [VideoItem](#videoitem)
   - [LinkItem](#linkitem)
   - [NewsItem](#newsitem)
+
+## renderSitemap
+
+Returns a promise for a sitemap as a string.
+
+```js
+import { renderSitemap } from 'sitemap';
+
+const xml = await renderSitemap({
+  hostname: 'https://example.com',
+  entries: ['/', { url: '/blog', changefreq: 'daily' }],
+});
+```
+
+Takes the [shared options](#shared-options). Rejects with a `RangeError` if the entries don't fit in one sitemap, which holds at most 50,000 entries and 50 MB of XML.
+
+## writeSitemap
+
+Writes a sitemap to a folder. If the entries don't fit in one file, writes several files and an index.
+
+```js
+import { open } from 'node:fs/promises';
+import { writeSitemap } from 'sitemap';
+
+const file = await open('./urls.txt');
+const { url, files, count } = await writeSitemap({
+  hostname: 'https://example.com',
+  entries: file.readLines(),
+  dir: './public',
+});
+```
+
+Takes the [shared options](#shared-options), and:
+
+- **dir** (required): Folder to write to, absolute or relative. `writeSitemap` creates it if it doesn't exist. Don't pass a path from untrusted input.
+- **limit**: Most entries per file, from 1 to 50,000. Default: 45000. A file also ends before it passes 50 MB.
+- **publicBasePath**: Public folder of the files, relative to `hostname`. Default: `'./'`
+- **gzip**: Write `.xml.gz` files. Default: `false`
+- **signal**: An `AbortSignal` that stops the run.
+
+The promise resolves to:
+
+- **url**: The address to submit. It ends in `sitemap.xml`, or in `sitemap.xml.gz` with `gzip`.
+- **files**: Absolute paths of the files written, starting with the one at `url`.
+- **count**: Number of entries written.
+
+If the entries fail or `signal` aborts the run, the existing files in `dir` stay as they were. If a run writes fewer files than the last one, the extra `sitemap-N.xml` files stay in `dir`, but the index no longer lists them.
+
+## serveSitemap
+
+Returns a request handler for Express, Connect, or `http.createServer()`.
+
+```js
+app.use(
+  serveSitemap({
+    hostname: 'https://example.com',
+    entries: () => db.products.find(),
+  })
+);
+```
+
+Takes the [shared options](#shared-options), `limit` and `publicBasePath` from [writeSitemap](#writesitemap), and:
+
+- **maxAge**: Seconds until a copy is refreshed. Also sent to clients in `Cache-Control`. Default: 3600
+
+`entries` must be an array or a function, because the handler reads the entries again on every refresh.
+
+The handler answers `GET` and `HEAD` requests for `/sitemap.xml` and the sitemaps it lists. It passes other requests to the next handler, or answers 404 if there is none. If you mount it on a path, such as `app.use('/maps', handler)`, set `publicBasePath` to the same path.
+
+The first request waits until the whole sitemap is generated. If that fails, the handler passes the error to the next handler, or logs it and answers 500. If a later refresh fails, the handler logs the error and keeps serving the last good copy.
+
+Each process keeps its copy in a folder in the system's temporary directory, and deletes it on a normal exit. A process that a signal ends leaves the folder behind.
+
+## Shared options
+
+`renderSitemap`, `writeSitemap` and `serveSitemap` take these options:
+
+- **hostname** (required): Where the pages live. Entries that are paths are resolved against it.
+- **entries** (required): The pages, as URLs, paths or [item options](#sitemap-item-options). Pass an array, anything you can loop over with `for await`, or a function that returns either.
+- **level**: How to handle invalid entries. Default: `ErrorLevel.WARN`
+- **logger**: Receives warnings. Pass `false` to silence them. Default: the console
+- **errorHandler**: Replaces the default handling of invalid entries.
+- **lastmodDateOnly**: Write `lastmod` without the time. Default: `false`
+- **xmlns**: XML namespaces to declare, as in [SitemapStream](#sitemapstream).
+- **xslUrl**: URL of an XSL stylesheet for the sitemaps. An index doesn't use it.
 
 ## SitemapStream
 
