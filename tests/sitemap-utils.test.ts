@@ -1525,8 +1525,21 @@ describe('utils', () => {
   });
 
   describe('joinChunks', () => {
-    const join = (chunks: string[]): Promise<Buffer[]> =>
-      Readable.from(chunks).compose(joinChunks()).toArray();
+    // Not compose() or toArray(), which can merge chunks on Node.js 22
+    const join = async (chunks: string[]): Promise<Buffer[]> => {
+      const output: Buffer[] = [];
+      await pipeline(
+        Readable.from(chunks),
+        joinChunks(),
+        new Writable({
+          write(chunk, enc, next): void {
+            output.push(chunk);
+            next();
+          },
+        })
+      );
+      return output;
+    };
 
     it('joins small chunks and keeps the partial last one', async () => {
       const entry = '<url><loc>https://example.com/é/😀</loc></url>';
