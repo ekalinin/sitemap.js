@@ -38,6 +38,13 @@
 
 ### Bug fixes
 
+- `sitemap --prepend` exits with code 1 when the existing sitemap and the new
+  URLs together exceed 50,000 URLs, and its limit error points to `--index`.
+  It used to write a sitemap with more than 50,000 URLs and exit 0.
+- The `update-sitemap` example appends new URLs after the existing entries,
+  respects backpressure, and leaves the original file untouched when parsing,
+  size limits, or writing fail. The README now describes how to append to an
+  existing sitemap with the CLI and in code.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.

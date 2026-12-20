@@ -7,6 +7,7 @@ makes creating [sitemap XML](http://www.sitemaps.org/) files easy. [What is a si
 
 - [Installation](#installation)
 - [Generate a one time sitemap from a list of urls](#generate-a-one-time-sitemap-from-a-list-of-urls)
+- [Append to an existing sitemap](#append-to-an-existing-sitemap)
 - [Example of using sitemap.js with](#serve-a-sitemap-from-a-server-and-periodically-update-it) [express](https://expressjs.com/)
 - [Generating more than one sitemap](#create-sitemap-and-index-files-from-one-large-list)
 - [Options you can pass](#options-you-can-pass)
@@ -51,6 +52,43 @@ return streamToPromise(Readable.from(links).pipe(stream)).then((data) =>
   data.toString()
 )
 ```
+
+## Append to an existing sitemap
+
+Use the CLI's `--prepend` option to append URLs to an existing sitemap. Put the new URLs in a file, one per line:
+
+```sh
+npx sitemap --prepend ./sitemap.xml < ./new-urls.txt > ./sitemap.updated.xml
+```
+
+Don't redirect the output to the input file (`> ./sitemap.xml`): the shell empties the file before `sitemap` reads it. Write to a separate file and replace the original only after the command succeeds.
+
+To append in code, stream the existing entries first, then yield the new ones, and write the result to a new file:
+
+```js
+import { createReadStream, createWriteStream } from 'node:fs'
+import { compose } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { ErrorLevel, SitemapStream, XMLToSitemapItemStream } from 'sitemap'
+
+async function* entries() {
+  for await (const entry of compose(
+    createReadStream('./sitemap.xml'),
+    new XMLToSitemapItemStream({ level: ErrorLevel.THROW })
+  )) {
+    yield entry
+  }
+  yield { url: 'https://example.com/new-page' }
+}
+
+await pipeline(
+  entries(),
+  new SitemapStream(),
+  createWriteStream('./sitemap.updated.xml')
+)
+```
+
+A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 when the existing entries and the new URLs together exceed that limit. For more than 50,000 URLs, use `SitemapAndIndexStream` or the CLI's `--index` mode (see [Create sitemap and index files from one large list](#create-sitemap-and-index-files-from-one-large-list)).
 
 ## Serve a sitemap from a server and periodically update it
 

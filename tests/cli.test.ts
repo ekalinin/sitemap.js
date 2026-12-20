@@ -199,9 +199,71 @@ describe('cli', () => {
           (err: { code: number; stderr: string }) => {
             assert.strictEqual(err.code, 1);
             assert.ok(err.stderr.includes('more than 50000 URLs'));
+            assert.ok(err.stderr.includes('--index'));
             assert.ok(!err.stderr.includes('Unhandled'));
             return true;
           }
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'exits with code 1 when the --prepend file and new urls exceed 50,000 urls together',
+    { timeout: 30000, skip: isWindows },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const big = path.join(dir, 'big.xml');
+      fs.writeFileSync(
+        big,
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+          '<url><loc>https://example.com/</loc></url>'.repeat(50000) +
+          '</urlset>'
+      );
+      try {
+        await assert.rejects(
+          exec(
+            `printf "https://example.com/new-1/\\nhttps://example.com/new-2/\\n" | node ./dist/cli.js --prepend ${big}`,
+            { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+          ),
+          (err: { code: number; stderr: string }) => {
+            assert.strictEqual(err.code, 1);
+            assert.ok(err.stderr.includes('more than 50000 URLs'));
+            assert.ok(err.stderr.includes('--index'));
+            assert.ok(!err.stderr.includes('Unhandled'));
+            return true;
+          }
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'allows the --prepend file and new urls to total exactly 50,000 urls',
+    { timeout: 30000, skip: isWindows },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const big = path.join(dir, 'big.xml');
+      fs.writeFileSync(
+        big,
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+          '<url><loc>https://example.com/</loc></url>'.repeat(49999) +
+          '</urlset>'
+      );
+      try {
+        const { stdout } = await exec(
+          `echo "https://example.com/new/" | node ./dist/cli.js --prepend ${big}`,
+          { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+        );
+        assert.strictEqual(stdout.split('<url>').length - 1, 50000);
+        assert.ok(
+          stdout.endsWith(
+            '<url><loc>https://example.com/new/</loc></url></urlset>'
+          )
         );
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
