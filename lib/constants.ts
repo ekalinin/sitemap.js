@@ -96,6 +96,12 @@ export const LIMITS = {
  */
 export const DEFAULT_SITEMAP_ITEM_LIMIT = 45000;
 
+/**
+ * Characters of sitemap output to join into one chunk before gzip.
+ * @see joinChunks in utils.ts
+ */
+export const GZIP_INPUT_CHUNK_LENGTH = 64 * 1024;
+
 /** @see https://www.w3.org/TR/xml/#charsets */
 export const INVALID_XML_CHARS_REGEX =
   // eslint-disable-next-line no-control-regex

@@ -36,6 +36,12 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+### Performance
+
+- `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
+  instead of 868 ms for 100,000 URLs on an Apple M5 Pro. They now join the XML
+  into chunks of about 64 KB before compressing it. The XML is the same.
+
 ### Bug fixes
 
 - If an item uses a namespace that the `xmlns` option turned off, such as

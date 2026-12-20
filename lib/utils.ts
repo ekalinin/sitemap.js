@@ -22,7 +22,7 @@ import {
   finished,
 } from 'node:stream';
 import { createInterface, Interface } from 'node:readline';
-import { createGzip } from 'node:zlib';
+import { createGzip, type Gzip } from 'node:zlib';
 import { URL } from 'node:url';
 import type {
   SitemapItem,
@@ -35,7 +35,7 @@ import type {
   SitemapFileOptions,
 } from './types.js';
 import { EnumYesNo } from './types.js';
-import { LIMITS } from './constants.js';
+import { GZIP_INPUT_CHUNK_LENGTH, LIMITS } from './constants.js';
 import { validateURL } from './validation.js';
 
 /**
@@ -419,6 +419,41 @@ export function normalizeURL(
 }
 
 /**
+ * Joins string chunks until they reach GZIP_INPUT_CHUNK_LENGTH, then passes
+ * them on as one. The last chunk can be shorter. Takes strings only: joining
+ * Buffers this way would corrupt a character split across two of them.
+ */
+export function joinChunks(): Transform {
+  let pending = '';
+  return new Transform({
+    decodeStrings: false,
+    transform(chunk: string, encoding, cb): void {
+      pending += chunk;
+      if (pending.length < GZIP_INPUT_CHUNK_LENGTH) {
+        cb();
+        return;
+      }
+      const joined = pending;
+      pending = '';
+      cb(null, joined);
+    },
+    flush(cb): void {
+      cb(null, pending || undefined);
+    },
+  });
+}
+
+/**
+ * Returns the streams that gzip a sitemap or sitemap index, to spread into a
+ * `pipeline()`. Each chunk written to gzip costs a round trip to the thread
+ * pool, and the sitemap streams emit at least one chunk per entry, so the
+ * chunks are joined first.
+ */
+export function createGzipStreams(): [Transform, Gzip] {
+  return [joinChunks(), createGzip()];
+}
+
+/**
  * Connects a sitemap to the stream that writes its file, through gzip when
  * `gzip` is true. Uses `pipeline()`, which destroys every stream when one
  * fails, so a gzip failure also fails `writeStream`, which
@@ -433,7 +468,7 @@ export function pipeSitemapToFile(
   onError: (err: Error) => void
 ): void {
   const streams = gzip
-    ? [sitemap, createGzip(), writeStream]
+    ? [sitemap, ...createGzipStreams(), writeStream]
     : [sitemap, writeStream];
   pipeline(streams, (err) => {
     if (err) {

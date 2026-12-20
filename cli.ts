@@ -12,6 +12,7 @@ import {
   XMLToSitemapItemStream,
 } from './lib/sitemap-parser.js';
 import {
+  createGzipStreams,
   findUp,
   lineSeparatedURLsToSitemapOptions,
   openSitemapFile,
@@ -219,7 +220,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
     sms,
   ];
   if (argv.gzip) {
-    streams.push(createGzip());
+    streams.push(...createGzipStreams());
   }
   // sitemap files are written as the index streams out, so a reader that
   // stops early leaves them incomplete: report it
@@ -252,7 +253,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
     new SitemapStream(),
   ];
   if (argv.gzip) {
-    streams.push(createGzip());
+    streams.push(...createGzipStreams());
   }
   pipeToStdout(streams, { quietEPIPE: true });
 }
