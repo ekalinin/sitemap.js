@@ -36,6 +36,14 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+### Features
+
+- `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
+  string, as files, or as a route on an Express or Node.js server. They take any
+  iterable of entries, split at 45,000 entries or 50 MB, and write an index when
+  one is needed. If the entries fail partway, existing files stay unchanged. The
+  stream classes and `simpleSitemapAndIndex` work as before.
+
 ### Performance
 
 - `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms

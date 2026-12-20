@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import * as sitemap from '../dist/index.js';
 // Type-only checks, enforced by `npm run test:typecheck`: internal types in
 // lib/types.ts must not leak into the public API.
@@ -90,6 +91,8 @@ describe('public API', () => {
       'normalizeURL',
       'parseSitemap',
       'parseSitemapIndex',
+      'renderSitemap',
+      'serveSitemap',
       'simpleSitemapAndIndex',
       'streamToPromise',
       'validateLimit',
@@ -99,10 +102,44 @@ describe('public API', () => {
       'validateURL',
       'validateXSLUrl',
       'validators',
+      'writeSitemap',
       'xmlLint',
     ]);
   });
 });
+
+// Checked by `npm run test:typecheck`, never called
+export async function entriesTypes(): Promise<void> {
+  const hostname = 'https://example.com';
+  async function* cursor(): AsyncGenerator<{ url: string }> {
+    yield { url: '/a' };
+  }
+  await sitemap.renderSitemap({ hostname, entries: ['/', { url: '/b' }] });
+  await sitemap.writeSitemap({ hostname, dir: 'out', entries: cursor() });
+  await sitemap.writeSitemap({ hostname, dir: 'out', entries: cursor });
+  createServer(sitemap.serveSitemap({ hostname, entries: cursor }));
+  createServer(sitemap.serveSitemap({ hostname, entries: async () => ['/'] }));
+  // As in README.md
+  const readme = { url: '/blog', changefreq: 'daily', priority: 0.7 } as const;
+  await sitemap.renderSitemap({ hostname, entries: ['/', readme] });
+  await sitemap.renderSitemap({
+    hostname,
+    entries: ['/', '/about', { url: '/blog', changefreq: 'daily' }],
+  });
+
+  sitemap.serveSitemap({
+    hostname,
+    entries: async () => ['/', { url: '/blog', changefreq: 'daily' }],
+  });
+  // @ts-expect-error a file path is not a list of entries
+  await sitemap.writeSitemap({ hostname, dir: 'out', entries: 'urls.txt' });
+  // @ts-expect-error a generator object can be read only once
+  sitemap.serveSitemap({ hostname, entries: cursor() });
+  // @ts-expect-error hostname is required
+  await sitemap.renderSitemap({ entries: ['/'] });
+  // @ts-expect-error a string can't be split, so limit has no meaning
+  await sitemap.renderSitemap({ hostname, entries: ['/'], limit: 10 });
+}
 
 // Keep the public type imports referenced so they are checked, not elided
 export type PublicTypes = [Logger, SaxParserStreamOptions, SitemapItemLoose];

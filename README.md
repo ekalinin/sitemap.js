@@ -6,9 +6,11 @@ makes creating [sitemap XML](http://www.sitemaps.org/) files easy. [What is a si
 ## Table of Contents
 
 - [Installation](#installation)
-- [Generate a one time sitemap from a list of urls](#generate-a-one-time-sitemap-from-a-list-of-urls)
-- [Example of using sitemap.js with](#serve-a-sitemap-from-a-server-and-periodically-update-it) [express](https://expressjs.com/)
-- [Generating more than one sitemap](#create-sitemap-and-index-files-from-one-large-list)
+- [Generate a sitemap](#generate-a-sitemap)
+  - [From an array](#generate-a-sitemap-from-an-array)
+  - [From Express](#serve-a-sitemap-from-express)
+  - [More than 50,000 URLs](#write-more-than-50000-urls)
+- [Control each step with streams](#control-each-step-with-streams)
 - [Options you can pass](#options-you-can-pass)
 - [Examples](#examples)
 - [API](#api)
@@ -26,116 +28,82 @@ CommonJS build. Load it with `import`; `require('sitemap')` works only on Node
 versions with built-in `require(esm)` support, which needs 22.12 or later;
 the minimum is 22.22.1 to match the toolchain used to develop it.
 
-## Generate a one time sitemap from a list of urls
+## Generate a sitemap
 
-If you are just looking to take a giant list of URLs and turn it into some sitemaps, try out our CLI. The cli can also parse, update and validate existing sitemaps.
+Pick the function for where the sitemap goes. One sitemap holds at most 50,000 URLs and 50 MB of XML:
+
+| You want | Call | Past those limits | Gzip |
+| --- | --- | --- | --- |
+| A string | [`renderSitemap()`](#generate-a-sitemap-from-an-array) | Rejects with a `RangeError` | No |
+| A route on your server | [`serveSitemap()`](#serve-a-sitemap-from-express) | Splits and adds an index | For clients that accept it |
+| Files on disk | [`writeSitemap()`](#write-more-than-50000-urls) | Splits and adds an index | With `gzip: true` |
+
+All three need `hostname` and `entries`, and share the [same options](./api.md#shared-options). To generate a sitemap without writing code, use the CLI:
 
 ```sh
 npx sitemap < listofurls.txt # `npx sitemap -h` for more examples and a list of options.
 ```
 
-For programmatic one time generation of a sitemap try:
+### Generate a sitemap from an array
 
 ```js
-import { SitemapStream, streamToPromise } from 'sitemap'
-import { Readable } from 'stream'
+import { renderSitemap } from 'sitemap';
 
-// An array with your links
-const links = [{ url: '/page-1/',  changefreq: 'daily', priority: 0.3  }]
-
-// Create a stream to write to
-const stream = new SitemapStream( { hostname: 'https://...' } )
-
-// Return a promise that resolves with your XML string
-return streamToPromise(Readable.from(links).pipe(stream)).then((data) =>
-  data.toString()
-)
-```
-
-## Serve a sitemap from a server and periodically update it
-
-Use this if you have less than 50 thousand urls. See SitemapAndIndexStream for if you have more.
-
-```js
-import express from 'express'
-import { SitemapStream, streamToPromise } from 'sitemap'
-import { createGzip } from 'zlib'
-import { Readable } from 'stream'
-
-const app = express()
-let sitemap
-
-app.get('/sitemap.xml', function(req, res) {
-  res.header('Content-Type', 'application/xml');
-  res.header('Content-Encoding', 'gzip');
-  // if we have a cached entry send it
-  if (sitemap) {
-    res.send(sitemap)
-    return
-  }
-
-  try {
-    const smStream = new SitemapStream({ hostname: 'https://example.com/' })
-    const pipeline = smStream.pipe(createGzip())
-
-    // pipe your entries or directly write them.
-    smStream.write({ url: '/page-1/',  changefreq: 'daily', priority: 0.3 })
-    smStream.write({ url: '/page-2/',  changefreq: 'monthly',  priority: 0.7 })
-    smStream.write({ url: '/page-3/'})    // changefreq: 'weekly',  priority: 0.5
-    smStream.write({ url: '/page-4/',   img: "http://urlTest.com" })
-    /* or use
-    Readable.from([{url: '/page-1'}...]).pipe(smStream)
-    if you are looking to avoid writing your own loop.
-    */
-
-    // cache the response
-    streamToPromise(pipeline).then(sm => sitemap = sm)
-    // make sure to attach a write stream such as streamToPromise before ending
-    smStream.end()
-    // stream write the response
-    pipeline.pipe(res).on('error', (e) => {throw e})
-  } catch (e) {
-    console.error(e)
-    res.status(500).end()
-  }
-})
-
-app.listen(3000, () => {
-  console.log('listening')
-});
-```
-
-## Create sitemap and index files from one large list
-
-If you know you are definitely going to have more than 50,000 urls in your sitemap, you can use this slightly more complex interface to create a new sitemap every 45,000 entries and add that file to a sitemap index.
-
-```js
-import { createReadStream, createWriteStream } from 'fs'
-import { resolve } from 'path'
-import { createGzip } from 'zlib'
-import { simpleSitemapAndIndex, lineSeparatedURLsToSitemapOptions } from 'sitemap'
-
-// writes sitemaps and index out to the destination you provide.
-simpleSitemapAndIndex({
+const xml = await renderSitemap({
   hostname: 'https://example.com',
-  destinationDir: './',
-  sourceData: lineSeparatedURLsToSitemapOptions(
-    createReadStream('./your-data.json.txt')
-  ),
-  // sourceData can also be:
-  // sourceData: [{ url: '/page-1/', changefreq: 'daily'}, ...],
-  // or
-  // sourceData: './your-data.json.txt',
-  limit: 45000, // optional, default: 45000
-  gzip: true, // optional, default: true
-  publicBasePath: '/sitemaps/', // optional, default: './'
-  xslUrl: 'https://example.com/sitemap.xsl', // optional XSL stylesheet
-}).then(() => {
-  // Do follow up actions
-})
+  entries: ['/', '/about', { url: '/blog', changefreq: 'daily', priority: 0.7 }],
+});
+
+console.log(xml);
 ```
 
-Want to customize that?
+### Serve a sitemap from Express
+
+```js
+import express from 'express';
+import { serveSitemap } from 'sitemap';
+
+const app = express();
+
+app.use(
+  serveSitemap({
+    hostname: 'https://example.com',
+    entries: async () => ['/', '/about', { url: '/blog', changefreq: 'daily', priority: 0.7 }],
+  })
+);
+
+app.listen(process.env.PORT ?? 3000);
+```
+
+Your sitemap is at `/sitemap.xml`. The first request generates it, and later requests read the saved copy. After `maxAge` seconds (3600 by default), the next request starts a refresh in the background. If `entries` fails during a refresh, visitors keep getting the last good copy.
+
+### Write more than 50,000 URLs
+
+Pass anything you can loop over with `for await` that yields URLs, paths, or objects with a `url`, such as a database cursor. To read URLs from a text file, see [writeSitemap](./api.md#writesitemap). Entries are read as the files are written, so memory use stays flat.
+
+```js
+import { writeSitemap } from 'sitemap';
+
+async function* products() {
+  for (let id = 1; id <= 120_000; id++) yield { url: `/product/${id}` };
+}
+
+const { url, files, count } = await writeSitemap({
+  hostname: 'https://example.com',
+  entries: products(),
+  dir: './public',
+});
+
+console.log(`${count} URLs in ${files.length} files. Submit ${url}`);
+```
+
+The address to submit is always `/sitemap.xml`, or `/sitemap.xml.gz` if you set `gzip: true`. If the entries fit in one file, that file is the sitemap. If there are more than 45,000, or more than 50 MB of XML, it is an index of `sitemap-0.xml`, `sitemap-1.xml`, and so on. `serveSitemap()` follows the same rule.
+
+When the promise resolves, every file is complete. If it rejects because an entry or the source failed, the files from your last successful run are unchanged.
+
+## Control each step with streams
+
+The functions above cover most uses. To choose where each file goes, or to put your own streams in between, use the stream classes. Connect them with `pipeline()`, which reports errors from every stream. `.pipe()` doesn't.
 
 ```js
 import { createReadStream, createWriteStream } from 'fs'

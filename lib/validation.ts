@@ -49,6 +49,8 @@ import type {
   ErrorHandler,
   LinkItem,
   NSArgs,
+  SitemapEntries,
+  SitemapEntry,
 } from './types.js';
 import {
   INVALID_XML_CHARS_REGEX,
@@ -233,6 +235,63 @@ export function getURLError(
   }
 }
 
+export function isIterable(value: unknown): value is SitemapEntries {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (Symbol.asyncIterator in value || Symbol.iterator in value)
+  );
+}
+
+/**
+ * Checks one entry. Without a URL it would become the page `/undefined`.
+ *
+ * @throws {TypeError} If it isn't one URL, or an object with a `url`
+ */
+export function validateEntry(entry: unknown): asserts entry is SitemapEntry {
+  if (typeof entry === 'string') {
+    // URL parsing removes line breaks, which would join the lines of a file
+    if (!/[\r\n]/.test(entry.trim())) {
+      return;
+    }
+  } else if (
+    typeof entry === 'object' &&
+    entry !== null &&
+    'url' in entry &&
+    entry.url !== undefined &&
+    entry.url !== null
+  ) {
+    return;
+  }
+  const isFileChunk = typeof entry === 'string' || ArrayBuffer.isView(entry);
+  throw new TypeError(
+    isFileChunk
+      ? 'Each entry must be one URL, got a chunk of text or bytes. To read URLs from a file, pass (await open(path)).readLines()'
+      : `Each entry must be a URL or an object with a url, got ${entry === null ? 'null' : typeof entry}`
+  );
+}
+
+/**
+ * Checks that a value can be looped over for sitemap entries. Rejects a string,
+ * which is iterable, because a file path would become one entry per character.
+ *
+ * @throws {TypeError} If it can't
+ */
+export function validateEntries(
+  entries: unknown
+): asserts entries is SitemapEntries {
+  if (isIterable(entries)) {
+    return;
+  }
+  const hint =
+    typeof entries === 'string'
+      ? '. To read URLs from a file, pass (await open(path)).readLines()'
+      : '';
+  throw new TypeError(
+    `entries must be an array, an iterable, or a function that returns one, got ${entries === null ? 'null' : typeof entries}${hint}`
+  );
+}
+
 /**
  * Validates that a path doesn't contain path traversal sequences
  *
@@ -372,6 +431,23 @@ export function validateLimit(limit: number): void {
   // Ensure it's an integer
   if (!Number.isInteger(limit)) {
     throw new InvalidLimitError(limit);
+  }
+}
+
+/**
+ * Validates an option that is a number of seconds
+ *
+ * @throws {RangeError} If it isn't a finite number of at least `min`
+ */
+export function validateSeconds(
+  seconds: number,
+  name: string,
+  min: number
+): void {
+  if (!Number.isFinite(seconds) || seconds < min) {
+    throw new RangeError(
+      `${name} must be a finite number of seconds, at least ${min}, got ${seconds}`
+    );
   }
 }
 
