@@ -553,7 +553,11 @@ export interface NSArgs {
 }
 
 /** One page of a sitemap: a URL or path, or an object with its details. */
-export type SitemapEntry = string | SitemapItemLoose;
+export type SitemapEntry =
+  | string
+  | (Omit<SitemapItemLoose, 'changefreq'> & {
+      changefreq?: `${EnumChangefreq}`;
+    });
 
 /**
  * Anything that yields entries: an array, a generator, a database cursor, or a
@@ -626,6 +630,8 @@ export interface ServeSitemapOptions extends SplitSitemapOptions {
   entries: RereadableEntries;
   /** Seconds until a copy is refreshed. @default 3600 */
   maxAge?: number;
+  /** Most seconds that generating a copy can take. @default 600 */
+  timeout?: number;
 }
 
 /** A request handler for `http.createServer()`, Express or Connect */

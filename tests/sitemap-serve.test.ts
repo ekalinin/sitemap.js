@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+  ErrorLevel,
   renderSitemap,
   serveSitemap,
   type SitemapHandler,
@@ -66,14 +70,13 @@ describe('serveSitemap', () => {
   });
 
   it('serves an index whose addresses all resolve', async () => {
-    const get = await serve(
-      serveSitemap({
-        hostname,
-        entries: paths(5),
-        limit: 2,
-        publicBasePath: '/maps',
-      })
-    );
+    const handler = serveSitemap({
+      hostname,
+      entries: paths(5),
+      limit: 2,
+      publicBasePath: '/maps',
+    });
+    const get = await serve(handler);
     const index = await (await get('/maps/sitemap.xml')).text();
     const locs = [...index.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
     assert.deepStrictEqual(locs, [
@@ -88,8 +91,85 @@ describe('serveSitemap', () => {
       urls += (await res.text()).split('<url>').length - 1;
     }
     assert.strictEqual(urls, 5);
+    assert.strictEqual((await get('/sitemap.xml')).status, 404);
     // As Express passes it when the handler is mounted on /maps
-    assert.strictEqual((await get('/sitemap-2.xml')).status, 200);
+    const mounted = await serve((req, res) => {
+      Object.assign(req, { originalUrl: req.url });
+      req.url = req.url?.replace('/maps', '');
+      return handler(req, res);
+    });
+    assert.strictEqual((await mounted('/maps/sitemap-2.xml')).status, 200);
+  });
+
+  it('keeps the headers that the app set', async () => {
+    let fail = true;
+    const handler = serveSitemap({
+      hostname,
+      logger: false,
+      entries: () => {
+        if (fail) throw new Error('db lost');
+        return ['/a'];
+      },
+    });
+    const get = await serve((req, res) => {
+      res.setHeader('Content-Security-Policy', "default-src 'self'");
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Vary', 'Origin');
+      return handler(req, res);
+    });
+    const failed = await get('/sitemap.xml');
+    assert.strictEqual(failed.status, 500);
+    assert.strictEqual(failed.headers.get('cache-control'), 'no-store');
+    assert.ok(failed.headers.get('content-security-policy'));
+
+    fail = false;
+    const { headers } = await get('/sitemap.xml');
+    assert.strictEqual(headers.get('vary'), 'Origin, Accept-Encoding');
+  });
+
+  it('generates again if its temporary files are deleted', async () => {
+    const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP };
+    const temp = await mkdtemp(join(tmpdir(), 'sitemap-cleaned-'));
+    try {
+      process.env.TMPDIR = process.env.TEMP = temp;
+      const get = await serve(serveSitemap({ hostname, entries: ['/a'] }));
+      const expected = await (await get('/sitemap.xml')).text();
+      const folders = await readdir(temp);
+      assert.strictEqual(folders.length, 1);
+      await rm(join(temp, folders[0]), { recursive: true });
+
+      const all = await Promise.all([get('/sitemap.xml'), get('/sitemap.xml')]);
+      for (const res of all) {
+        assert.strictEqual(res.status, 200);
+        assert.strictEqual(await res.text(), expected);
+      }
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      await rm(temp, { recursive: true, force: true });
+    }
+  });
+
+  it('gives up on a run that takes longer than timeout, then recovers', async () => {
+    let reads = 0;
+    const logged: unknown[][] = [];
+    const get = await serve(
+      serveSitemap({
+        hostname,
+        timeout: 0.1,
+        // Only about invalid entries, so the failure is still logged
+        level: ErrorLevel.SILENT,
+        logger: (...args) => logged.push(args),
+        entries: () =>
+          ++reads === 1 ? new Promise<string[]>(() => undefined) : ['/a'],
+      })
+    );
+    assert.strictEqual((await get('/sitemap.xml')).status, 500);
+    assert.strictEqual(logged.length, 1);
+    assert.strictEqual((logged[0][2] as Error).name, 'TimeoutError');
+    assert.strictEqual((await get('/sitemap.xml')).status, 200);
   });
 
   it('passes other requests on, or answers 404', async () => {
@@ -231,6 +311,18 @@ describe('serveSitemap', () => {
     assert.throws(() => serveSitemap({ hostname, entries: [], limit: 0 }), {
       name: 'InvalidLimitError',
     });
+  });
+
+  it('rejects an invalid maxAge or timeout', () => {
+    for (const seconds of [NaN, -1, Infinity]) {
+      for (const name of ['maxAge', 'timeout']) {
+        assert.throws(
+          () => serveSitemap({ hostname, entries: [], [name]: seconds }),
+          RangeError,
+          `${name}: ${seconds}`
+        );
+      }
+    }
   });
 
   it('deletes its temporary folder when the process exits', () => {

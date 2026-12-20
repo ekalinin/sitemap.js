@@ -87,10 +87,11 @@ app.use(
 Takes the [shared options](#shared-options), `limit` and `publicBasePath` from [writeSitemap](#writesitemap), and:
 
 - **maxAge**: Seconds until a copy is refreshed. Also sent to clients in `Cache-Control`. Default: 3600
+- **timeout**: Most seconds that generating a copy can take. A run that takes longer fails. Default: 600
 
 `entries` must be an array or a function, because the handler reads the entries again on every refresh.
 
-The handler answers `GET` and `HEAD` requests for `/sitemap.xml` and the sitemaps it lists. It passes other requests to the next handler, or answers 404 if there is none. If you mount it on a path, such as `app.use('/maps', handler)`, set `publicBasePath` to the same path.
+The handler answers `GET` and `HEAD` requests for `/sitemap.xml` and the sitemaps it lists. It passes other requests to the next handler, or answers 404 if there is none. If you mount it on a path, such as `app.use('/maps', handler)`, set `publicBasePath` to the same path. The handler answers only under `publicBasePath`.
 
 The first request waits until the whole sitemap is generated. If that fails, the handler passes the error to the next handler, or logs it and answers 500. If a later refresh fails, the handler logs the error and keeps serving the last good copy.
 

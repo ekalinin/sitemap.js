@@ -119,6 +119,18 @@ export async function entriesTypes(): Promise<void> {
   await sitemap.writeSitemap({ hostname, dir: 'out', entries: cursor });
   createServer(sitemap.serveSitemap({ hostname, entries: cursor }));
   createServer(sitemap.serveSitemap({ hostname, entries: async () => ['/'] }));
+  // As in README.md
+  const readme = { url: '/blog', changefreq: 'daily', priority: 0.7 } as const;
+  await sitemap.renderSitemap({ hostname, entries: ['/', readme] });
+  await sitemap.renderSitemap({
+    hostname,
+    entries: ['/', '/about', { url: '/blog', changefreq: 'daily' }],
+  });
+
+  sitemap.serveSitemap({
+    hostname,
+    entries: async () => ['/', { url: '/blog', changefreq: 'daily' }],
+  });
   // @ts-expect-error a file path is not a list of entries
   await sitemap.writeSitemap({ hostname, dir: 'out', entries: 'urls.txt' });
   // @ts-expect-error a generator object can be read only once

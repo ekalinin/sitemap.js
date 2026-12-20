@@ -87,6 +87,14 @@ describe('renderSitemap', () => {
     }
   });
 
+  it('awaits promises in an array, as for await does', async () => {
+    const entries = [Promise.resolve('/p/1')] as unknown as string[];
+    assert.strictEqual(
+      await renderSitemap({ hostname, entries }),
+      await viaStream(['/p/1'])
+    );
+  });
+
   it('renders an empty urlset for no entries', async () => {
     assert.strictEqual(
       await renderSitemap({ hostname, entries: [] }),
@@ -329,6 +337,51 @@ describe('writeSitemap', () => {
     }
   });
 
+  it('stops on an abort while it creates the folder', async () => {
+    const controller = new AbortController();
+    const written = writeSitemap({
+      hostname,
+      entries: () => new Promise<string[]>(() => undefined),
+      dir,
+      signal: controller.signal,
+    });
+    controller.abort();
+    await assert.rejects(written, { name: 'AbortError' });
+    assert.deepStrictEqual(await readdir(dir), []);
+  });
+
+  it('closes a source that arrives after an abort', async () => {
+    const controller = new AbortController();
+    const source = Readable.from(paths(1_000_000));
+    let arrive = (): void => undefined;
+    const written = writeSitemap({
+      hostname,
+      entries: () =>
+        new Promise<Readable>((resolve) => {
+          arrive = () => resolve(source);
+        }),
+      dir,
+      signal: controller.signal,
+    });
+    controller.abort();
+    await assert.rejects(written, { name: 'AbortError' });
+    const closed = new Promise((resolve) => source.once('close', resolve));
+    arrive();
+    await closed;
+  });
+
+  it('rejects when the source stream fails at once', async () => {
+    const missing = createReadStream(join(dir, 'missing.txt'));
+    await assert.rejects(
+      writeSitemap({
+        hostname,
+        entries: lineSeparatedURLsToSitemapOptions(missing),
+        dir,
+      }),
+      { code: 'ENOENT' }
+    );
+  });
+
   it('rejects invalid options before reading any entry', async () => {
     let read = false;
     const entries = (): string[] => {
@@ -362,5 +415,9 @@ describe('writeSitemap', () => {
     });
     assert.ok(countTags(a, 'url') > 0);
     assert.strictEqual(a, b);
+
+    const again = await open(list);
+    await writeSitemap({ hostname, entries: again.readLines(), dir });
+    assert.strictEqual(await read('sitemap.xml'), a);
   });
 });

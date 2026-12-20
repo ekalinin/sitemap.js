@@ -402,6 +402,23 @@ export function validateLimit(limit: number): void {
 }
 
 /**
+ * Validates an option that is a number of seconds
+ *
+ * @throws {RangeError} If it isn't a finite number of at least `min`
+ */
+export function validateSeconds(
+  seconds: number,
+  name: string,
+  min: number
+): void {
+  if (!Number.isFinite(seconds) || seconds < min) {
+    throw new RangeError(
+      `${name} must be a finite number of seconds, at least ${min}, got ${seconds}`
+    );
+  }
+}
+
+/**
  * Whether `n` is a valid parser entry cap: a non-negative integer, or
  * `Infinity` for no cap. Unlike validateLimit, 0 and values above the
  * sitemaps.org limit are allowed.

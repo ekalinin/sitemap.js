@@ -1,16 +1,21 @@
-import { createReadStream, rmSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { mkdtemp, open, rm, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
+import { DEFAULT_GENERATION_TIMEOUT } from './constants.js';
 import { resolveLogger } from './logger.js';
 import { checkSplitOptions, writeSitemapFiles } from './sitemap-write.js';
 import { ErrorLevel } from './types.js';
 import type { ServeSitemapOptions, SitemapHandler } from './types.js';
+import { validateSeconds } from './validation.js';
 
 /** Most seconds to wait before trying again after a refresh fails */
 const MAX_RETRY_DELAY = 60;
+
+/** The longest delay a Node.js timer takes, in milliseconds */
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
 const ACCEPTS_GZIP = /\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))/i;
 
@@ -66,19 +71,24 @@ interface Copy {
  * ```
  *
  * @throws {TypeError} If `entries` can be read only once
+ * @throws {RangeError} If `maxAge` or `timeout` isn't a valid number of seconds
  */
 export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
-  const { entries, maxAge = 3600 } = options;
+  const {
+    entries,
+    maxAge = 3600,
+    timeout = DEFAULT_GENERATION_TIMEOUT,
+  } = options;
   if (typeof entries !== 'function' && !Array.isArray(entries)) {
     throw new TypeError(
       'serveSitemap() reads entries again on every refresh, so entries must be an array or a function that returns them'
     );
   }
+  validateSeconds(maxAge, 'maxAge', 0);
+  validateSeconds(timeout, 'timeout', 0.001);
   const basePath = checkSplitOptions(options).baseURL.pathname;
-  const logger = resolveLogger(
-    options.level ?? ErrorLevel.WARN,
-    options.logger
-  );
+  // `level` is about invalid entries, so it doesn't silence failures
+  const logger = resolveLogger(ErrorLevel.WARN, options.logger);
 
   let root: string | undefined;
   let generation = 0;
@@ -90,25 +100,34 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
   const generate = async (): Promise<Copy> => {
     root ??= await makeTemporaryFolder();
     const dir = join(root, String(generation++));
+    // Without a limit, a source that never answers would block every refresh
+    const signal = AbortSignal.timeout(
+      Math.min(Math.ceil(timeout * 1000), MAX_TIMER_DELAY)
+    );
+    let names: string[];
     try {
-      const { names } = await writeSitemapFiles(
-        { ...options, dir, gzip: true, signal: undefined },
+      ({ names } = await writeSitemapFiles(
+        { ...options, dir, gzip: true, signal },
         '.xml'
-      );
-      if (previous) {
-        await rm(previous.dir, { recursive: true, force: true });
-      }
-      previous = current;
-      current = {
-        dir,
-        names: new Set(names),
-        expires: Date.now() + maxAge * 1000,
-      };
-      return current;
+      ));
     } catch (err) {
       await rm(dir, { recursive: true, force: true });
       throw err;
     }
+    const old = previous;
+    previous = current;
+    const copy = {
+      dir,
+      names: new Set(names),
+      expires: Date.now() + maxAge * 1000,
+    };
+    current = copy;
+    if (old) {
+      await rm(old.dir, { recursive: true, force: true }).catch((err) =>
+        logger('warn', 'Deleting an old sitemap copy failed:', err)
+      );
+    }
+    return copy;
   };
   // Simultaneous requests share one run
   const refresh = (): Promise<Copy> =>
@@ -130,6 +149,28 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
     return copy;
   };
 
+  /** Opens a file of the current copy, or returns undefined if it has none */
+  const openFile = async (name: string): Promise<FileHandle | undefined> => {
+    const copy = await getCopy();
+    if (!copy.names.has(name)) {
+      return undefined;
+    }
+    try {
+      return await open(join(copy.dir, name));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw err;
+      }
+    }
+    // Something else, such as a system cleanup, deleted the temporary files
+    if (current === copy) {
+      current = undefined;
+      root = undefined;
+    }
+    const { dir, names } = await getCopy();
+    return names.has(name) ? open(join(dir, name)) : undefined;
+  };
+
   return async (req, res, next) => {
     const notFound = (): void => {
       if (next) {
@@ -140,25 +181,30 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
       res.end();
     };
 
-    let path = (req.url ?? '').split('?', 1)[0];
-    // Express removes the path that the handler is mounted on
-    path = path.startsWith(basePath) ? path.slice(basePath.length) : path;
-    const name = /^\/?(sitemap(?:-\d+)?\.xml)$/.exec(path)?.[1];
-    if (!name || (req.method !== 'GET' && req.method !== 'HEAD')) {
+    // Express removes the path that the handler is mounted on from req.url
+    const { originalUrl = req.url ?? '' } = req as { originalUrl?: string };
+    const path = originalUrl.split('?', 1)[0];
+    const name = path.startsWith(basePath) ? path.slice(basePath.length) : '';
+    if (
+      !/^sitemap(?:-\d+)?\.xml$/.test(name) ||
+      (req.method !== 'GET' && req.method !== 'HEAD')
+    ) {
       notFound();
       return;
     }
 
+    let file: FileHandle | undefined;
     try {
-      const { dir, names } = await getCopy();
-      if (!names.has(`${name}.gz`)) {
+      // Before setting headers, so that an error response doesn't carry them
+      file = await openFile(`${name}.gz`);
+      if (!file) {
         notFound();
         return;
       }
       const gzip = ACCEPTS_GZIP.test(String(req.headers['accept-encoding']));
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-      res.setHeader('Cache-Control', `public, max-age=${maxAge}`);
-      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Cache-Control', `public, max-age=${Math.round(maxAge)}`);
+      res.appendHeader('Vary', 'Accept-Encoding');
       if (gzip) {
         res.setHeader('Content-Encoding', 'gzip');
       }
@@ -166,8 +212,10 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
         res.end();
         return;
       }
-      const file = createReadStream(join(dir, `${name}.gz`));
-      await (gzip ? pipeline(file, res) : pipeline(file, createGunzip(), res));
+      const content = file.createReadStream();
+      await (gzip
+        ? pipeline(content, res)
+        : pipeline(content, createGunzip(), res));
     } catch (err) {
       if (res.destroyed || res.headersSent) {
         // Too late to send a status. A client that left is not an error.
@@ -176,11 +224,6 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
         }
         return;
       }
-      for (const header of res.getHeaderNames()) {
-        if (/^(?:content-|cache-control$)/.test(header)) {
-          res.removeHeader(header);
-        }
-      }
       if (next) {
         next(err);
         return;
@@ -188,6 +231,8 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
       logger('error', 'Sitemap generation failed:', err);
       res.statusCode = 500;
       res.end();
+    } finally {
+      await file?.close();
     }
   };
 }

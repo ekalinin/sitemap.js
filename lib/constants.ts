@@ -29,6 +29,7 @@ export const LIMITS = {
   MIN_SITEMAP_ITEM_LIMIT: 1,
   MAX_SITEMAP_ITEM_LIMIT: 50000,
   MAX_SITEMAP_BYTES: 52428800, // 50 MB, uncompressed
+  MAX_SITEMAPS_PER_INDEX: 50000,
 
   // Priority bounds per sitemaps.org spec
   MIN_PRIORITY: 0,
@@ -96,6 +97,9 @@ export const LIMITS = {
  * @see https://www.sitemaps.org/protocol.html#index
  */
 export const DEFAULT_SITEMAP_ITEM_LIMIT = 45000;
+
+/** Default most seconds that one `serveSitemap` generation can take */
+export const DEFAULT_GENERATION_TIMEOUT = 600;
 
 /**
  * Characters of sitemap output to join into one chunk before gzip.

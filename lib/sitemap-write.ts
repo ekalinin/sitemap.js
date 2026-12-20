@@ -13,6 +13,7 @@ import { closetag, SitemapStream } from './sitemap-stream.js';
 import type {
   RenderSitemapOptions,
   SitemapEntry,
+  SitemapItemLoose,
   SitemapOptions,
   SplitSitemapOptions,
   WriteSitemapOptions,
@@ -47,7 +48,7 @@ class SitemapRenderer extends SitemapStream {
   }
 
   render(entry: SitemapEntry): string {
-    return this.itemXML(entry);
+    return this.itemXML(entry as string | SitemapItemLoose);
   }
 }
 
@@ -60,6 +61,8 @@ class SitemapSplitter {
   count = 0;
   private iterator?: Iterator<SitemapEntry> | AsyncIterator<SitemapEntry>;
   private pending?: string;
+  private opening?: Promise<void>;
+  private closed = false;
 
   constructor(
     private readonly entries: RenderSitemapOptions['entries'],
@@ -72,6 +75,16 @@ class SitemapSplitter {
     return this.pending !== undefined;
   }
 
+  /**
+   * Requests the first entry. Call it before waiting for anything else: until
+   * then, a stream's error has no listener and readline drops its lines.
+   */
+  start(): void {
+    this.opening = this.open();
+    // nextSitemap() reports the error
+    this.opening.catch(() => undefined);
+  }
+
   private async open(): Promise<void> {
     const { entries } = this;
     const source: unknown =
@@ -81,21 +94,25 @@ class SitemapSplitter {
       Symbol.asyncIterator in source
         ? source[Symbol.asyncIterator]()
         : source[Symbol.iterator]();
-    await this.advance(this.iterator);
+    const first = this.advance(this.iterator);
+    if (this.closed) {
+      // Closed while entries() was pending. A Readable is only destroyed if
+      // reading has begun, so this comes after the first request.
+      this.close();
+    }
+    await first;
   }
 
   private async advance(
     iterator: NonNullable<SitemapSplitter['iterator']>
   ): Promise<void> {
     const { done, value } = await iterator.next();
-    this.pending = done ? undefined : this.renderer.render(value);
+    this.pending = done ? undefined : this.renderer.render(await value);
   }
 
   /** The XML of the next sitemap, in chunks of about GZIP_INPUT_CHUNK_LENGTH */
   async *nextSitemap(): AsyncGenerator<string, void, undefined> {
-    if (!this.iterator) {
-      await this.open();
-    }
+    await (this.opening ??= this.open());
     let chunk = this.renderer.head;
     let bytes = Buffer.byteLength(chunk) + closetag.length;
     for (let entries = 0; this.pending !== undefined; entries++) {
@@ -121,6 +138,7 @@ class SitemapSplitter {
    * Doesn't wait: a source that never answers would hold up an abort.
    */
   close(): void {
+    this.closed = true;
     const release = async (): Promise<unknown> => this.iterator?.return?.();
     release().catch(() => undefined);
   }
@@ -206,9 +224,14 @@ export async function writeSitemapFiles(
   const url = toURL('sitemap');
 
   signal?.throwIfAborted();
-  await mkdir(dir, { recursive: true });
-  // Inside dir, so that moving the files out is a rename on one filesystem
-  const staging = await mkdtemp(join(dir, '.sitemap-'));
+  let onAbort = (): void => undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = (): void => reject(signal?.reason);
+  });
+  aborted.catch(() => undefined);
+  signal?.addEventListener('abort', onAbort);
+
+  let staging = '';
   const save = (
     xml: AsyncIterable<string> | Iterable<string>,
     name: string
@@ -221,18 +244,20 @@ export async function writeSitemapFiles(
     return Promise.race([saved, aborted]);
   };
 
-  let onAbort = (): void => undefined;
-  const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = (): void => reject(signal?.reason);
-  });
-  aborted.catch(() => undefined);
-  signal?.addEventListener('abort', onAbort);
-
+  const splitter = new SitemapSplitter(options.entries, renderer, limit);
+  splitter.start();
   try {
-    const splitter = new SitemapSplitter(options.entries, renderer, limit);
     const parts: string[] = [];
     try {
+      await mkdir(dir, { recursive: true });
+      // Inside dir, so that moving the files out is a rename on one filesystem
+      staging = await mkdtemp(join(dir, '.sitemap-'));
       do {
+        if (parts.length === LIMITS.MAX_SITEMAPS_PER_INDEX) {
+          throw new RangeError(
+            `The entries need more than ${LIMITS.MAX_SITEMAPS_PER_INDEX} sitemaps, the most an index can list. Raise limit, which is ${limit}`
+          );
+        }
         const part = `sitemap-${parts.length}`;
         parts.push(part);
         toURL(part);
@@ -265,7 +290,9 @@ export async function writeSitemapFiles(
     return { url, names: names.reverse(), count: splitter.count };
   } finally {
     signal?.removeEventListener('abort', onAbort);
-    await rm(staging, { recursive: true, force: true, maxRetries: 3 });
+    if (staging) {
+      await rm(staging, { recursive: true, force: true, maxRetries: 3 });
+    }
   }
 }
 
@@ -275,8 +302,9 @@ export async function writeSitemapFiles(
  * `sitemap-1.xml` and so on.
  *
  * Reads entries as it writes them, so memory use doesn't grow with their
- * number. When the promise resolves, every file is complete. If writing fails,
- * the files already in `dir` stay as they were.
+ * number. When the promise resolves, every file is complete. If the entries
+ * fail or `signal` aborts the run, the files already in `dir` stay as they were.
+ * If moving the finished files into `dir` fails, some may already be replaced.
  *
  * @example
  * ```typescript
