@@ -37,6 +37,7 @@
   ],
   "scripts": {
     "bench:compare": "node bench/compare.mjs",
+    "bench:selftest": "node bench/selftest.mjs",
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint \"{lib,tests}/**/*.ts\" ./cli.ts",
     "lint:fix": "eslint --fix \"{lib,tests}/**/*.ts\" ./cli.ts",

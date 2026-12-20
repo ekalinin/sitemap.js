@@ -90,3 +90,35 @@ and its dependencies installed:
 ```bash
 npm run test:memory -- --lib ../other-checkout
 ```
+
+## Check that these commands still catch problems
+
+```bash
+npm run bench:selftest
+```
+
+Run it after you change a script in `bench/`. The command copies your working
+tree to `bench/.selftest/`, plants one known fault at a time in the copy, and
+runs `bench:compare` or `test:memory` on it. It needs hyperfine too.
+
+| Planted change | Expected result |
+|---|---|
+| None | No regression or improvement, same output |
+| `SitemapStream` parses each URL two more times | Wall time regression in `generate-urls` |
+| The same change, in the base instead | Wall time improvement in `generate-urls` |
+| `SitemapStream` writes `&` instead of `&amp;` | The output differs, although the item counts match |
+| One of the three streams keeps its items or ignores backpressure, or the parser keeps its input Buffers | Exactly the checks meant to catch that fault fail, and `test:memory` exits with 1 |
+
+Each case prints one line with the expected and the actual result. The exit
+code is 1 if any of them differ.
+
+The planted slowdown is large on purpose, to leave a wide margin: about 25% on
+an Apple M5 Pro and 20% on hosted Linux runners. It repeats work that the
+library already does, so it scales with the machine.
+
+A run takes about 1.3 minutes on an Apple M5 Pro, and 2.5 to 4 minutes on a
+hosted Linux runner.
+
+The faults are text replacements in `lib/`. If one no longer applies because
+`lib/` changed, the command stops and names it. Update `CASES` in
+`selftest.mjs` to match.
