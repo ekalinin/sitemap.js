@@ -86,7 +86,6 @@ class SitemapSplitter {
    */
   start(): void {
     this.opening = this.open();
-    // nextSitemap() reports the error
     this.opening.catch(() => undefined);
   }
 
@@ -105,8 +104,6 @@ class SitemapSplitter {
         : source[Symbol.iterator]();
     const first = this.advance(this.iterator);
     if (this.closed) {
-      // Closed while entries() was pending. A Readable is only destroyed if
-      // reading has begun, so this comes after the first request.
       this.close();
     }
     await first;
@@ -129,7 +126,6 @@ class SitemapSplitter {
     let bytes = Buffer.byteLength(chunk) + closetag.length;
     for (let entries = 0; this.pending !== undefined; entries++) {
       bytes += Buffer.byteLength(this.pending);
-      // An entry over the size limit on its own still gets a sitemap
       const full = entries === this.limit || bytes > LIMITS.MAX_SITEMAP_BYTES;
       if (full && entries > 0) {
         break;
@@ -298,7 +294,6 @@ export async function writeSitemapFiles(
     }
 
     signal?.throwIfAborted();
-    // The index moves last, so it never lists a file that isn't there yet
     const names = [...parts, 'sitemap'].map((name) => name + extension);
     for (const name of names) {
       await rename(join(staging, name), join(dir, name));

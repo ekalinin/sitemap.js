@@ -62,9 +62,6 @@ export abstract class SaxParserStream<T> extends Transform {
       trim: false,
     });
 
-    // XML defines CDATA sections as ordinary character data, so both SAX
-    // events append to one buffer, which hands the joined value for an
-    // element to onCharData.
     const charData = createCharDataBuffer({
       onText: (tag, text): void => this.onCharData(tag, text),
       onOverflow: (msg): void => {
@@ -88,8 +85,6 @@ export abstract class SaxParserStream<T> extends Transform {
     this.saxParser.ontext = charData.append;
     this.saxParser.oncdata = charData.append;
     this.saxParser.onattribute = (attr): void => {
-      // Any element may declare a namespace. sax has already applied it, and
-      // it isn't part of the entry.
       if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) {
         return;
       }
@@ -120,12 +115,9 @@ export abstract class SaxParserStream<T> extends Transform {
   protected emitEntry(item: T): void {
     this.entryCount++;
     if (this.entryCount > this.maxEntries) {
-      // Report once rather than for every dropped entry
       if (this.entryCount === this.maxEntries + 1) {
         const msg = this.overflowMessage(this.maxEntries);
         this.err(msg);
-        // A listener (such as parseSitemapIndex) handles the overflow
-        // itself; only log when nobody is listening
         if (!this.emit('maxEntriesExceeded', this.maxEntries)) {
           this.logger('error', msg);
         }
@@ -155,9 +147,6 @@ export abstract class SaxParserStream<T> extends Transform {
    * element) fails the stream like any other malformed XML.
    */
   _flush(callback: TransformCallback): void {
-    // Past the entry cap the rest of the document is ignored, and a caller
-    // such as parseSitemap may have stopped reading the source on purpose,
-    // so a missing end is not an error then.
     if (this.entryCount > this.maxEntries) {
       callback();
       return;
@@ -225,7 +214,6 @@ export function collectEntries<T>(
         settle(error);
         parser.destroy();
       } else {
-        // Ending the parser still delivers the entries it already emitted
         parser.end();
       }
     });

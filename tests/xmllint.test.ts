@@ -60,8 +60,6 @@ describe('xmllint', () => {
       const cwd = process.cwd();
       process.chdir(tmpdir());
       try {
-        // Previously the schema was searched for relative to process.cwd(),
-        // so this threw "Schema directory not found" outside the repo
         await xmlLint(xmlContent);
       } finally {
         process.chdir(cwd);
@@ -93,7 +91,6 @@ describe('xmllint', () => {
   );
 
   describe('when xmllint cannot run', { skip: platform() === 'win32' }, () => {
-    // Runs xmlLint with PATH pointing at a temp dir that holds only `files`
     const withPath = async (
       files: Record<string, number>,
       check: (rejection: unknown[]) => void,
@@ -167,8 +164,6 @@ describe('xmllint', () => {
 
     it('rejects without stderr when xmllint is not executable', async () => {
       await withPath({ xmllint: 0o644 }, (rejection) => {
-        // No stderr element: the xml was never validated, so callers must
-        // not report it as invalid
         assert.strictEqual(rejection.length, 1);
         assert.match((rejection[0] as Error).message, /EACCES/);
       });

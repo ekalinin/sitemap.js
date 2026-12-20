@@ -490,8 +490,6 @@ describe('simpleSitemapAndIndex - Security Tests', () => {
 
   describe('error context in messages', () => {
     it('provides context when mkdir fails', async () => {
-      // Place a regular file where mkdir expects a directory component so that
-      // mkdir('…/blocker/subdir', {recursive:true}) throws ENOTDIR
       const blocker = join(targetFolder, 'blocker');
       writeFileSync(blocker, 'x');
       const invalidDir = join(targetFolder, 'blocker', 'subdir');

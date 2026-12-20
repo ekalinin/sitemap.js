@@ -31,7 +31,6 @@ import {
 
 const hostname = 'https://example.com';
 const mocks = join(import.meta.dirname, 'mocks');
-// Uses every field and namespace
 const richEntries: SitemapItemLoose[] = JSON.parse(
   readFileSync(join(mocks, 'sampleconfig.json'), 'utf8')
 ).urls;
@@ -282,7 +281,6 @@ describe('writeSitemap', () => {
   });
 
   it('writes the same XML as simpleSitemapAndIndex', async () => {
-    // simpleSitemapAndIndex takes only relative paths
     const old = await mkdtemp('sitemap-test-');
     try {
       for (const gzip of [true, false]) {
@@ -332,8 +330,6 @@ describe('writeSitemap', () => {
   });
 
   it('splits before a file passes 50 MB, counted in bytes', async () => {
-    // About 1 MB per entry. é is one character but two bytes, so counting
-    // characters would let a file grow to nearly 100 MB.
     const img = Array.from({ length: 1000 }, (_, i) => ({
       url: `/${i}.jpg`,
       caption: 'é'.repeat(500),

@@ -73,7 +73,6 @@ export const validators: { [index: string]: RegExp } = {
   'restriction:relationship': allowDeny,
   restriction: /^([A-Z]{2}( +[A-Z]{2})*)?$/,
   platform: /^((web|mobile|tv)( (web|mobile|tv))*)?$/,
-  // Language codes: zh-cn, zh-tw, or ISO 639 2-3 letter codes
   language: /^(zh-cn|zh-tw|[a-z]{2,3})$/,
   genres:
     /^(PressRelease|Satire|Blog|OpEd|Opinion|UserGenerated)(, *(PressRelease|Satire|Blog|OpEd|Opinion|UserGenerated))*$/,
@@ -83,6 +82,7 @@ export const validators: { [index: string]: RegExp } = {
 /**
  * Type guard to check if a string is a valid price type
  */
+
 export function isPriceType(pt: string | PriceType): pt is PriceType {
   return validators['price:type'].test(pt);
 }
@@ -90,6 +90,7 @@ export function isPriceType(pt: string | PriceType): pt is PriceType {
 /**
  * Type guard to check if a string is a valid resolution
  */
+
 export function isResolution(res: string): res is Resolution {
   return validators['price:resolution'].test(res);
 }
@@ -105,6 +106,7 @@ export function isValidChangeFreq(freq: string): freq is EnumChangefreq {
 /**
  * Type guard to check if a string is a valid yes/no value
  */
+
 export function isValidYesNo(yn: string): yn is EnumYesNo {
   return /^(?:YES|NO|[Yy]es|[Nn]o)$/.test(yn);
 }
@@ -172,6 +174,7 @@ export function getLinkHreflang(link: LinkItem): string | undefined {
 /**
  * Type guard to check if a string is a valid allow/deny value
  */
+
 export function isAllowDeny(ad: string): ad is EnumAllowDeny {
   return allowDeny.test(ad);
 }
@@ -184,7 +187,6 @@ export function isAllowDeny(ad: string): ad is EnumAllowDeny {
  * and can be properly parsed. This prevents protocol injection attacks and
  * ensures compliance with sitemap specifications.
  *
- * @param url - The URL to validate
  * @param paramName - The parameter name for error messages
  * @throws {InvalidURLError} If the URL is invalid (a subclass of InvalidHostnameError)
  */
@@ -207,7 +209,6 @@ export function validateURL(url: string, paramName: string): void {
     );
   }
 
-  // Validate URL can be parsed
   try {
     new URL(url);
   } catch (err) {
@@ -301,7 +302,6 @@ export function validateEntries(
  * or standalone. This prevents attackers from accessing files outside
  * the intended directory structure.
  *
- * @param path - The path to validate
  * @param paramName - The parameter name for error messages
  * @throws {InvalidPathError} If the path contains traversal sequences
  */
@@ -310,8 +310,6 @@ export function validatePath(path: string, paramName: string): void {
     throw new InvalidPathError(path, `${paramName} must be a non-empty string`);
   }
 
-  // Reject absolute paths to prevent arbitrary write location when caller input
-  // reaches destinationDir (BB-04)
   if (isAbsolute(path)) {
     throw new InvalidPathError(
       path,
@@ -319,8 +317,6 @@ export function validatePath(path: string, paramName: string): void {
     );
   }
 
-  // Check for path traversal sequences - must check before and after normalization
-  // to catch both Windows-style (\) and Unix-style (/) separators
   if (path.includes('..')) {
     throw new InvalidPathError(
       path,
@@ -328,7 +324,6 @@ export function validatePath(path: string, paramName: string): void {
     );
   }
 
-  // Additional check after normalization to catch encoded or obfuscated attempts
   const normalizedPath = path.replace(/\\/g, '/');
   const pathComponents = normalizedPath.split('/').filter((p) => p.length > 0);
 
@@ -339,7 +334,6 @@ export function validatePath(path: string, paramName: string): void {
     );
   }
 
-  // Check for null bytes (security issue in some contexts)
   if (path.includes('\0')) {
     throw new InvalidPathError(
       path,
@@ -356,7 +350,6 @@ export function validatePath(path: string, paramName: string): void {
  * It checks for '..' sequences, null bytes, and invalid whitespace that
  * could be used to manipulate URL structure or inject malicious content.
  *
- * @param publicBasePath - The public base path to validate
  * @throws {InvalidPublicBasePathError} If the path is invalid
  */
 export function validatePublicBasePath(publicBasePath: string): void {
@@ -367,7 +360,6 @@ export function validatePublicBasePath(publicBasePath: string): void {
     );
   }
 
-  // Check for path traversal - check the raw string first
   if (publicBasePath.includes('..')) {
     throw new InvalidPublicBasePathError(
       publicBasePath,
@@ -375,7 +367,6 @@ export function validatePublicBasePath(publicBasePath: string): void {
     );
   }
 
-  // Additional check for path components after normalization
   const normalizedPath = publicBasePath.replace(/\\/g, '/');
   const pathComponents = normalizedPath.split('/').filter((p) => p.length > 0);
 
@@ -386,7 +377,6 @@ export function validatePublicBasePath(publicBasePath: string): void {
     );
   }
 
-  // Check for null bytes
   if (publicBasePath.includes('\0')) {
     throw new InvalidPublicBasePathError(
       publicBasePath,
@@ -394,7 +384,6 @@ export function validatePublicBasePath(publicBasePath: string): void {
     );
   }
 
-  // Check for potentially dangerous characters that could break URL construction
   if (/[\r\n\t]/.test(publicBasePath)) {
     throw new InvalidPublicBasePathError(
       publicBasePath,
@@ -410,7 +399,6 @@ export function validatePublicBasePath(publicBasePath: string): void {
  * sitemap) as specified by sitemaps.org. This prevents resource exhaustion
  * attacks and ensures compliance with search engine requirements.
  *
- * @param limit - The limit to validate
  * @throws {InvalidLimitError} If the limit is out of range
  */
 export function validateLimit(limit: number): void {
@@ -429,7 +417,6 @@ export function validateLimit(limit: number): void {
     throw new InvalidLimitError(limit);
   }
 
-  // Ensure it's an integer
   if (!Number.isInteger(limit)) {
     throw new InvalidLimitError(limit);
   }
@@ -474,7 +461,6 @@ export function hasInvalidXMLChars(value: string): boolean {
  * that could be used for XSS or other attacks. The validation uses
  * case-insensitive matching to catch obfuscated attacks.
  *
- * @param xslUrl - The XSL URL to validate
  * @throws {InvalidXSLUrlError} If the URL is invalid
  */
 export function validateXSLUrl(xslUrl: string): void {
@@ -496,7 +482,6 @@ export function validateXSLUrl(xslUrl: string): void {
     );
   }
 
-  // Validate URL can be parsed
   try {
     new URL(xslUrl);
   } catch (err) {
@@ -506,10 +491,8 @@ export function validateXSLUrl(xslUrl: string): void {
     );
   }
 
-  // Check for potentially dangerous content (case-insensitive)
   const lowerUrl = xslUrl.toLowerCase();
 
-  // Block dangerous HTML/script content
   if (lowerUrl.includes('<script')) {
     throw new InvalidXSLUrlError(
       xslUrl,
@@ -517,7 +500,6 @@ export function validateXSLUrl(xslUrl: string): void {
     );
   }
 
-  // Block dangerous protocols (already checked http/https above, but double-check for encoded variants)
   const dangerousProtocols = [
     'javascript:',
     'data:',
@@ -535,13 +517,11 @@ export function validateXSLUrl(xslUrl: string): void {
     }
   }
 
-  // Check for URL-encoded variants of dangerous patterns
-  // %3C = '<', %3E = '>', %3A = ':'
   const encodedPatterns = [
-    '%3cscript', // <script
-    '%3c%73%63%72%69%70%74', // <script (fully encoded)
-    'javascript%3a', // javascript:
-    'data%3a', // data:
+    '%3cscript',
+    '%3c%73%63%72%69%70%74',
+    'javascript%3a',
+    'data%3a',
   ];
 
   for (const pattern of encodedPatterns) {
@@ -553,7 +533,6 @@ export function validateXSLUrl(xslUrl: string): void {
     }
   }
 
-  // new URL() accepts control characters, but XML can't contain them
   if (hasInvalidXMLChars(xslUrl)) {
     throw new InvalidXSLUrlError(
       xslUrl,
@@ -561,8 +540,6 @@ export function validateXSLUrl(xslUrl: string): void {
     );
   }
 
-  // Reject unencoded XML special characters — these must be percent-encoded in
-  // valid URLs and could break out of XML attribute context if left raw.
   if (xslUrl.includes('"') || xslUrl.includes('<') || xslUrl.includes('>')) {
     throw new InvalidXSLUrlError(
       xslUrl,
@@ -707,14 +684,10 @@ function validate(
   });
 }
 
-// Default for direct validateSMIOptions() calls: warn through the console
 const handleError: ErrorHandler = loggingErrorHandler(defaultLogger);
 
 /**
  * Verifies all data passed in will comply with sitemap spec.
- * @param conf Options to validate
- * @param level logging level
- * @param errorHandler error handling func
  */
 export function validateSMIOptions(
   conf: SitemapItem,
@@ -798,7 +771,6 @@ export function validateSMIOptions(
         !vid.title ||
         !vid.description
       ) {
-        // has to be an object and include required categories https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190
         errorHandler(new InvalidVideoFormat(url), level);
       }
 
@@ -873,7 +845,6 @@ export function validateSMIOptions(
         }
       }
 
-      // TODO price element should be unbounded
       if (
         (vid.price === '' && vid['price:type'] === undefined) ||
         (vid['price:type'] !== undefined && !isPriceType(vid['price:type']))

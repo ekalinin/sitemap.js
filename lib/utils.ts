@@ -135,7 +135,6 @@ export function pipeInto<T extends Duplex>(dest: T, ...sources: Readable[]): T {
   if (sources.length === 0) {
     dest.end();
   }
-  // Each pipe() adds one listener per event. 0 means no limit.
   const maxListeners = dest.getMaxListeners();
   if (maxListeners !== 0) {
     dest.setMaxListeners(maxListeners + sources.length);
@@ -150,7 +149,6 @@ export function pipeInto<T extends Duplex>(dest: T, ...sources: Readable[]): T {
 
 /**
  * Combines multiple streams into one
- * @param streams the streams to combine
  */
 export function mergeStreams(
   streams: Readable[],
@@ -181,20 +179,15 @@ export class ReadlineStream extends Readable {
     this.once('close', () => this._source.close());
     followSources(this, [options.input], () => this._source.close());
 
-    // Every time there's data, push it into the internal buffer.
     this._source.on('line', (chunk) => {
-      // If push() returns false, then stop reading from source.
       if (!this.push(chunk)) this._source.pause();
     });
 
-    // When the source ends, push the EOF-signaling `null` chunk.
     this._source.on('close', () => {
       this.push(null);
     });
   }
 
-  // _read() will be called when the stream wants to pull more data in.
-  // The advisory size argument is ignored in this case.
   _read(size: number): void {
     this._source.resume();
   }
@@ -254,23 +247,17 @@ function toPriority(priority: number | string): number {
   ) {
     return Number(priority);
   }
-  // Not a number: passed through so validation reports it at WARN and THROW
   return priority as number;
 }
 
 /**
  * Converts the passed in sitemap entry into one capable of being consumed by SitemapItem
- * @param {string | SitemapItemLoose} elem the string or object to be converted
- * @param {string} hostname
- * @returns SitemapItemOptions a strict sitemap item option
  */
 export function normalizeURL(
   elem: string | SitemapItemLoose,
   hostname?: string,
   lastmodDateOnly = false
 ): SitemapItem {
-  // SitemapItem
-  // create object with url property
   const smi: SitemapItem = {
     img: [],
     video: [],
@@ -304,7 +291,6 @@ export function normalizeURL(
   smi.url = new URL(url, hostname).toString();
 
   if (img) {
-    // prepend hostname to all image urls
     smi.img = (Array.isArray(img) ? img : [img]).map((el): Img =>
       typeof el === 'string'
         ? { url: new URL(el, hostname).toString() }
@@ -338,7 +324,6 @@ export function normalizeURL(
         if (video.rating !== undefined) {
           if (typeof video.rating === 'string') {
             const parsedRating = parseFloat(video.rating);
-            // Validate parsed rating is a valid number
             if (Number.isNaN(parsedRating)) {
               throw new Error(
                 `Invalid video rating "${video.rating}" for URL "${elem.url}": must be a valid number`
@@ -352,7 +337,6 @@ export function normalizeURL(
 
         if (typeof video.view_count === 'string') {
           const parsedViewCount = parseInt(video.view_count, 10);
-          // Validate parsed view count is a valid non-negative integer
           if (Number.isNaN(parsedViewCount)) {
             throw new Error(
               `Invalid video view_count "${video.view_count}" for URL "${elem.url}": must be a valid number`
@@ -372,12 +356,10 @@ export function normalizeURL(
     );
   }
 
-  // If given a file to use for last modified date
   if (lastmodfile) {
     const { mtime } = statSync(lastmodfile);
     const lastmodDate = new Date(mtime);
 
-    // Validate date is valid
     if (Number.isNaN(lastmodDate.getTime())) {
       throw new Error(
         `Invalid date from file stats for URL "${smi.url}": file modification time is invalid`
@@ -385,12 +367,9 @@ export function normalizeURL(
     }
 
     smi.lastmod = lastmodDate.toISOString();
-
-    // The date of last modification (YYYY-MM-DD)
   } else if (lastmodISO) {
     const lastmodDate = new Date(lastmodISO);
 
-    // Validate date is valid
     if (Number.isNaN(lastmodDate.getTime())) {
       throw new Error(
         `Invalid lastmodISO "${lastmodISO}" for URL "${smi.url}": must be a valid date string`
@@ -401,7 +380,6 @@ export function normalizeURL(
   } else if (lastmod) {
     const lastmodDate = new Date(lastmod);
 
-    // Validate date is valid
     if (Number.isNaN(lastmodDate.getTime())) {
       throw new Error(
         `Invalid lastmod "${lastmod}" for URL "${smi.url}": must be a valid date string`
@@ -521,8 +499,6 @@ export function openSitemapFile<S extends Readable>(
   validateURL(url, urlParamName);
 
   const writeStream = createWriteStream(resolve(destinationDir, fileName));
-  // SitemapAndIndexStream watches writeStream; onError reports any failure
-  // that comes after it stopped watching.
   pipeSitemapToFile(sitemap, writeStream, gzip, onError);
   return [url, sitemap, writeStream];
 }

@@ -20,7 +20,6 @@ const xhtml = ' xmlns:xhtml="http://www.w3.org/1999/xhtml"';
 const image = ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"';
 const video = ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"';
 const preamble = minimumns + news + xhtml + image + video + '>';
-// Passes validation at SILENT, but its numeric attribute can't be written
 const unserializableVideo = {
   thumbnail_loc: 'https://example.com/t.jpg',
   title: 'Title',
@@ -341,7 +340,7 @@ describe('sitemap stream', () => {
 
   it('streamToPromise throws EmptyStream error on empty stream', async () => {
     const emptyStream = new Readable();
-    emptyStream.push(null); // This makes the stream "empty"
+    emptyStream.push(null);
 
     await assert.rejects(streamToPromise(emptyStream), EmptyStream);
   });
@@ -352,7 +351,7 @@ describe('sitemap stream', () => {
     stream.push(' ');
     stream.push('World');
     stream.push('!');
-    stream.push(null); // Close the stream
+    stream.push(null);
 
     assert.deepStrictEqual(
       await streamToPromise(stream),
@@ -381,7 +380,6 @@ describe('sitemap stream', () => {
       hostname: 'https://example.com',
       level: ErrorLevel.THROW,
     });
-    // write() must not throw; the error arrives through the stream
     sms.write({ url: '/a', priority: 2 });
     sms.end();
     await assert.rejects(streamToPromise(sms), {

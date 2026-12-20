@@ -10,7 +10,6 @@ import {
   type SitemapItemLoose,
 } from '../dist/index.js';
 
-// changefreq is deliberately invalid, so cast past the type check
 const invalidItem = {
   url: 'https://example.com/',
   changefreq: 'sometimes',
@@ -276,7 +275,6 @@ describe('SitemapStream xmlns property', () => {
     const xmlns = { news: false, xhtml: true, image: false, video: false };
     const sms = new SitemapStream({ xmlns });
     assert.deepStrictEqual(sms.xmlns, xmlns);
-    // deprecated alias still works
     assert.strictEqual(sms.xmlNS, sms.xmlns);
   });
 });

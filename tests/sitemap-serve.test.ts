@@ -175,7 +175,6 @@ describe('serveSitemap', () => {
         })
       );
       const answered = get('/sitemap.xml');
-      // The run's own folder, which holds the files it is writing
       const started = async (): Promise<boolean> => {
         const files = await readdir(temp, { recursive: true });
         return files.some((file) => file.endsWith('.gz'));
@@ -215,7 +214,6 @@ describe('serveSitemap', () => {
           return open(...args);
         };
         syncBuiltinESMExports();
-        // Starts a refresh, and is still opening the old file when it finishes
         const delayed = get('/sitemap.xml');
         const refreshed = async (): Promise<boolean> =>
           /\/2</.test(await (await get('/sitemap.xml')).text());
@@ -238,7 +236,6 @@ describe('serveSitemap', () => {
       serveSitemap({
         hostname,
         timeout: 0.1,
-        // Only about invalid entries, so the failure is still logged
         level: ErrorLevel.SILENT,
         logger: (...args) => logged.push(args),
         entries: () =>

@@ -3,11 +3,6 @@
 // the bounds in CONFIGS. One step is one outside event plus everything Node.js
 // runs before the next setImmediate. Run `npm run build` first.
 //
-//   --code       check the code only
-//   --variants   check only that each broken variant fails
-//   --no-merge   compare merged and unmerged exploration. Run it after you
-//                change key()
-//
 // Not covered: two faults in one run, a fault in the middle of the writer's
 // file operations, slow clients, and Windows, where deleting an open file
 // behaves differently.
@@ -28,17 +23,12 @@ const WRITER = 'lib/sitemap-write.js';
 
 const MAX_AGE = 100;
 
-// 'crawl' requests /sitemap.xml and then the last sitemap that it lists, the
-// first to disappear when the site shrinks. 'visit' requests /sitemap.xml.
-// `ages` is how many times maxAge can pass, `sizes` the page counts that
-// entries() can return, and `faults` the failures that one run can contain.
 const CONFIGS = [
   { clients: ['crawl', 'visit', 'visit'], ages: 2, sizes: [1, 3], faults: 0 },
   { clients: ['crawl', 'visit'], ages: 2, sizes: [1, 3], faults: 1 },
   { clients: ['crawl', 'crawl'], ages: 3, sizes: [1, 2, 3], faults: 0 },
 ];
 
-// Violations, as "property | fault | cause", that the current code is known to have.
 const KNOWN_FINDINGS = [];
 
 // Each variant breaks one step. Add one for each new step that a mistake could
@@ -154,7 +144,6 @@ class Violation extends Error {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const systemError = (code) => Object.assign(new Error(code), { code });
 
-// Errors that escape the handler would crash a user's process.
 let escaped = [];
 process.on('uncaughtException', (err) => escaped.push(err));
 process.on('unhandledRejection', (err) => escaped.push(err));
@@ -211,16 +200,11 @@ class Response extends Writable {
   }
 }
 
-// The run that the replaced modules act on.
 let world;
 
-// The request that the running code works for.
 const requests = new AsyncLocalStorage();
 
-/** Stands in for Node.js modules in the two files under check. */
 globalThis.__verifyServing = {
-  // Folders that the handler makes, deletes, and reads: the explorer decides
-  // when each call takes effect.
   mkdtemp: (prefix) =>
     world.wait('creating the temporary folder', () =>
       world.disk.mkdtemp(prefix)
@@ -229,8 +213,6 @@ globalThis.__verifyServing = {
   open: (p) => world.openFile(p),
   rmSync: () => undefined,
   existsSync: (dir) => world.disk.dirs.has(dir),
-  // Files that the writer makes: nothing else can see them until the run is
-  // done, so each call takes effect at once.
   writer: {
     mkdir: async (dir) => world.disk.mkdir(dir),
     mkdtemp: async (prefix) => world.disk.mkdtemp(prefix),
@@ -265,7 +247,6 @@ const pageURL = (generation, page) =>
   `https://example.com/copy-${generation}/page-${page}`;
 const locs = (xml) => [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
 
-/** One run of the real handler, driven by the explorer. */
 class World {
   constructor(lib, config) {
     world = this;
@@ -280,7 +261,6 @@ class World {
     this.openHandles = 0;
     this.logs = [];
     this.sizes = {};
-    // Generation numbers of the copies, in the order they became current
     this.published = [];
     this.runs = 0;
     this.runDir = undefined;
@@ -343,7 +323,6 @@ class World {
         finish: () => {
           const file = this.disk.files.get(p);
           if (!file) {
-            // The answer can arrive after other events.
             this.pending.push({
               name: `${name} reports a missing file`,
               done: '',
@@ -364,7 +343,6 @@ class World {
   source() {
     const { root, generation, current } = this.probe();
     const copy = generation - 1;
-    // A run whose folder was deleted is over, and can start again
     if (!this.disk.dirs.has(this.runDir)) this.runs = 0;
     this.runDir = path.join(root, String(copy));
     this.runs++;
@@ -473,7 +451,6 @@ class World {
         );
       }
     }
-    // Time alone changes nothing once nobody is left to send a request.
     if (this.agesLeft > 0 && this.clients.some((c) => !c.done && !c.request)) {
       list.push({
         name: 'maxAge passes',
@@ -536,7 +513,6 @@ class World {
     };
   }
 
-  /** Everything that can affect the rest of the run, as a string. */
   key() {
     const { root, generation, current, previous, running, ...unknown } =
       this.probe();
@@ -547,7 +523,6 @@ class World {
     }
     const copy = (c) => c && [c.dir, [...c.names], c.expires - this.now];
     const active = this.clients.filter((c) => !c.done);
-    // Older copies can no longer be an allowed answer for anyone
     const oldest = Math.max(
       0,
       Math.min(
@@ -591,7 +566,6 @@ class World {
     ]);
   }
 
-  /** Notices what the last step did, then checks the properties. */
   observe() {
     const { current, running } = this.probe();
     if (current) {
@@ -663,7 +637,6 @@ class World {
       }
       return;
     }
-    // A sitemap that only the previous index lists comes from that copy.
     const position = this.published.findIndex(
       (copy, i) =>
         i >= first - (isIndex ? 0 : 1) &&
@@ -695,11 +668,9 @@ class World {
           (_, i) => `https://example.com/sitemap-${i}.xml`
         )
       : [pageURL(copy, part ?? 0)];
-    // Every index of one size is the same, so any copy of that size matches.
     return locs(body).join() === want.join();
   }
 
-  /** Runs once no outside event is left. */
   async finish() {
     const stuck = this.clients.find((c) => c.request);
     if (stuck || this.probe().running) {
@@ -722,7 +693,6 @@ class World {
       throw new Violation('two-copies', `${copies.length} copies are on disk`);
     }
 
-    // With everything healthy again, the next refresh must be served.
     this.now += 10 * MAX_AGE * 1000;
     this.faultsLeft = 0;
     const visit = async () => {
@@ -758,13 +728,8 @@ class World {
   }
 }
 
-/**
- * Visits every state that the events can reach. Adds to `found` the shortest
- * violation for each pair of property and injected fault. The code can't be
- * rewound, so each path replays its events from the start.
- */
 async function explore(lib, config, found, { merge = true, stopWhen } = {}) {
-  const steps = new Map(); // state -> Map of action name -> next state
+  const steps = new Map();
   const violations = new Map();
   const work = [[]];
   const queued = new Set();
@@ -860,18 +825,12 @@ function describe({ message, trace }) {
   ].join('\n');
 }
 
-/** Replaces `find`, which must occur exactly once, or returns undefined. */
 function replaceOnce(source, find, replace) {
   return source.split(find).length === 2
     ? source.replace(find, () => replace)
     : undefined;
 }
 
-// Replaces the modules that reach outside the process, and exposes the
-// handler's variables so that equal states are recognized. A new variable that
-// lasts between requests must go in `probe` and in key(), or the check skips
-// states. A new import that reaches the disk, clock, or network needs a
-// stand-in, even if nothing reports it.
 const STAND_INS = {
   [TARGET]: [
     [
@@ -917,7 +876,6 @@ const NO_STAND_IN = [
 
 const LASTING_VARIABLE = /^ {4}(?:let|const(?= \w+ = (?:new |\[|\{))) (\w+)/gm;
 
-/** Copies dist/ with the stand-ins, and one variant if given, and imports it. */
 async function load(tmp, name, variant) {
   const dir = path.join(tmp, name);
   await fs.cp(DIST, dir, { recursive: true });
@@ -993,7 +951,6 @@ async function checkVariants(tmp) {
       code = 1;
       continue;
     }
-    // A finding that the unbroken code also has does not count as a catch.
     let caught;
     const stopWhen = (key, property) => {
       if (variant.expect.includes(property) && !KNOWN_FINDINGS.includes(key)) {
@@ -1013,7 +970,6 @@ async function checkVariants(tmp) {
   return code;
 }
 
-/** Checks that recognizing equal states hides no violation. */
 async function checkMerging(lib) {
   const results = [];
   for (const merge of [true, false]) {
@@ -1042,7 +998,6 @@ async function checkMerging(lib) {
 }
 
 const only = process.argv[2];
-// Every copy of the code that has made a folder listens for 'exit'.
 process.setMaxListeners(0);
 // Inside node_modules so that the copies resolve dependencies and stay out of
 // git.

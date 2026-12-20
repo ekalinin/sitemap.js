@@ -92,13 +92,11 @@ const defaultStreamOpts: SitemapStreamOptions = {
  * of either [SitemapItemOptions](#sitemap-item-options) or url strings into a
  * Sitemap. The readable stream it transforms **must** be in object mode.
  *
- * @param {SitemapStreamOptions} opts - Configuration options
  * @param {string} [opts.hostname] - Base URL for relative paths. Must use http:// or https:// protocol
  * @param {ErrorLevel} [opts.level=ErrorLevel.WARN] - Error handling level (SILENT, WARN, or THROW)
  * @param {boolean} [opts.lastmodDateOnly=false] - Format lastmod as date only (YYYY-MM-DD)
  * @param {NSArgs} [opts.xmlns] - Control which XML namespaces to include in output
  * @param {string} [opts.xslUrl] - URL to XSL stylesheet for sitemap display. Must use http:// or https://
- * @param {ErrorHandler} [opts.errorHandler] - Custom error handler function
  *
  * @throws {InvalidHostnameError} If hostname is provided but invalid (non-http(s), malformed, or >2048 chars)
  * @throws {InvalidXSLUrlError} If xslUrl is provided but invalid (non-http(s), malformed, >2048 chars, or contains malicious content)
@@ -145,12 +143,10 @@ export class SitemapStream extends Transform {
   constructor(opts = defaultStreamOpts) {
     super({ ...opts, objectMode: true });
 
-    // Validate hostname if provided
     if (opts.hostname !== undefined) {
       validateURL(opts.hostname, 'hostname');
     }
 
-    // Validate xslUrl if provided
     if (opts.xslUrl !== undefined) {
       validateXSLUrl(opts.xslUrl);
     }
@@ -158,11 +154,7 @@ export class SitemapStream extends Transform {
     this.hasHeadOutput = false;
     this.hostname = opts.hostname;
     this.level = opts.level || ErrorLevel.WARN;
-    // Resolve without the level: `level` is a public field that callers may
-    // change after construction. validateSMIOptions receives the current
-    // level on every item and skips logging at SILENT.
     this.logger = resolveLogger(ErrorLevel.WARN, opts.logger);
-    // Read this.logger at call time so reassigning it later takes effect
     this.errorHandler =
       opts.errorHandler ??
       loggingErrorHandler((level, ...message) =>
@@ -170,8 +162,6 @@ export class SitemapStream extends Transform {
       );
     this.lastmodDateOnly = opts.lastmodDateOnly || false;
     this.xmlns = opts.xmlns || defaultXMLNS;
-    // Fail at construction, like an invalid hostname, rather than on the
-    // first write
     if (this.xmlns.custom) {
       validateCustomNamespaces(this.xmlns);
     }
@@ -220,10 +210,6 @@ export class SitemapStream extends Transform {
     encoding: string,
     callback: TransformCallback
   ): void {
-    // Report every failure (an invalid item at ErrorLevel.THROW, an item
-    // normalizeURL rejects, one that can't be serialized) as a stream error.
-    // Thrown here, it would escape write(), and crash the process when the
-    // stream is piped.
     let xml: string;
     try {
       xml = this.itemXML(item);
@@ -235,8 +221,6 @@ export class SitemapStream extends Transform {
   }
 
   _flush(cb: TransformCallback): void {
-    // With no items, still emit a well-formed (empty) urlset, as
-    // SitemapIndexStream does for an empty index
     if (!this.hasHeadOutput) {
       this.push(this.headXML());
     }
@@ -252,7 +236,6 @@ export class SitemapStream extends Transform {
  *
  * ⚠️ CAUTION: This function should not generally be used in production / when writing to files as it holds a copy of the entire file contents in memory until finished.
  *
- * @param {Readable} stream - The readable stream to convert to a promise.
  * @returns {Promise<Buffer>} A promise that resolves with the concatenated data from the stream as a Buffer, or rejects with an error if one occurred while reading from the stream. If the stream is empty, the promise is rejected with an EmptyStream error.
  * @throws {EmptyStream} If the stream is empty.
  */

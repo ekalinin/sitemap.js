@@ -108,8 +108,6 @@ export class InvalidAttrValue extends Error {
   }
 }
 
-// InvalidAttr is only thrown when attrbuilder is called incorrectly internally
-/* istanbul ignore next */
 export class InvalidAttr extends Error {
   constructor(key: string) {
     super('"' + key + '" is malformed');

@@ -1,11 +1,7 @@
 // Checks that what SitemapStream and SitemapIndexStream write at
 // ErrorLevel.THROW is well-formed XML, and that the parsers read back the same
 // items, however the bytes are split. Runs the compiled code in dist/ on every
-// input in GROUPS. strict-xml.mjs shares no code with lib/ or sax. Run
-// `npm run build` first.
-//
-//   --code       check the code only
-//   --variants   check only that each broken variant fails
+// input in GROUPS. Run `npm run build` first.
 //
 // A new field goes in FIELDS, a new limit in the `sizes` group, and a new
 // option that reaches the XML in the `options` group. Describe a change that

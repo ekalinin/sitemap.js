@@ -26,8 +26,6 @@ jobs:
       - name: Check Formatting with Prettier
         run: npm run prettier
 
-      # Typechecking needs dist/ to exist: tsconfig.json includes tests/, and
-      # the tests import from ../dist/*.js.
       - name: Build TypeScript
         run: npm run build
 
@@ -48,16 +46,12 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      # `npm run test` builds first, so there is no separate build step here.
       - name: Unit Tests
         run: npm run test
 
       - name: XML Lint Test
         run: npm run test:xmllint
 
-  # Coverage thresholds are enforced on a single platform: Windows and macOS
-  # legs skip the POSIX-shell and xmllint-dependent tests, so their coverage is
-  # legitimately lower and would trip the thresholds spuriously.
   coverage:
     runs-on: ubuntu-latest
 
@@ -67,7 +61,6 @@ jobs:
         with:
           node-version: 24.x
 
-      # `npm run test:coverage` builds first, so there is no separate build step.
       - name: Unit Tests with Coverage Thresholds
         run: npm run test:coverage
 

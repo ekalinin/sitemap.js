@@ -86,7 +86,6 @@ describe('sitemap-stream security', () => {
     });
 
     it('should accept hostname at max length', () => {
-      // 2048 - 8 for 'https://' = 2040 characters
       const maxUrl = 'https://' + 'a'.repeat(2033) + '.com';
       assert.doesNotThrow(() => new SitemapStream({ hostname: maxUrl }));
     });

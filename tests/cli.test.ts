@@ -141,8 +141,6 @@ describe('cli', () => {
     'writes every prepended entry before the new urls',
     { timeout: 30000, skip: isWindows },
     async () => {
-      // perf-data.xml takes longer to parse than stdin takes to end, which
-      // used to end the sitemap after the first url
       const { stdout } = await exec(
         'echo "https://example.com/new/" | node ./dist/cli.js --prepend ./tests/mocks/perf-data.xml',
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
@@ -232,7 +230,6 @@ describe('cli', () => {
       code: 1,
     },
     { args: '--parse no-such-file.txt', code: 1 },
-    // 2, not 1: the file was never validated, so it isn't invalid
     { args: '--validate no-such-file.txt', code: 2, skip: skipWithoutXMLLint },
   ]) {
     it(`prints one line for a missing file: ${args}`, { skip }, async () => {
@@ -335,7 +332,6 @@ describe('cli', () => {
       async () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-gz-'));
         try {
-          // Over 64 KB of JSON, with characters of 2 to 4 bytes
           const urls = Array.from(
             { length: 2000 },
             (_, i) =>

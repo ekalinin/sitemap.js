@@ -40,14 +40,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { streamToPromise } from '../dist/lib/sitemap-stream.js';
 import type { SitemapItem, SitemapItemLoose } from '../dist/lib/types.js';
 const finishedP = promisify(finished);
-/** Resolves when `input` is destroyed before it ends, as pipeline() does it */
 const closedEarly = (input: Readable): Promise<void> =>
   assert.rejects(finishedP(input, { signal: AbortSignal.timeout(1000) }), {
     code: 'ERR_STREAM_PREMATURE_CLOSE',
   });
 const execFileP = promisify(execFile);
 
-/** Runs `code` as a module in its own process, with the library as `sitemap` */
 const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
   execFileP(
     process.execPath,
@@ -58,14 +56,9 @@ const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
      import * as sitemap from ${JSON.stringify(import.meta.resolve('../dist/index.js'))};
      ${code}`,
     ],
-    // A script that blocks its own process can't time itself out
     { timeout: 10000, killSignal: 'SIGKILL' }
   );
 
-/**
- * Uploads to a server that stops reading `read(req)` after one item, then
- * replies 400. Returns the status the client gets.
- */
 const rejectUpload = async (
   read: (req: Readable) => Readable
 ): Promise<number> => {
@@ -1397,7 +1390,6 @@ describe('utils', () => {
 
       mergeStream.pipe(memStream);
 
-      // Wait for the two inputs to be done being read
       await Promise.all([in1Done, in2Done]);
 
       const items: { value: string }[] = [];
@@ -1631,7 +1623,6 @@ describe('utils', () => {
         (function* (): Generator<string> {
           for (const item of items()) {
             read++;
-            // Random text, so that gzip can't shrink it to almost nothing
             yield `${item}/${Array.from({ length: 20 }, () => Math.random().toString(36).slice(2)).join('')}`;
           }
         })()

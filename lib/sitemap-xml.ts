@@ -130,7 +130,6 @@ export function otag(
 
   let attrstr = '';
   for (const k in attrs) {
-    // Validate attribute name to prevent injection
     validateAttributeName(k);
 
     const attrValue = attrs[k];
@@ -140,7 +139,6 @@ export function otag(
       );
     }
 
-    // Escape attribute value with full entity encoding
     const val = attrValue
       .replace(amp, '&amp;')
       .replace(lt, '&lt;')
@@ -224,13 +222,10 @@ export function element(
   innerText?: string
 ): string {
   if (typeof attrs === 'string') {
-    // Pattern 1: element(nodeName, textContent)
     return otag(nodeName) + text(attrs) + ctag(nodeName);
   } else if (innerText !== undefined) {
-    // Pattern 2: element(nodeName, attrs, textContent)
     return otag(nodeName, attrs) + text(innerText) + ctag(nodeName);
   } else {
-    // Pattern 3: element(nodeName, attrs) - self-closing
     return otag(nodeName, attrs, true);
   }
 }

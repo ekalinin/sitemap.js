@@ -68,8 +68,6 @@ export function sitemapItemToXML(item: SitemapItem): string {
   }
 
   if (item.priority !== undefined && item.priority !== null) {
-    // A non-number reaches here only when validation let it through (WARN
-    // or SILENT), so write it as given, like any other invalid value.
     if (typeof item.priority !== 'number' || item.fullPrecisionPriority) {
       parts.push(element(TagNames.priority, String(item.priority)));
     } else {
@@ -218,9 +216,6 @@ export function sitemapItemToXML(item: SitemapItem): string {
 
   item.links.forEach((link) => {
     const hreflang = getLinkHreflang(link);
-    // A link with no language reaches here only when validation let it
-    // through (WARN or SILENT). Drop it: written without hreflang, it would
-    // be the androidLink markup and parse back as one.
     if (hreflang === undefined) {
       return;
     }
@@ -290,7 +285,6 @@ export function sitemapItemToXML(item: SitemapItem): string {
     parts.push(ctag(TagNames['news:news']));
   }
 
-  // Image handling
   item.img.forEach((image): void => {
     parts.push(otag(TagNames['image:image']));
     parts.push(element(TagNames['image:loc'], image.url));
@@ -332,7 +326,6 @@ export interface SitemapItemStreamOptions extends TransformOptions {
  * smis.write({url: 'https://example.com', img: [], video: [], links: []})
  * smis.write({url: 'https://example.com/2', img: [], video: [], links: []})
  * smis.end()
- * @param level - Error level
  */
 export class SitemapItemStream extends Transform {
   level: ErrorLevel;
@@ -346,8 +339,6 @@ export class SitemapItemStream extends Transform {
     encoding: string,
     callback: TransformCallback
   ): void {
-    // Report a serialization failure as a stream error. Thrown here, it
-    // would escape write(), and crash the process when the stream is piped.
     let xml: string;
     try {
       xml = sitemapItemToXML(item);

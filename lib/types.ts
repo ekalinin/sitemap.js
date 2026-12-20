@@ -451,7 +451,6 @@ export enum IndexTagNames {
 }
 
 /**
- * Generic object with string keys and any values
  * Used for XML attribute building and other flexible data structures
  */
 export interface StringObj {
@@ -498,7 +497,6 @@ export interface SaxParserStreamOptions extends TransformOptions {
 }
 
 /** Options for `XMLToSitemapItemStream` */
-// Kept as a named interface for backward compatibility and declaration merging
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface XMLToSitemapItemStreamOptions extends SaxParserStreamOptions {}
 

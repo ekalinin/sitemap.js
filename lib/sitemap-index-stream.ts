@@ -20,7 +20,6 @@ import { DEFAULT_SITEMAP_ITEM_LIMIT } from './constants.js';
 import { validateLimit, validateURL, validateXSLUrl } from './validation.js';
 import { toError } from './utils.js';
 
-// Re-export IndexTagNames for backward compatibility
 export { IndexTagNames };
 
 const xmlDec = '<?xml version="1.0" encoding="UTF-8"?>';
@@ -67,8 +66,6 @@ const defaultStreamOpts: SitemapIndexStreamOptions = {};
  *
  * ⚠️ CAUTION: This object is `readable` and must be read (e.g. piped to a file or to /dev/null)
  * before `finish` will be emitted. Failure to read the stream will result in hangs.
- *
- * @extends {Transform}
  */
 export class SitemapIndexStream extends Transform {
   lastmodDateOnly: boolean;
@@ -84,16 +81,12 @@ export class SitemapIndexStream extends Transform {
    *
    * ⚠️ CAUTION: This object is `readable` and must be read (e.g. piped to a file or to /dev/null)
    * before `finish` will be emitted. Failure to read the stream will result in hangs.
-   *
-   * @param {SitemapIndexStreamOptions} [opts=defaultStreamOpts] - Stream options.
    */
   constructor(opts = defaultStreamOpts) {
     super({ ...opts, objectMode: true });
     this.hasHeadOutput = false;
     this.lastmodDateOnly = opts.lastmodDateOnly || false;
     this.level = opts.level ?? ErrorLevel.WARN;
-    // Resolve without the level: `level` is a public field that callers may
-    // change after construction, so warn() checks it at call time instead
     this.logger = resolveLogger(ErrorLevel.WARN, opts.logger);
     if (opts.xslUrl !== undefined) {
       validateXSLUrl(opts.xslUrl);
@@ -127,7 +120,6 @@ export class SitemapIndexStream extends Transform {
     }
 
     try {
-      // Validate URL using centralized validation (checks protocol, length, format)
       const url = typeof item === 'string' ? item : item.url;
       if (!url || typeof url !== 'string') {
         const error = new Error(
@@ -139,17 +131,13 @@ export class SitemapIndexStream extends Transform {
         } else {
           this.warn(error.message, item);
         }
-        // The logger is a no-op at SILENT; skip this item
         callback();
         return;
       }
 
-      // Security: Use centralized validation to enforce protocol restrictions,
-      // length limits, and prevent injection attacks
       try {
         validateURL(url, 'Sitemap index URL');
       } catch (error) {
-        // Wrap the validation error with consistent message format
         const validationMsg =
           error instanceof Error ? error.message : String(error);
         const err = new Error(`Invalid URL in sitemap index: ${validationMsg}`);
@@ -159,13 +147,10 @@ export class SitemapIndexStream extends Transform {
         } else {
           this.warn(err.message);
         }
-        // The logger is a no-op at SILENT; skip this item
         callback();
         return;
       }
 
-      // Check lastmod before pushing anything, so a rejected item leaves no
-      // partial <sitemap> element in the output.
       let lastmod: string | undefined;
       if (typeof item !== 'string' && item.lastmod) {
         try {
@@ -183,7 +168,6 @@ export class SitemapIndexStream extends Transform {
           } else {
             this.warn(error.message);
           }
-          // The logger is a no-op at SILENT; continue without lastmod
         }
       }
 
@@ -294,8 +278,6 @@ export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions 
  *
  * ⚠️ CAUTION: This object is `readable` and must be read (e.g. piped to a file or to /dev/null)
  * before `finish` will be emitted. Failure to read the stream will result in hangs.
- *
- * @extends {SitemapIndexStream}
  */
 export class SitemapAndIndexStream extends SitemapIndexStream {
   private itemsWritten: number;
@@ -324,7 +306,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
    * ⚠️ CAUTION: This object is `readable` and must be read (e.g. piped to a file or to /dev/null)
    * before `finish` will be emitted. Failure to read the stream will result in hangs.
    *
-   * @param {SitemapAndIndexStreamOptions} opts - Stream options.
    * @throws {InvalidLimitError} If `limit` is not an integer from 1 to 50,000
    */
   constructor(opts: SitemapAndIndexStreamOptions) {
@@ -333,7 +314,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     this.getSitemapStream = opts.getSitemapStream;
     this.limit = opts.limit ?? DEFAULT_SITEMAP_ITEM_LIMIT;
 
-    // Rotation counts items modulo the limit, so it must be an integer.
     validateLimit(this.limit);
   }
 
@@ -348,13 +328,9 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     }
 
     const startNextSitemap = (): void => {
-      // The stream may have been destroyed while the last sitemap closed.
       if (this.destroyed) {
         return;
       }
-      // Catch here rather than relying on the caller: after rotation this
-      // runs inside a promise callback, where a throw would become an
-      // unhandled rejection.
       try {
         this.writeItem(this.createSitemap(encoding), item, callback);
       } catch (err) {
@@ -366,8 +342,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       startNextSitemap();
       return;
     }
-    // Transform delivers items one at a time, so no other item can
-    // arrive until this rotation calls back.
     this.closeCurrentSitemap().then(startNextSitemap, callback);
   }
 
@@ -381,7 +355,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     if (!current) {
       return;
     }
-    // The pipe target gets its end() call from the sitemap stream ending.
     current.sitemap.end();
     await current.finished;
     this.current = undefined;
@@ -392,11 +365,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     item: SitemapItemLoose,
     callback: TransformCallback
   ): void {
-    // SitemapStream reports a bad item (such as a relative URL with no
-    // hostname) through its 'error' event, which createSitemap's listener
-    // turns into this stream's error. The sitemap comes from
-    // getSitemapStream, though, so a caller's subclass or wrapper may still
-    // throw from write(); report that as a stream error too.
     let writable: boolean;
     try {
       writable = sitemap.write(item);
@@ -410,7 +378,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       process.nextTick(callback);
     }
 
-    // Increment the count of items written
     this.itemsWritten++;
   }
 
@@ -427,8 +394,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
   /**
    * Called when the stream is finished.
    * Closes the last sitemap before writing the end of the sitemap index.
-   *
-   * @param cb - The callback to invoke when flushing is complete
    */
   _flush(cb: TransformCallback): void {
     this.closeCurrentSitemap()
@@ -457,7 +422,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       );
     }
 
-    // Validate the return value
     if (!Array.isArray(result) || result.length !== 3) {
       throw new Error(
         `getSitemapStream must return a 3-element array [IndexItem | string, SitemapStream, WriteStream], got: ${typeof result}`
@@ -468,8 +432,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     try {
       this.addToIndex(idxItem, sitemap, target, encoding);
     } catch (err) {
-      // The callback has already opened these streams, so a rejected tuple
-      // must not leave them, or the file they write to, open.
       for (const stream of [sitemap, target]) {
         if (typeof stream?.destroy === 'function') {
           stream.destroy();
@@ -478,13 +440,8 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       throw err;
     }
 
-    // Stays attached after rotation too, so an error a retired sitemap emits
-    // later is reported rather than crashing the process as unhandled.
     sitemap.on('error', (err) => this.destroy(err));
 
-    // Watch both streams from the start, not only while closing, so a target
-    // that fails or goes away mid-sitemap stops this stream instead of
-    // leaving a write waiting for 'drain' or crashing on an unhandled error.
     const opts = { readable: false, cleanup: true };
     const finishedBoth = Promise.all([
       finished(sitemap, opts),
@@ -542,9 +499,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       );
     }
 
-    // SitemapIndexStream._transform calls back synchronously, and at
-    // ErrorLevel.THROW it calls back with an error for an invalid index item,
-    // which fails this sitemap too.
     let indexItemError: Error | null | undefined;
     super._transform(idxItem, encoding, (err) => {
       indexItemError = err;

@@ -12,8 +12,6 @@ import {
 } from '../dist/lib/validation.js';
 import { ErrorLevel, type LinkItem, type SitemapItem } from '../dist/index.js';
 
-// Bounds come from the sitemaps.org protocol (priority) and Google's video
-// sitemap spec (duration 0–28800 s, rating 0–5).
 const nonFinite = [NaN, Infinity, -Infinity];
 
 describe('value guards', () => {

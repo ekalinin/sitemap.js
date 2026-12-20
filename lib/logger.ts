@@ -1,8 +1,3 @@
-/**
- * The logger helpers every stream shares. Kept apart from utils.ts so
- * validation.ts can use them without importing utils.ts, which imports
- * validation.ts.
- */
 import type { ErrorHandler, Logger } from './types.js';
 import { ErrorLevel } from './types.js';
 

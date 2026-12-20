@@ -310,7 +310,6 @@ describe('sitemapItem-stream', () => {
 
   it('emits an item that cannot be serialized as a stream error', async () => {
     const smis = new SitemapItemStream();
-    // write() must not throw; the error arrives through the stream
     smis.write({
       url: 'https://example.com/a',
       img: [],
