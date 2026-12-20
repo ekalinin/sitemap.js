@@ -908,6 +908,13 @@ const STAND_INS = {
   ],
 };
 
+const NO_STAND_IN = [
+  'node:os',
+  'node:path',
+  'node:stream',
+  'node:stream/promises',
+];
+
 const LASTING_VARIABLE = /^ {4}(?:let|const(?= \w+ = (?:new |\[|\{))) (\w+)/gm;
 
 /** Copies dist/ with the stand-ins, and one variant if given, and imports it. */
@@ -933,6 +940,14 @@ async function load(tmp, name, variant) {
           `dist/${file} no longer contains exactly one "${find}". Update STAND_INS in tests/exhaustive/serving.mjs.`
         );
       }
+    }
+    const left = [...source.matchAll(/^import .* from '(node:[\w/]+)'/gm)]
+      .map((m) => m[1])
+      .filter((name) => !NO_STAND_IN.includes(name));
+    if (left.length) {
+      throw new Error(
+        `dist/${file} imports ${left}, which can reach the disk, clock, or network. Add a stand-in to STAND_INS in tests/exhaustive/serving.mjs, or add it to NO_STAND_IN.`
+      );
     }
     await fs.writeFile(path.join(dir, file), source);
   }

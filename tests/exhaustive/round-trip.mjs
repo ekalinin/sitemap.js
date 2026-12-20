@@ -1191,6 +1191,12 @@ const GROUPS = {
 const load = (dir) => import(pathToFileURL(path.join(dir, 'index.js')).href);
 
 async function checkCode(lib) {
+  const judge = await fs.readFile(new URL('strict-xml.mjs', import.meta.url));
+  if (/^\s*import\b|\brequire\(/m.test(judge)) {
+    throw new Error(
+      'strict-xml.mjs judges the XML that lib/ writes, so it must not import anything, or a bug shared with lib/ or sax would pass.'
+    );
+  }
   let code = 0;
   const seen = new Map(KNOWN_FINDINGS.map((f) => [f, []]));
   for (const [group, run] of Object.entries(GROUPS)) {
