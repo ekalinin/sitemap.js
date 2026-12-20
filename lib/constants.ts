@@ -28,6 +28,7 @@ export const LIMITS = {
   // Sitemap size limits per sitemaps.org spec
   MIN_SITEMAP_ITEM_LIMIT: 1,
   MAX_SITEMAP_ITEM_LIMIT: 50000,
+  MAX_SITEMAP_BYTES: 52428800, // 50 MB, uncompressed
 
   // Priority bounds per sitemaps.org spec
   MIN_PRIORITY: 0,

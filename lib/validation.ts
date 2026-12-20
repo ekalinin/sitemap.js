@@ -49,6 +49,7 @@ import type {
   ErrorHandler,
   LinkItem,
   NSArgs,
+  SitemapEntries,
 } from './types.js';
 import {
   INVALID_XML_CHARS_REGEX,
@@ -231,6 +232,31 @@ export function getURLError(
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+}
+
+/**
+ * Checks that a value can be looped over for sitemap entries. Rejects a string,
+ * which is iterable, because a file path would become one entry per character.
+ *
+ * @throws {TypeError} If it can't
+ */
+export function validateEntries(
+  entries: unknown
+): asserts entries is SitemapEntries {
+  if (
+    typeof entries === 'object' &&
+    entries !== null &&
+    (Symbol.asyncIterator in entries || Symbol.iterator in entries)
+  ) {
+    return;
+  }
+  const hint =
+    typeof entries === 'string'
+      ? '. To read URLs from a file, pass (await open(path)).readLines()'
+      : '';
+  throw new TypeError(
+    `entries must be an array, an iterable, or a function that returns one, got ${entries === null ? 'null' : typeof entries}${hint}`
+  );
 }
 
 /**

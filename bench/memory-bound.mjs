@@ -13,6 +13,7 @@ for (const name of [
   'backpressure',
   'generate-urls',
   'split-and-index',
+  'write-sitemap',
   'parse-xml',
 ]) {
   const { status, signal } = spawnSync(

@@ -178,7 +178,7 @@ export class SitemapStream extends Transform {
     this.xslUrl = opts.xslUrl;
   }
 
-  private headXML(): string {
+  protected headXML(): string {
     this.hasHeadOutput = true;
     const { xmlns } = this;
     const head = getURLSetNs(xmlns, this.xslUrl);
@@ -198,6 +198,23 @@ export class SitemapStream extends Transform {
     return `<url${declarations}${urlXML.slice('<url'.length)}`;
   }
 
+  /**
+   * The XML of one entry, after the head if `headXML` hasn't been called yet.
+   * @throws If the entry can't be normalized or serialized, or is invalid at
+   * `ErrorLevel.THROW`
+   */
+  protected itemXML(item: SitemapItemLoose | string): string {
+    const xml = sitemapItemToXML(
+      validateSMIOptions(
+        normalizeURL(item, this.hostname, this.lastmodDateOnly),
+        this.level,
+        this.errorHandler
+      )
+    );
+    const head = this.hasHeadOutput ? '' : this.headXML();
+    return head + this.declareMissingNamespaces(xml);
+  }
+
   _transform(
     item: SitemapItemLoose,
     encoding: string,
@@ -209,15 +226,7 @@ export class SitemapStream extends Transform {
     // stream is piped.
     let xml: string;
     try {
-      xml = sitemapItemToXML(
-        validateSMIOptions(
-          normalizeURL(item, this.hostname, this.lastmodDateOnly),
-          this.level,
-          this.errorHandler
-        )
-      );
-      const head = this.hasHeadOutput ? '' : this.headXML();
-      xml = head + this.declareMissingNamespaces(xml);
+      xml = this.itemXML(item);
     } catch (err) {
       callback(toError(err));
       return;
