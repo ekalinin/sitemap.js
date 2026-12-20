@@ -22,26 +22,28 @@ days. "Measured locally" means on an Apple M5 Pro, with no public samples.
 
 ## Design choices
 
-- **Compare two builds on one machine, and store no history.** The same commit
-  took from 259 to 417 ms in six hosted runs (`generate-urls`,
-  [PR 549][pr-549]). Stored results from those runners can't show a 5% slowdown.
+- **Compare two builds on one machine, and store no history.** Hosted runners use
+  different CPU models. One commit took 259 to 417 ms in six runs (`generate-urls`,
+  [PR 549][pr-549]). So stored results can't reliably show a 5% slowdown.
 - **Build both sides in sibling folders.** On macOS, the folder that holds a
   build can change its numbers. Copies of one build used 53.5 MB in one folder
   and 57.6 MB in another (`startup`, measured locally). The cause is unknown. In
-  sibling folders, memory differed by at most 0.1% in [three runs][results]. To
-  test a folder, copy `dist/`, `node_modules/`, and `package.json` into it, then
-  run `hyperfine -N 'node bench/scenarios/startup.mjs --lib <folder>'`.
+  sibling folders, `startup` memory differed by at most 0.1% in
+  [three runs][results]. To test a folder, copy `dist/`, `node_modules/`, and
+  `package.json` into it, then run
+  `hyperfine -N 'node bench/scenarios/startup.mjs --lib <folder>'`.
 - **Swap which side goes first.** A change in load then affects both sides.
 - **Use a threshold, and say "inconclusive".** A planted slowdown raised
-  `parse-xml` CPU time by 2.1% to 2.6%. The intervals crossed the 2% threshold,
-  so all three runs said "inconclusive", not "no change" ([results][results]).
+  `parse-xml` CPU time by 2.1% to 2.6%. The interval, which is the likely range of
+  the change, crossed the 2% threshold each time. So all three runs said
+  "inconclusive", not "no change" ([results][results]).
 - **Hash the output.** Item counts stay the same if the library stops escaping
   XML, corrupts a URL, or drops one item and duplicates another. The hashes
   differed for all three ([PR 547](https://github.com/ekalinin/sitemap.js/pull/547)).
-- **Check backpressure directly.** Three planted streams that ignored
-  backpressure stayed within the heap and Buffer limits. With a stalled target,
-  they accepted all 3,000 items, but working streams stopped within 1,472
-  ([fault run][faults]).
+- **Check backpressure directly.** Backpressure makes a stream wait while its
+  target is busy. Three planted streams that ignored it stayed within the heap and
+  Buffer limits. With a stalled target, they accepted all 3,000 items, but working
+  streams stopped within 1,472 ([fault run][faults]).
 - **Judge by wall time.** A planted slowdown raised wall time by 4.8% to 5.0%,
   but CPU time by only 2.9% to 3.2% (`generate-urls`, [results][results]).
 
@@ -68,7 +70,7 @@ The estimates come from 40 runs per side of identical builds in a prototype. The
 leave out the startup scenarios and `stream-to-promise`, and PR 547 later changed
 the parse scenarios. The Linux rows are from a [calibration run][run-2]. The Mac
 row was measured locally. For your machine, run `npm run bench:compare -- HEAD`
-on a clean checkout, then add a scenario's interval width to the threshold.
+on a clean checkout, then add the wall time interval width to the threshold.
 
 ## Known limits
 
@@ -76,8 +78,8 @@ on a clean checkout, then add a scenario's interval width to the threshold.
   itself, all 12 wall and CPU time verdicts for `startup` and `cli-startup` were
   inconclusive ([results][results]). Use more `--rounds`.
 - **A memory change can be about 2 MB off.** The same build with a planted leak
-  used about 78.5 MB in 78 runs and 80.5 MB in 82 runs (`generate-urls`, measured
-  locally). Be careful near the threshold.
+  used either about 78.5 MB or about 80.5 MB (`generate-urls`, measured locally).
+  The cause is unknown. Be careful near the threshold.
 - **`parse-xml` memory covers one process.** It's the larger of the parser and
   the process that feeds it, so growth in the smaller one doesn't show.
 - **`test:memory` can miss faults.** A partial leak within the limits passes. So
@@ -89,7 +91,7 @@ on a clean checkout, then add a scenario's interval width to the threshold.
 ## Past issues
 
 - [Slow `streamToPromise` (307)](https://github.com/ekalinin/sitemap.js/issues/307):
-  no benchmark covered it. The `stream-to-promise` scenario does.
+  no benchmark covered it at the time. The `stream-to-promise` scenario does now.
 - [PR 537](https://github.com/ekalinin/sitemap.js/pull/537) upgraded `sax` after
   10.0.0, and `parse-xml` time fell by 87% ([calibration run][run-1]).
 
