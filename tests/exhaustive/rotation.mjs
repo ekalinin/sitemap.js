@@ -581,13 +581,15 @@ async function checkVariants() {
 
 const only = process.argv[2];
 let code = 0;
-if (only !== '--variants') {
-  code = await checkCode(
-    await import(pathToFileURL(path.join(DIST, 'index.js')).href)
-  );
-}
-if (only !== '--code') {
-  const variants = await checkVariants();
-  if (variants) code = 1;
+try {
+  if (only !== '--variants') {
+    code = await checkCode(
+      await import(pathToFileURL(path.join(DIST, 'index.js')).href)
+    );
+  }
+  if (only !== '--code' && (await checkVariants())) code = 1;
+} catch (err) {
+  console.error(err);
+  code = 1;
 }
 process.exit(code);

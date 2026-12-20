@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
-import { exec as execCb } from 'node:child_process';
+import { exec as execCb, spawnSync } from 'node:child_process';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
 import { hasXMLLint } from './util.ts';
@@ -177,6 +177,22 @@ describe('cli', () => {
       );
     }
   );
+
+  it('reports a missing file after --prepend without crashing', async () => {
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [
+        './dist/cli.js',
+        '--prepend',
+        './tests/mocks/perf-data.xml',
+        'no-such-file.txt',
+      ],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+    );
+    assert.match(stderr, /^ENOENT: .*no-such-file\.txt'$/m);
+    assert.doesNotMatch(stderr, /Unhandled/);
+    assert.strictEqual(status, 1);
+  });
 
   it(
     'exits with code 1 when the --prepend file has more than 50,000 urls',

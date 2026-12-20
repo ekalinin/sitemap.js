@@ -686,6 +686,8 @@ const FIELDS = [
   values: [f.typical, ...f.values],
   takesAnyText: f.values.includes(HOSTILE),
 }));
+const TAGS_ONLY_READ = ['mobile:mobile'];
+
 const fieldNamed = (name) => FIELDS.find((f) => f.name === name);
 
 function addField(item, { element, field, beside }, value, inNewElement) {
@@ -897,6 +899,17 @@ const GROUPS = {
   },
 
   async fields(report, lib) {
+    const all = FIELDS.map((f) => withField(f, f.typical));
+    const xml = String(await SITEMAP.write(lib, all));
+    const missing = Object.values(lib.TagNames).filter(
+      (tag) =>
+        !TAGS_ONLY_READ.includes(tag) && !new RegExp(`<${tag}[ />]`).test(xml)
+    );
+    if (missing.length) {
+      throw new Error(
+        `Nothing in FIELDS writes ${missing}. Add it to FIELDS in tests/exhaustive/round-trip.mjs.`
+      );
+    }
     const usable = [];
     for (const f of FIELDS) {
       try {

@@ -14,6 +14,8 @@ import type {
   Logger,
   SaxParserStreamOptions,
   SitemapItemLoose,
+  XMLToSitemapIndexItemStreamOptions,
+  XMLToSitemapItemStreamOptions,
 } from '../dist/index.js';
 
 describe('public API', () => {
@@ -140,6 +142,22 @@ export async function entriesTypes(): Promise<void> {
   // @ts-expect-error a string can't be split, so limit has no meaning
   await sitemap.renderSitemap({ hostname, entries: ['/'], limit: 10 });
 }
+
+declare module '../dist/index.js' {
+  interface XMLToSitemapItemStreamOptions {
+    addedByCaller?: true;
+  }
+  interface XMLToSitemapIndexItemStreamOptions {
+    addedByCaller?: true;
+  }
+}
+export const mergedOptions: [
+  XMLToSitemapItemStreamOptions,
+  XMLToSitemapIndexItemStreamOptions,
+] = [
+  { maxEntries: 1, addedByCaller: true },
+  { maxEntries: 1, addedByCaller: true },
+];
 
 // Keep the public type imports referenced so they are checked, not elided
 export type PublicTypes = [Logger, SaxParserStreamOptions, SitemapItemLoose];

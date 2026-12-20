@@ -356,6 +356,64 @@ describe('serveSitemap', () => {
     }
   });
 
+  it('tries again within a minute of a failed refresh', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    let state: string[] | undefined = ['/old'];
+    let onRead = (): void => undefined;
+    let failed = (): void => undefined;
+    const logged = new Promise<void>((resolve) => {
+      failed = resolve;
+    });
+    const get = await serve(
+      serveSitemap({
+        hostname,
+        maxAge: 24 * 60 * 60,
+        entries: () => {
+          onRead();
+          if (!state) throw new Error('db lost');
+          return state;
+        },
+        logger: () => failed(),
+      })
+    );
+    await get('/sitemap.xml');
+    state = undefined;
+    t.mock.timers.tick(24 * 60 * 60 * 1000);
+    await get('/sitemap.xml');
+    await logged;
+
+    state = ['/new'];
+    const read = new Promise<void>((resolve) => {
+      onRead = resolve;
+    });
+    await sleep(0);
+    t.mock.timers.tick(60 * 1000);
+    await get('/sitemap.xml');
+    await Promise.race([
+      read,
+      sleep(1000, undefined, { ref: false }).then(() =>
+        assert.fail('the handler did not try again')
+      ),
+    ]);
+  });
+
+  it('accepts a timeout longer than a timer can run', async () => {
+    for (const timeout of [2 ** 31 / 1000, 1e9]) {
+      const get = await serve(
+        serveSitemap({
+          hostname,
+          timeout,
+          logger: false,
+          entries: async () => {
+            await sleep(20);
+            return ['/a'];
+          },
+        })
+      );
+      assert.strictEqual((await get('/sitemap.xml')).status, 200);
+    }
+  });
+
   it('still serves the sitemaps of the index before a refresh', async () => {
     let count = 5;
     const get = await serve(

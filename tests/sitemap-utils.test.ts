@@ -1025,6 +1025,25 @@ describe('utils', () => {
       }
     );
 
+    it('stops reading its input while nothing reads the lines', async () => {
+      const total = 1000;
+      let pulled = 0;
+      const input = new Readable({
+        read(): void {
+          this.push(
+            pulled++ < total ? 'https://example.com/a\n'.repeat(1000) : null
+          );
+        },
+      });
+      const lines = new ReadlineStream({ input });
+      await once(lines, 'readable');
+      for (let turn = 0; turn < total; turn++) {
+        await new Promise(setImmediate);
+      }
+      assert.ok(pulled < total / 10, `pulled ${pulled} chunks`);
+      lines.destroy();
+    });
+
     it('leaves the writable side of a duplex input open', async () => {
       const input = new Duplex({
         read(): void {},
@@ -1516,6 +1535,18 @@ describe('utils', () => {
         const sources = Array.from({ length: 20 }, () => Readable.from(['a']));
         sitemap.mergeStreams(sources).pipe(process.stdout);`);
       assert.strictEqual(stdout, 'a'.repeat(20));
+      assert.strictEqual(stderr, '');
+    });
+
+    it('keeps an unlimited listener count unlimited', async () => {
+      const { stdout, stderr } = await runScript(`
+        import { EventEmitter } from 'node:events';
+        import { Readable } from 'node:stream';
+        EventEmitter.defaultMaxListeners = 0;
+        const merged = sitemap.mergeStreams([Readable.from(['a'])]);
+        for (let i = 0; i < 20; i++) merged.on('end', () => undefined);
+        merged.pipe(process.stdout);`);
+      assert.strictEqual(stdout, 'a');
       assert.strictEqual(stderr, '');
     });
 

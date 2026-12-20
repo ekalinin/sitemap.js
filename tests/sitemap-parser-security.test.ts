@@ -1,6 +1,6 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable, Writable } from 'node:stream';
+import { PassThrough, Readable, Writable } from 'node:stream';
 import { promisify } from 'node:util';
 import { pipeline as pipe } from 'node:stream';
 import {
@@ -1528,6 +1528,14 @@ describe('XMLToSitemapItemStream entry cap', () => {
     } finally {
       errorSpy.mock.restore();
     }
+  });
+
+  it('parseSitemap keeps the entries before the cap if the source closes at once', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const xml = new PassThrough();
+    xml.write(urlsetXml(LIMITS.MAX_SITEMAP_ITEM_LIMIT + 1));
+    const items = await parseSitemap(xml);
+    assert.strictEqual(items.length, LIMITS.MAX_SITEMAP_ITEM_LIMIT);
   });
 
   it('parseSitemap rejects when the source stream fails', async () => {

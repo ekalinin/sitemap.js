@@ -1,7 +1,15 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createReadStream, mkdtempSync, readFileSync } from 'node:fs';
-import { mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
@@ -166,6 +174,20 @@ describe('renderSitemap', () => {
       renderSitemap({ hostname, entries: null }),
       TypeError
     );
+  });
+
+  it('renders an entry that is over 50 MB by itself', async () => {
+    const xml = await renderSitemap({
+      hostname,
+      level: ErrorLevel.SILENT,
+      entries: [
+        {
+          url: '/a',
+          img: { url: '/i.png', caption: 'x'.repeat(51 * 2 ** 20) },
+        },
+      ],
+    });
+    assert.strictEqual(countTags(xml, 'url'), 1);
   });
 
   it('reports invalid entries according to level', async () => {
@@ -354,6 +376,15 @@ describe('writeSitemap', () => {
     }
   });
 
+  it('leaves an existing index unchanged if a sitemap cannot be moved', async () => {
+    await writeFile(join(dir, 'sitemap.xml'), 'old');
+    await mkdir(join(dir, 'sitemap-1.xml', 'blocker'), { recursive: true });
+    await assert.rejects(
+      writeSitemap({ hostname, entries: paths(4), dir, limit: 2 })
+    );
+    assert.strictEqual(await read('sitemap.xml'), 'old');
+  });
+
   it('stops on abort, even if the source never answers', async () => {
     for (const before of [0, 5]) {
       const controller = new AbortController();
@@ -428,6 +459,39 @@ describe('writeSitemap', () => {
     arrive();
     await closed;
   });
+
+  it(
+    'releases a generator that arrives after an abort',
+    { timeout: 5000 },
+    async () => {
+      const controller = new AbortController();
+      let arrive = (): void => undefined;
+      let release = (): void => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      async function* rows(): AsyncGenerator<string> {
+        try {
+          yield* paths(1_000_000);
+        } finally {
+          release();
+        }
+      }
+      const written = writeSitemap({
+        hostname,
+        entries: () =>
+          new Promise<AsyncGenerator<string>>((resolve) => {
+            arrive = () => resolve(rows());
+          }),
+        dir,
+        signal: controller.signal,
+      });
+      controller.abort();
+      await assert.rejects(written, { name: 'AbortError' });
+      arrive();
+      await released;
+    }
+  );
 
   it('rejects when the source stream fails at once', async () => {
     const missing = createReadStream(join(dir, 'missing.txt'));

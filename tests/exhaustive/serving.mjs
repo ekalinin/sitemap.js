@@ -538,7 +538,13 @@ class World {
 
   /** Everything that can affect the rest of the run, as a string. */
   key() {
-    const { root, generation, current, previous, running } = this.probe();
+    const { root, generation, current, previous, running, ...unknown } =
+      this.probe();
+    if (Object.keys(unknown).length) {
+      throw new Error(
+        `serveSitemap() keeps ${Object.keys(unknown)} between requests. Add it to key() in tests/exhaustive/serving.mjs, then run that with --no-merge.`
+      );
+    }
     const copy = (c) => c && [c.dir, [...c.names], c.expires - this.now];
     const active = this.clients.filter((c) => !c.done);
     // Older copies can no longer be an allowed answer for anyone
@@ -562,7 +568,7 @@ class World {
       generation,
       copy(current),
       copy(previous),
-      running,
+      running !== undefined,
       this.refreshedCopy,
       this.agesLeft,
       this.faultsLeft,
@@ -882,7 +888,7 @@ const STAND_INS = {
     ],
     [
       'return async (req, res, next) => {',
-      `globalThis.__verifyServing.probe = () => ({ root, generation, current, previous, running: running !== undefined });
+      `globalThis.__verifyServing.probe = () => ({ LASTING });
     return async (req, res, next) => {`,
     ],
   ],
@@ -902,6 +908,8 @@ const STAND_INS = {
   ],
 };
 
+const LASTING_VARIABLE = /^ {4}(?:let|const(?= \w+ = (?:new |\[|\{))) (\w+)/gm;
+
 /** Copies dist/ with the stand-ins, and one variant if given, and imports it. */
 async function load(tmp, name, variant) {
   const dir = path.join(tmp, name);
@@ -913,8 +921,13 @@ async function load(tmp, name, variant) {
       source = replaceOnce(source, variant.find, variant.replace);
       if (source === undefined) return undefined;
     }
+    const lasting = [...source.matchAll(LASTING_VARIABLE)].map((m) => m[1]);
     for (const [find, replace] of edits) {
-      source = replaceOnce(source, find, replace);
+      source = replaceOnce(
+        source,
+        find,
+        replace.replace('LASTING', lasting.join())
+      );
       if (source === undefined) {
         throw new Error(
           `dist/${file} no longer contains exactly one "${find}". Update STAND_INS in tests/exhaustive/serving.mjs.`
@@ -1029,6 +1042,9 @@ try {
     if (only !== '--variants') code = await checkCode(await load(tmp, 'code'));
     if (only !== '--code' && (await checkVariants(tmp))) code = 1;
   }
+} catch (err) {
+  console.error(err);
+  code = 1;
 } finally {
   Date.now = realNow;
   AbortSignal.timeout = realTimeout;
