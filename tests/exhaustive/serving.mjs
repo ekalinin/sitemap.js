@@ -1,11 +1,16 @@
 // Bounded, exhaustive check of how serveSitemap() replaces its copies.
 // Runs the compiled code in dist/ under every order of outside events within
-// the bounds in CONFIGS. See SKILL.md for the properties and the scope.
+// the bounds in CONFIGS. One step is one outside event plus everything Node.js
+// runs before the next setImmediate. Run `npm run build` first.
 //
-//   node check.mjs              check the code, then the broken variants
-//   node check.mjs --code       check the code only
-//   node check.mjs --variants   check only that each broken variant fails
-//   node check.mjs --no-merge   compare merged and unmerged exploration
+//   --code       check the code only
+//   --variants   check only that each broken variant fails
+//   --no-merge   compare merged and unmerged exploration. Run it after you
+//                change key()
+//
+// Not covered: two faults in one run, a fault in the middle of the writer's
+// file operations, slow clients, and Windows, where deleting an open file
+// behaves differently.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../..'
+  '../..'
 );
 const DIST = path.join(ROOT, 'dist');
 const TARGET = 'lib/sitemap-serve.js';
@@ -36,8 +41,9 @@ const CONFIGS = [
 // Violations, as "property | fault | cause", that the current code is known to have.
 const KNOWN_FINDINGS = [];
 
-// Each variant breaks one step. `find` must occur exactly once in the compiled
-// file, so a variant that no longer applies fails loudly.
+// Each variant breaks one step. Add one for each new step that a mistake could
+// break. `find` must occur exactly once in the compiled file, so a variant that
+// no longer applies fails loudly.
 const VARIANTS = [
   {
     name: 'the previous copy is forgotten after a refresh',
@@ -856,7 +862,10 @@ function replaceOnce(source, find, replace) {
 }
 
 // Replaces the modules that reach outside the process, and exposes the
-// handler's variables so that equal states are recognized.
+// handler's variables so that equal states are recognized. A new variable that
+// lasts between requests must go in `probe` and in key(), or the check skips
+// states. A new import that reaches the disk, clock, or network needs a
+// stand-in, even if nothing reports it.
 const STAND_INS = {
   [TARGET]: [
     [
@@ -908,7 +917,7 @@ async function load(tmp, name, variant) {
       source = replaceOnce(source, find, replace);
       if (source === undefined) {
         throw new Error(
-          `dist/${file} no longer contains exactly one "${find}". Update STAND_INS in check.mjs.`
+          `dist/${file} no longer contains exactly one "${find}". Update STAND_INS in tests/exhaustive/serving.mjs.`
         );
       }
     }

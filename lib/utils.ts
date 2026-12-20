@@ -39,7 +39,7 @@ import { GZIP_INPUT_CHUNK_LENGTH, LIMITS } from './constants.js';
 import { validateURL } from './validation.js';
 
 /**
- * Per ADR 0001, CDATA sections are ordinary character data: wire both the SAX
+ * XML defines CDATA sections as ordinary character data, so wire both the SAX
  * `text` and `cdata` events to `append`. Character data is joined, trimmed and
  * handed to `onText` once at the next tag boundary, attributed to the innermost
  * open element (which is not the last opened tag once a child has closed).
@@ -119,7 +119,7 @@ function followSources(
     for (const source of unfinished) {
       // Not source.destroy(), which cuts off the response to a server request
       const sink = new Writable({ objectMode: true });
-      // eslint-disable-next-line no-restricted-syntax -- the error is always the early close of sink
+      // eslint-disable-next-line local/pipeline-error -- the error is always the early close of sink
       pipeline(source, sink, () => undefined);
       sink.destroy();
     }
