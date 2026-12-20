@@ -374,15 +374,29 @@ smis.end()
 |Option|Type|eg|Description|
 |------|----|--|-----------|
 |url|string|`http://example.com/some/path`|The only required property for every sitemap entry|
-|lastmod|string|'2019-07-29' or '2019-07-22T05:58:37.037Z'|When the page we as last modified use the W3C Datetime ISO8601 subset <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>|
-|changefreq|string|'weekly'|How frequently the page is likely to change. This value provides general information to search engines and may not correlate exactly to how often they crawl the page. Please note that the value of this tag is considered a hint and not a command. See <https://www.sitemaps.org/protocol.html#xmlTagDefinitions> for the acceptable values|
-|priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. This value does not affect how your pages are compared to pages on other sites—it only lets the search engines know which pages you deem most important for the crawlers. The default priority of a page is 0.5. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>|
+|lastmod|string|'2019-07-29' or '2019-07-22T05:58:37.037Z'|When the page was last modified, in the W3C Datetime subset of ISO 8601. If you include a time, include a time zone. Use the date of the last significant change to the page, not the time you generated the sitemap: Google uses this value only if it's consistently accurate. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>|
+|changefreq|string|'weekly'|How frequently the page is likely to change. For the acceptable values, see <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. The default priority of a page is 0.5. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |img|object[]|see [#SitemapImage](#sitemapimage)|<https://support.google.com/webmasters/answer/178636?hl=en&ref_topic=4581190>|
 |video|object[]|see [#VideoItem](#videoitem)|<https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190>|
 |links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077>|
 |news|object|see [#NewsItem](#newsitem)|<https://support.google.com/webmasters/answer/74288?hl=en&ref_topic=4581190>|
 |ampLink|string|`http://ampproject.org/article.amp.html`||
 |cdata|boolean|true|wrap url in cdata xml escape|
+
+### Fields that search engines ignore
+
+Some fields are valid in a sitemap, but one or more search engines ignore them:
+
+|Fields|Ignored by|
+|------|----------|
+|`changefreq`, `priority`|[Google](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) and [Bing](https://blogs.bing.com/webmaster/july-2025/Keeping-Content-Discoverable-with-Sitemaps-in-AI-Powered-Search)|
+|Image `caption`, `title`, `geoLocation`, and `license`|[Google, since August 2022](https://developers.google.com/search/blog/2022/05/spring-cleaning-sitemap-extensions)|
+|Video `category`, `gallery_loc`, `price`, `player_loc:autoplay`, and `player_loc:allow_embed`, including the `gallery_loc:title` and `price:*` attributes|[Google, since August 2022](https://developers.google.com/search/blog/2022/05/spring-cleaning-sitemap-extensions)|
+
+You can leave these fields in an existing sitemap: they don't cause errors, and other consumers might
+read them. This library still writes and parses them. Google's XSD files also still define the image
+and video fields, so passing schema validation doesn't mean that Google uses a field.
 
 ## SitemapImage
 
@@ -392,10 +406,10 @@ Sitemap image
 |Option|Type|eg|Description|
 |------|----|--|-----------|
 |url|string|`http://example.com/image.jpg`|The URL of the image.|
-|caption|string - optional|'Here we did the stuff'|The caption of the image.|
-|title|string - optional|'Star Wars EP IV'|The title of the image.|
-|geoLocation|string - optional|'Limerick, Ireland'|The geographic location of the image.|
-|license|string - optional|`http://example.com/license.txt`|A URL to the license of the image.|
+|caption|string - optional|'Here we did the stuff'|The caption of the image. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|title|string - optional|'Star Wars EP IV'|The title of the image. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|geoLocation|string - optional|'Limerick, Ireland'|The geographic location of the image. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|license|string - optional|`http://example.com/license.txt`|A URL to the license of the image. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 
 ## VideoItem
 
@@ -408,21 +422,21 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |description|string|'We play gun game in GoldenEye: Source with a good friend of ours. His name is Gruchy. Dan Gruchy.'|A description of the video. Maximum 2048 characters. |
 |content_loc|string - optional|`"http://streamserver.example.com/video123.mp4"`|A URL pointing to the actual video media file. Should be one of the supported formats. HTML is not a supported format. Flash is allowed, but no longer supported on most mobile platforms, and so may be indexed less well. Must not be the same as the `<loc>` URL.|
 |player_loc|string - optional|`"https://roosterteeth.com/embed/rouletsplay-2018-goldeneye-source"`|A URL pointing to a player for a specific video. Usually this is the information in the src element of an `<embed>` tag. Must not be the same as the `<loc>` URL|
-|'player_loc:autoplay'|string - optional|'ap=1'|a string the search engine can append as a query param to enable automatic playback|
-|'player_loc:allow_embed'|boolean - optional|'yes'|Whether the search engine can embed the video in search results. Allowed values are yes or no.|
+|'player_loc:autoplay'|string - optional|'ap=1'|a string the search engine can append as a query param to enable automatic playback. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|'player_loc:allow_embed'|boolean - optional|'yes'|Whether the search engine can embed the video in search results. Allowed values are yes or no. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |duration|number - optional| 600| duration of video in seconds|
 |expiration_date| string - optional|"2012-07-16T19:20:30+08:00"|The date after which the video will no longer be available|
 |view_count|number - optional|'21000000000'|The number of times the video has been viewed.|
 |publication_date| string - optional|"2018-04-27T17:00:00.000Z"|The date the video was first published, in W3C format.|
-|category|string - optional|"Baking"|A short description of the broad category that the video belongs to. This is a string no longer than 256 characters.|
+|category|string - optional|"Baking"|A short description of the broad category that the video belongs to. This is a string no longer than 256 characters. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |restriction|string - optional|"IE GB US CA"|Whether to show or hide your video in search results from specific countries.|
 |restriction:relationship| string - optional|"deny"||
-|gallery_loc| string - optional|`"https://roosterteeth.com/series/awhu"`|Currently not used.|
-|gallery_loc:title|string - optional|"awhu series page"|Currently not used.|
-|price|string - optional|"1.99"|The price to download or view the video. Omit this tag for free videos.|
-|price:resolution|string - optional|"HD"|Specifies the resolution of the purchased version. Supported values are hd and sd.|
-|price:currency| string - optional|"USD"|currency [Required] Specifies the currency in ISO 4217 format.|
-|price:type|string - optional|"rent"|type [Optional] Specifies the purchase option. Supported values are rent and own. |
+|gallery_loc| string - optional|`"https://roosterteeth.com/series/awhu"`|Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|gallery_loc:title|string - optional|"awhu series page"|Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|price|string - optional|"1.99"|The price to download or view the video. Omit this tag for free videos. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|price:resolution|string - optional|"HD"|Specifies the resolution of the purchased version. Supported values are hd and sd. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|price:currency| string - optional|"USD"|currency [Required] Specifies the currency in ISO 4217 format. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|price:type|string - optional|"rent"|type [Optional] Specifies the purchase option. Supported values are rent and own. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |uploader|string - optional|"GrillyMcGrillerson"|The video uploader's name. Only one <video:uploader> is allowed per video. String value, max 255 characters.|
 |uploader:info|string - optional|"https://example.com/about"|Specifies the URL of a webpage with additional information about this uploader. This URL must be in the same domain as the `<loc>` tag.
 |platform|string - optional|"tv"|Whether to show or hide your video in search results on specified platform types. This is a list of space-delimited platform types. See <https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190> for more detail|
