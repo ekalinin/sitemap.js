@@ -2,7 +2,6 @@
 import { createReadStream, readFileSync } from 'node:fs';
 import { Readable, pipeline, type Writable } from 'node:stream';
 import { URL } from 'node:url';
-import { createGzip } from 'node:zlib';
 import { parseArgs } from 'node:util';
 
 import { xmlLint } from './lib/xmllint.js';
@@ -153,13 +152,18 @@ Use XMLLib to validate your sitemap (requires xmllib)
   npx sitemap --validate sitemap.xml
 `);
 } else if (argv.parse) {
+  const toJSON = new ObjectStreamToJSON({
+    lineSeparated: !argv['single-line-json'],
+  });
   const streams: [Readable, ...Writable[]] = [
     getStream(),
     new XMLToSitemapItemStream({ level: ErrorLevel.THROW }),
-    new ObjectStreamToJSON({ lineSeparated: !argv['single-line-json'] }),
+    toJSON,
   ];
   if (argv.gzip) {
-    streams.push(createGzip());
+    // createGzipStreams() takes strings, and this stream emits Buffers
+    toJSON.setEncoding('utf8');
+    streams.push(...createGzipStreams());
   }
   pipeToStdout(streams, { quietEPIPE: true });
 } else if (argv.validate) {

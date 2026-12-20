@@ -444,10 +444,10 @@ export function joinChunks(): Transform {
 }
 
 /**
- * Returns the streams that gzip a sitemap or sitemap index, to spread into a
- * `pipeline()`. Each chunk written to gzip costs a round trip to the thread
- * pool, and the sitemap streams emit at least one chunk per entry, so the
- * chunks are joined first.
+ * Returns the streams that gzip the output of a stream of strings, to spread
+ * into a `pipeline()`. Each chunk written to gzip costs a round trip to the
+ * thread pool, and the library's streams emit at least one chunk per entry, so
+ * the chunks are joined first.
  */
 export function createGzipStreams(): [Transform, Gzip] {
   return [joinChunks(), createGzip()];

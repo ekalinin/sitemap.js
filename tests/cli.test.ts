@@ -312,6 +312,42 @@ describe('cli', () => {
     }
   );
 
+  for (const flags of ['', '--single-line-json']) {
+    it(
+      `gzips the same JSON that --parse prints ${flags}`.trimEnd(),
+      { timeout: 30000, skip: isWindows },
+      async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-gz-'));
+        try {
+          // Over 64 KB of JSON, with characters of 2 to 4 bytes
+          const urls = Array.from(
+            { length: 2000 },
+            (_, i) =>
+              `<url><loc>https://example.com/${i}</loc><image:image><image:loc>https://example.com/i.png</image:loc><image:title>é中😀</image:title></image:image></url>`
+          );
+          const file = path.join(dir, 'sitemap.xml');
+          fs.writeFileSync(
+            file,
+            `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${urls.join('')}</urlset>`
+          );
+          const parse = async (gzip: string): Promise<Buffer> => {
+            const { stdout } = await exec(
+              `node ./dist/cli.js --parse ${flags} ${gzip} ${file}`,
+              { encoding: 'buffer', maxBuffer: 10 * 1024 * 1024 }
+            );
+            return stdout;
+          };
+          const plain = await parse('');
+          const zipped = await parse('--gzip');
+          assert.ok(plain.toString().includes('é中😀'));
+          assert.ok(zlib.gunzipSync(zipped).equals(plain));
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      }
+    );
+  }
+
   it('accepts json line separated urls', async () => {
     const { stdout } = await exec(
       'node ./dist/cli.js < ./tests/mocks/cli-urls.json.txt',

@@ -41,6 +41,8 @@
 - `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
   instead of 868 ms for 100,000 URLs on an Apple M5 Pro. They now join the XML
   into chunks of about 64 KB before compressing it. The XML is the same.
+- `sitemap --parse --gzip` does the same with its JSON: 84 ms instead of 605 ms
+  for 45,000 URLs.
 
 ### Bug fixes
 
