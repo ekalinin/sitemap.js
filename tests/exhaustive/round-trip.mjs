@@ -157,7 +157,7 @@ const VARIANTS = [
   {
     name: 'the parser skips every link after an androidLink or ampLink',
     file: 'lib/sitemap-parser.js',
-    find: 'this.dontpushCurrentLink = false; // Reset flag for next link',
+    find: 'this.dontpushCurrentLink = false;',
     replace: '',
     group: 'fields',
     property: 'read-back',
