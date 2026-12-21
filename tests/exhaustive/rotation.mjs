@@ -20,15 +20,16 @@ const ROOT = path.resolve(
 const DIST = path.join(ROOT, 'dist');
 const TARGET = 'lib/sitemap-index-stream.js';
 
-// highWaterMark 1 makes every sitemap.write() return false, so writeItem waits
-// for 'drain'. The default (16 items) never does at these sizes.
+// With `backpressure`, the sitemap and its write stream each buffer one entry,
+// so the second item in a sitemap waits for 'drain' until the explorer finishes
+// the file's pending operation. Without it, or at limit 1, nothing waits.
 // `faults` is how many failures one run may contain.
 const CONFIGS = [];
 for (const faults of [0, 1]) {
   for (const items of [0, 1, 2, 3, 4]) {
     for (const limit of [1, 2]) {
-      for (const highWaterMark of [1, undefined]) {
-        CONFIGS.push({ items, limit, highWaterMark, faults });
+      for (const backpressure of limit > 1 ? [false, true] : [false]) {
+        CONFIGS.push({ items, limit, backpressure, faults });
       }
     }
   }
@@ -40,7 +41,11 @@ const LIMIT_VALUES = [1, 2, 3, 1.5, 2.5, 0, 0.5, -1, 50001, Infinity, NaN];
 const LIMIT_ITEMS = 7;
 
 // Violations, as "property | fault", that the current code is known to have.
-const KNOWN_FINDINGS = [];
+const KNOWN_FINDINGS = [
+  // Destroying a SitemapStream that has taken its last entry, but still has
+  // XML to pass on to a slow file, leaves that file waiting for end() forever.
+  'no-hang | SitemapStream destroyed after finish',
+];
 
 // Limits that the current code is known to mishandle. Reported on every run,
 // with exit code 2. Remove an entry once the code rejects or honors it.
@@ -99,6 +104,12 @@ const VARIANTS = [
     replace: '',
     expect: ['no-crash'],
   },
+  {
+    name: 'a full sitemap does not slow the caller down',
+    find: "sitemap.once('drain', callback);",
+    replace: 'process.nextTick(callback);',
+    expect: ['backpressure'],
+  },
 ];
 
 class Violation extends Error {
@@ -153,7 +164,8 @@ process.on('unhandledRejection', (err) => escaped.push(err));
 
 /** Runs one order of events and throws a Violation if a property breaks. */
 async function runOnce(lib, config, chooser, trace, injected) {
-  const { items, limit, highWaterMark } = config;
+  const { items, limit, backpressure } = config;
+  const highWaterMark = backpressure ? 1 : undefined;
   let faults = config.faults;
   const files = [];
   const pending = [];
@@ -191,7 +203,10 @@ async function runOnce(lib, config, chooser, trace, injected) {
         ),
       close: (fd, cb) => op('close', () => void (file.closed = true), cb),
     };
-    file.target = createWriteStream(`sitemap-${i}.xml`, { fs: fakeFs });
+    file.target = createWriteStream(`sitemap-${i}.xml`, {
+      fs: fakeFs,
+      highWaterMark,
+    });
     file.sitemap = new lib.SitemapStream({ highWaterMark, logger: false });
     file.sitemap.pipe(file.target);
     files.push(file);
@@ -354,6 +369,16 @@ async function runOnce(lib, config, chooser, trace, injected) {
         );
       }
     }
+    // An item stays in the stream's own buffer until its sitemap has room, which
+    // is what tells the caller to slow down.
+    for (const f of files) {
+      if (f.sitemap.writableNeedDrain && stream.writableLength === 0) {
+        throw new Violation(
+          'backpressure',
+          `the stream asked for more items while sitemap ${f.i} was full`
+        );
+      }
+    }
     if (sawEnd) checkComplete();
   };
 
@@ -458,10 +483,10 @@ async function explore(lib, config, found, stopWhen = () => false) {
 }
 
 function describe({ property, message, trace, config }) {
-  const { items, limit, highWaterMark, faults } = config;
+  const { items, limit, backpressure, faults } = config;
   return [
     `  ${message}`,
-    `  with ${items} items, limit ${limit}, highWaterMark ${highWaterMark ?? 'default'}, at most ${faults} faults:`,
+    `  with ${items} items, limit ${limit}, ${backpressure ? 'backpressure' : 'no backpressure'}, at most ${faults} faults:`,
     ...trace.map((step, i) => `    ${i + 1}. ${step}`),
   ].join('\n');
 }
@@ -471,7 +496,7 @@ async function checkLimitValue(lib, limit) {
   const config = {
     items: LIMIT_ITEMS,
     limit,
-    highWaterMark: undefined,
+    backpressure: false,
     faults: 0,
   };
   try {
