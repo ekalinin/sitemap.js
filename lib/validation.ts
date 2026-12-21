@@ -79,7 +79,6 @@ export const validators: { [index: string]: RegExp } = {
 /**
  * Type guard to check if a string is a valid price type
  */
-
 export function isPriceType(pt: string | PriceType): pt is PriceType {
   return validators['price:type'].test(pt);
 }
@@ -87,12 +86,15 @@ export function isPriceType(pt: string | PriceType): pt is PriceType {
 /**
  * Type guard to check if a string is a valid resolution
  */
-
 export function isResolution(res: string): res is Resolution {
   return validators['price:resolution'].test(res);
 }
 
 const CHANGEFREQ = Object.values(EnumChangefreq);
+
+/**
+ * Type guard to check if a string is a valid changefreq value
+ */
 export function isValidChangeFreq(freq: string): freq is EnumChangefreq {
   return CHANGEFREQ.includes(freq as EnumChangefreq);
 }
@@ -100,7 +102,6 @@ export function isValidChangeFreq(freq: string): freq is EnumChangefreq {
 /**
  * Type guard to check if a string is a valid yes/no value
  */
-
 export function isValidYesNo(yn: string): yn is EnumYesNo {
   return /^(?:YES|NO|[Yy]es|[Nn]o)$/.test(yn);
 }
@@ -146,7 +147,6 @@ export function getLinkHreflang(link: LinkItem): string | undefined {
 /**
  * Type guard to check if a string is a valid allow/deny value
  */
-
 export function isAllowDeny(ad: string): ad is EnumAllowDeny {
   return allowDeny.test(ad);
 }

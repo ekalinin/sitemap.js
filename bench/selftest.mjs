@@ -139,7 +139,9 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     canceled = true;
     try {
       if (child) process.kill(-child.pid, signal);
-    } catch {}
+    } catch {
+      // The process group has already exited.
+    }
   });
 }
 

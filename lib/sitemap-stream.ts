@@ -97,6 +97,7 @@ const defaultStreamOpts: SitemapStreamOptions = {
  * @param {boolean} [opts.lastmodDateOnly=false] - Format lastmod as date only (YYYY-MM-DD)
  * @param {NSArgs} [opts.xmlns] - Control which XML namespaces to include in output
  * @param {string} [opts.xslUrl] - URL to XSL stylesheet for sitemap display. Must use http:// or https://
+ * @param {ErrorHandler} [opts.errorHandler] - Custom error handler function
  *
  * @throws {InvalidHostnameError} If hostname is provided but invalid (non-http(s), malformed, or >2048 chars)
  * @throws {InvalidXSLUrlError} If xslUrl is provided but invalid (non-http(s), malformed, >2048 chars, or contains malicious content)

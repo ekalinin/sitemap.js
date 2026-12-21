@@ -146,7 +146,6 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
     return copy;
   };
 
-  /** Opens a file of the current copy, or returns undefined if it has none */
   const openFile = async (name: string): Promise<FileHandle | undefined> => {
     for (let attempt = 1; ; attempt++) {
       const copy = await getCopy();

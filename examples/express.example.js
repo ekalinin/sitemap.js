@@ -24,12 +24,14 @@ app.get('/sitemap.xml', function (req, res) {
       .createReadStream(
         resolve(__dirname, '..', 'tests', 'mocks', 'perf-data.json')
       )
+      // stream parse the json - this avoids having to pull the entire file into memory
       .pipe(parser())
       .pipe(streamArray())
       .pipe(map.obj((chunk) => chunk.value))
       .pipe(new SitemapStream({ hostname: 'https://example.com/' }))
       .pipe(createGzip());
 
+    // Keeps the result in memory, and responds while it is being generated
     streamToPromise(gzippedStream).then((sm) => (sitemap = sm));
     gzippedStream.pipe(res).on('error', (e) => {
       throw e;
