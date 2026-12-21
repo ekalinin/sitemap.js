@@ -1618,14 +1618,16 @@ describe('utils', () => {
     });
 
     it('gives gzip chunks of about 64 KB', async () => {
-      const spy = mock.method(Gzip.prototype, 'write');
+      const spy = mock.method(Gzip.prototype, '_transform');
       try {
         const file = new Writable({ write: (chunk, enc, next) => next() });
         const sitemap = new SitemapStream();
         pipeSitemapToFile(sitemap, file, true, assert.ifError);
         Readable.from(items(20000)).pipe(sitemap);
         await finishedP(file);
-        const sizes = spy.mock.calls.map((c) => c.arguments[0].length);
+        const sizes = spy.mock.calls
+          .map((c) => c.arguments[0].length)
+          .filter((size) => size > 0);
         const small = sizes.filter((size) => size < 64 * 1024);
         assert.ok(sizes.length > 10, `${sizes.length} chunks`);
         assert.ok(small.length <= 1, `${small.length} small chunks`);
