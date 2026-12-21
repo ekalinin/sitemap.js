@@ -102,7 +102,6 @@ const expected: Partial<SitemapItem> = {
   links: item.links.map(({ lang, url }) => ({ lang, url })),
 };
 delete expected.fullPrecisionPriority;
-delete expected.expires;
 
 // Fails `npm run test:typecheck` if callers can't pass a field of the strict
 // types, because the type that callers use doesn't have it

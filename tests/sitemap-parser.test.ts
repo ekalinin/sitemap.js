@@ -221,6 +221,60 @@ describe('XMLToSitemapItemStream', () => {
     });
   });
 
+  it('reads <expires>', async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8" ?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://example.com/page</loc>
+    <expires>2030-01-01T00:00:00.000Z</expires>
+  </url>
+</urlset>`;
+    const items: SitemapItem[] = [];
+    await pipeline(
+      Readable.from(xml),
+      new XMLToSitemapItemStream({ level: ErrorLevel.THROW }),
+      new Writable({
+        objectMode: true,
+        write(chunk, a, cb): void {
+          items.push(chunk);
+          cb();
+        },
+      })
+    );
+    assert.strictEqual(items.length, 1);
+    assert.strictEqual(items[0].expires, '2030-01-01T00:00:00.000Z');
+  });
+
+  it('reports an <expires> that is not a date', async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8" ?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://example.com/page</loc>
+    <expires>tomorrow</expires>
+  </url>
+</urlset>`;
+    const items: SitemapItem[] = [];
+    const logger = mock.fn();
+    await pipeline(
+      Readable.from(xml),
+      new XMLToSitemapItemStream({ logger }),
+      new Writable({
+        objectMode: true,
+        write(chunk, a, cb): void {
+          items.push(chunk);
+          cb();
+        },
+      })
+    );
+    assert.strictEqual(items[0].expires, undefined);
+    assert.strictEqual(logger.mock.calls.length, 1);
+    assert.strictEqual(logger.mock.calls[0].arguments[0], 'warn');
+    assert.match(
+      logger.mock.calls[0].arguments[1] as string,
+      /Invalid expires date format "tomorrow"/
+    );
+  });
+
   it('parses CDATA as ordinary character data in any tag', async () => {
     const xml = `<?xml version="1.0" encoding="UTF-8" ?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"

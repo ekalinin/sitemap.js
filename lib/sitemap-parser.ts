@@ -196,6 +196,16 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           );
         }
         break;
+      case TagNames.expires:
+        if (isValidISODate(text)) {
+          this.currentItem.expires = text;
+        } else {
+          this.report(
+            'warn',
+            `Invalid expires date format "${text}" - expected ISO 8601 format`
+          );
+        }
+        break;
       case TagNames['video:thumbnail_loc']:
         this.currentVideo.thumbnail_loc = text;
         break;
