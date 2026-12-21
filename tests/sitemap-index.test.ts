@@ -571,6 +571,37 @@ describe('sitemapAndIndex', () => {
 
     // SitemapStream reports a bad item through its 'error' event, not by
     // throwing from write(), so this covers the asynchronous path.
+    it(
+      'errors instead of hanging when a sitemap is destroyed before its target has all of it',
+      { timeout: 2000 },
+      async () => {
+        const sm = new SitemapStream({ highWaterMark: 1 });
+        const target = new Writable({
+          highWaterMark: 1,
+          write: (chunk, encoding, cb) => void setImmediate(cb),
+        });
+        sm.pipe(target);
+        sm.once('finish', () => {
+          assert.notEqual(sm.readableLength, 0);
+          sm.destroy();
+        });
+        const sms = new SitemapAndIndexStream({
+          limit: 2,
+          getSitemapStream: () => [
+            'https://example.com/sitemap-0.xml',
+            sm,
+            target as WriteStream,
+          ],
+        });
+        sms.write({ url: 'https://example.com/a' });
+        sms.end();
+        await assert.rejects(streamToPromise(sms), {
+          code: 'ERR_STREAM_PREMATURE_CLOSE',
+        });
+        assert.equal(target.destroyed, true);
+      }
+    );
+
     for (const position of ['first', 'second']) {
       it(`fails once on a bad ${position} item without hanging`, async () => {
         const sms = new SitemapAndIndexStream({

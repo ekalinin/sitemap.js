@@ -482,6 +482,23 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     // later is reported rather than crashing the process as unhandled.
     sitemap.on('error', (err) => this.destroy(err));
 
+    const destroyedEarly = (): Error =>
+      Object.assign(
+        new Error(
+          `Sitemap ${sitemapIndex} was destroyed before it was fully written`
+        ),
+        { code: 'ERR_STREAM_PREMATURE_CLOSE' }
+      );
+
+    // A sitemap can be destroyed after it has taken its last item but before
+    // the target has read all of it. pipe() then never ends the target, so
+    // waiting for the target to finish would hang.
+    sitemap.once('close', () => {
+      if (target?.writableEnded === false && sitemap.readableEnded === false) {
+        this.destroy(destroyedEarly());
+      }
+    });
+
     // Watch both streams from the start, not only while closing, so a target
     // that fails or goes away mid-sitemap stops this stream instead of
     // leaving a write waiting for 'drain' or crashing on an unhandled error.
@@ -495,12 +512,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       // complete.
       for (const stream of [sitemap, target]) {
         if (stream?.writableFinished === false) {
-          throw Object.assign(
-            new Error(
-              `Sitemap ${sitemapIndex} was destroyed before it was fully written`
-            ),
-            { code: 'ERR_STREAM_PREMATURE_CLOSE' }
-          );
+          throw destroyedEarly();
         }
       }
     });

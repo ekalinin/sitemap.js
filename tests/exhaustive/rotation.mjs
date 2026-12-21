@@ -41,11 +41,7 @@ const LIMIT_VALUES = [1, 2, 3, 1.5, 2.5, 0, 0.5, -1, 50001, Infinity, NaN];
 const LIMIT_ITEMS = 7;
 
 // Violations, as "property | fault", that the current code is known to have.
-const KNOWN_FINDINGS = [
-  // Destroying a SitemapStream that has taken its last entry, but still has
-  // XML to pass on to a slow file, leaves that file waiting for end() forever.
-  'no-hang | SitemapStream destroyed after finish',
-];
+const KNOWN_FINDINGS = [];
 
 // Limits that the current code is known to mishandle. Reported on every run,
 // with exit code 2. Remove an entry once the code rejects or honors it.
@@ -103,6 +99,12 @@ const VARIANTS = [
     find: 'finishedBoth.catch((err) => this.destroy(err));',
     replace: '',
     expect: ['no-crash'],
+  },
+  {
+    name: 'a sitemap destroyed before its file has all of it goes unnoticed',
+    find: 'this.destroy(destroyedEarly());',
+    replace: '',
+    expect: ['no-hang'],
   },
   {
     name: 'a full sitemap does not slow the caller down',

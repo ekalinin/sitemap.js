@@ -63,6 +63,9 @@
 - `SitemapAndIndexStream` fails with `ERR_STREAM_PREMATURE_CLOSE` when a
   sitemap's write stream is destroyed after `end()` but before its data is
   written. It used to report success and leave an empty or truncated file.
+- `SitemapAndIndexStream` fails with `ERR_STREAM_PREMATURE_CLOSE` when a
+  `SitemapStream` is destroyed after `'finish'` but before its write stream has
+  received all of the XML. It used to never end.
 - `lineSeparatedURLsToSitemapOptions`, `ReadlineStream` and `mergeStreams` fail
   with the error of an input that fails, such as a missing file. The error used
   to crash the process, even if the caller handled errors on the returned
