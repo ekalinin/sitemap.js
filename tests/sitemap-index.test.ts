@@ -21,6 +21,7 @@ import { promisify } from 'node:util';
 import { ErrorLevel, type IndexItem } from '../dist/lib/types.js';
 
 const finished = promisify(finishedCallback);
+type SitemapWrite = (item: string, cb: (err?: Error | null) => void) => void;
 
 const xmlDef = '<?xml version="1.0" encoding="UTF-8"?>';
 
@@ -1012,6 +1013,27 @@ describe('sitemapAndIndex', () => {
         assert.equal(target?.destroyed, true);
       }
     );
+
+    it('reports an error from a sitemap that it has finished with', async () => {
+      const sitemaps: SitemapStream[] = [];
+      const sms = new SitemapAndIndexStream({
+        limit: 1,
+        getSitemapStream: (i) => {
+          const sitemap = new SitemapStream();
+          sitemaps.push(sitemap);
+          const file = sitemap.pipe(createWriteStream(devNull));
+          return [`https://example.com/sitemap-${i}.xml`, sitemap, file];
+        },
+      });
+      const failed = assert.rejects(finished(sms.resume()), /late failure/);
+      sms.write('https://example.com/a');
+      await promisify(sms.write.bind(sms) as SitemapWrite)(
+        'https://example.com/b'
+      );
+      assert.strictEqual(sitemaps.length, 2);
+      sitemaps[0].emit('error', new Error('late failure'));
+      await failed;
+    });
 
     it('removes its listeners from each write stream once it has finished', async () => {
       const targets: WriteStream[] = [];
