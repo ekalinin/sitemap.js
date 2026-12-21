@@ -77,23 +77,16 @@ export const LIMITS = {
  */
 export const DEFAULT_SITEMAP_ITEM_LIMIT = 45000;
 
-/** Default most seconds that one `serveSitemap` generation can take */
 export const DEFAULT_GENERATION_TIMEOUT = 600;
 
-/**
- * Characters of sitemap output to join into one chunk before gzip.
- * @see joinChunks in utils.ts
- */
 export const GZIP_INPUT_CHUNK_LENGTH = 64 * 1024;
 
-/** @see https://www.w3.org/TR/xml/#charsets */
 export const INVALID_XML_CHARS_REGEX =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
 
 export const MAX_CODE_POINT = 0x10ffff;
 
-/** Characters of a rejected URL to repeat in an error message */
 export const MAX_SHOWN_URL_LENGTH = 100;
 
 export const NAMESPACES = {

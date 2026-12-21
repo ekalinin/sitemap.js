@@ -478,7 +478,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     }
   }
 
-  /** Check a yes/no value, reporting it if it is invalid */
   private isYesNo(field: string, value: string): value is EnumYesNo {
     if (isValidYesNo(value)) {
       return true;

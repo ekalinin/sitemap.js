@@ -38,14 +38,6 @@ import { EnumYesNo } from './types.js';
 import { GZIP_INPUT_CHUNK_LENGTH, LIMITS } from './constants.js';
 import { validateURL } from './validation.js';
 
-/**
- * XML defines CDATA sections as ordinary character data, so wire both the SAX
- * `text` and `cdata` events to `append`. Character data is joined, trimmed and
- * handed to `onText` once at the next tag boundary, attributed to the innermost
- * open element (which is not the last opened tag once a child has closed).
- * An element whose character data exceeds LIMITS.MAX_PARSER_CHAR_DATA_LENGTH is
- * dropped and reported through `onOverflow` to bound memory use.
- */
 export function createCharDataBuffer({
   onText,
   onOverflow,
@@ -91,10 +83,6 @@ export function createCharDataBuffer({
   };
 }
 
-/**
- * Destroys `dest` with the error of a source that fails, calls `onEnd` when
- * every source has ended, and closes the unfinished ones when `dest` closes.
- */
 function followSources(
   dest: Readable,
   sources: Readable[],
@@ -126,11 +114,6 @@ function followSources(
   });
 }
 
-/**
- * Pipes every source into `dest` and returns `dest`. For a function that
- * returns a stream: `pipeline()` keeps an `'error'` listener on its last
- * stream, so returning that one would hide errors the caller doesn't handle.
- */
 export function pipeInto<T extends Duplex>(dest: T, ...sources: Readable[]): T {
   if (sources.length === 0) {
     dest.end();
@@ -218,10 +201,6 @@ export function lineSeparatedURLsToSitemapOptions(
   );
 }
 
-/**
- * Returns `err` if it is an Error, or wraps it in one, for passing a caught
- * value to a stream callback
- */
 export function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
@@ -236,10 +215,6 @@ function boolToYESNO(bool?: boolean | EnumYesNo): EnumYesNo | undefined {
   return bool;
 }
 
-/**
- * Converts a numeric string priority, such as `'0.5'`, to a number. Returns
- * any other value unchanged, for validateSMIOptions to report.
- */
 function toPriority(priority: number | string): number {
   if (
     typeof priority === 'string' &&
@@ -396,11 +371,6 @@ export function normalizeURL(
   return smi;
 }
 
-/**
- * Joins string chunks until they reach GZIP_INPUT_CHUNK_LENGTH, then passes
- * them on as one. The last chunk can be shorter. Takes strings only: joining
- * Buffers this way would corrupt a character split across two of them.
- */
 export function joinChunks(): Transform {
   let pending = '';
   return new Transform({
@@ -421,24 +391,10 @@ export function joinChunks(): Transform {
   });
 }
 
-/**
- * Returns the streams that gzip the output of a stream of strings, to spread
- * into a `pipeline()`. Each chunk written to gzip costs a round trip to the
- * thread pool, and the library's streams emit at least one chunk per entry, so
- * the chunks are joined first.
- */
 export function createGzipStreams(): [Transform, Gzip] {
   return [joinChunks(), createGzip()];
 }
 
-/**
- * Connects a sitemap to the stream that writes its file, through gzip when
- * `gzip` is true. Uses `pipeline()`, which destroys every stream when one
- * fails, so a gzip failure also fails `writeStream`, which
- * `SitemapAndIndexStream` watches.
- *
- * @param onError - Called with the error if the pipeline fails.
- */
 export function pipeSitemapToFile(
   sitemap: Readable,
   writeStream: Writable,
@@ -455,13 +411,6 @@ export function pipeSitemapToFile(
   });
 }
 
-/**
- * Walks up from `fromDir` to the filesystem root and returns the first path
- * where `relativePath` exists, or undefined if there is none.
- *
- * Used to find files that ship with the package (`package.json`, the schema)
- * from a module's own directory, whatever the build's output layout.
- */
 export function findUp(
   relativePath: string,
   fromDir: string
@@ -480,15 +429,6 @@ export function findUp(
   }
 }
 
-/**
- * Opens sitemap number `index` as a file, for a `SitemapAndIndexStream`
- * `getSitemapStream` callback: names it `sitemap-N.xml` (`.xml.gz` when
- * gzipped), builds its URL, checks the URL before creating the file so a URL
- * the index would reject leaves no empty file behind, and pipes `sitemap` into
- * it.
- *
- * @returns the `[url, sitemap, writeStream]` tuple `getSitemapStream` returns
- */
 export function openSitemapFile<S extends Readable>(
   index: number,
   sitemap: S,
@@ -503,10 +443,6 @@ export function openSitemapFile<S extends Readable>(
   return [url, sitemap, writeStream];
 }
 
-/**
- * Message text of a caught value, for embedding in a wrapping error's message.
- * @param err - anything caught by a `catch` clause
- */
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }

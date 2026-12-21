@@ -4,18 +4,6 @@ import { execFile } from 'node:child_process';
 import { XMLLintUnavailable } from './errors.js';
 import { findUp } from './utils.js';
 
-/**
- * Finds `schema/all.xsd`, which ships with this package.
- *
- * Walks up from this module's own directory rather than `process.cwd()`, so
- * the lookup works however the code is run: from source (`lib/xmllint.ts`),
- * from the build (`dist/lib/xmllint.js`), or installed as a dependency
- * (`node_modules/sitemap/dist/lib/xmllint.js`), whatever the caller's working
- * directory is. `cli.ts` finds `package.json` the same way.
- *
- * @throws {Error} if the schema is not found
- * @returns {string} the path to `all.xsd`
- */
 function findSchema(): string {
   const schema = findUp('schema/all.xsd', import.meta.dirname);
   if (!schema) {

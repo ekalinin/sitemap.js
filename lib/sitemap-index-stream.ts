@@ -94,7 +94,6 @@ export class SitemapIndexStream extends Transform {
     this.xslUrl = opts.xslUrl;
   }
 
-  /** Log a warning unless the current level is SILENT */
   private warn(...message: Parameters<Console['log']>): void {
     if (this.level !== ErrorLevel.SILENT) {
       this.logger('warn', ...message);
@@ -283,11 +282,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
   private itemsWritten: number;
   private getSitemapStream: getSitemapStreamFunc;
   private limit: number;
-  /**
-   * The open sitemap, its pipe target, if any, and a promise that settles
-   * once both have finished. The promise rejects if either errors or is
-   * destroyed first.
-   */
   private current?: {
     sitemap: SitemapStream;
     target?: WriteStream;
@@ -345,11 +339,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     this.closeCurrentSitemap().then(startNextSitemap, callback);
   }
 
-  /**
-   * Ends the current sitemap and waits until it and its pipe target, if any,
-   * have finished, so each sitemap file is fully written before the next one
-   * starts. Rejects if either stream errors or is destroyed before finishing.
-   */
   private async closeCurrentSitemap(): Promise<void> {
     const current = this.current;
     if (!current) {
@@ -403,12 +392,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       .catch(cb);
   }
 
-  /**
-   * Asks `getSitemapStream` for the next sitemap, adds it to the index and
-   * makes it current. Throws if the callback throws or returns an invalid
-   * tuple, or if the index rejects the sitemap's index item, after destroying
-   * any streams the callback returned.
-   */
   private createSitemap(encoding: string): SitemapStream {
     const sitemapIndex = this.itemsWritten / this.limit;
     let result: ReturnType<getSitemapStreamFunc>;
@@ -467,11 +450,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     return sitemap;
   }
 
-  /**
-   * Validates the rest of the tuple `getSitemapStream` returned and adds the
-   * index item to the index. Throws if any element is invalid, or if the
-   * index rejects the index item.
-   */
   private addToIndex(
     idxItem: IndexItem | string,
     sitemap: SitemapStream,

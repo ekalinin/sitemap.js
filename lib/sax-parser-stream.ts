@@ -11,16 +11,6 @@ import { LIMITS } from './constants.js';
 import { createCharDataBuffer } from './utils.js';
 import { resolveLogger } from './logger.js';
 
-/**
- * Shared plumbing for the XML parser streams: sax setup, character-data
- * buffering, error collection, backpressure, and the entry cap. Subclasses
- * supply tag semantics through the `on*` hooks and hand each finished
- * entry to `emitEntry`.
- *
- * Emits `'maxEntriesExceeded'` (with the cap) once, when the first entry past
- * `maxEntries` is seen. If nothing listens for that event, the stream logs the
- * overflow through its logger instead.
- */
 export abstract class SaxParserStream<T> extends Transform {
   level: ErrorLevel;
   logger: Logger;
@@ -102,16 +92,11 @@ export abstract class SaxParserStream<T> extends Transform {
     return this.errors[0] ?? null;
   }
 
-  /** Called for every opening tag, after unknown tags have been reported */
   protected onOpenTag(tag: QualifiedTag): void {}
-  /** Called once per element with its joined, trimmed character data */
   protected abstract onCharData(tag: string, text: string): void;
-  /** Called for each attribute of the tag currently being opened */
   protected abstract onAttribute(tag: string, attr: QualifiedAttribute): void;
-  /** Called for every closing tag, after its character data is handled */
   protected abstract onCloseTag(tag: string): void;
 
-  /** Count a finished entry and push it, unless it is past the entry cap */
   protected emitEntry(item: T): void {
     this.entryCount++;
     if (this.entryCount > this.maxEntries) {
@@ -142,10 +127,6 @@ export abstract class SaxParserStream<T> extends Transform {
     }
   }
 
-  /**
-   * Tell sax the document has ended, so a truncated document (an unclosed
-   * element) fails the stream like any other malformed XML.
-   */
   _flush(callback: TransformCallback): void {
     if (this.entryCount > this.maxEntries) {
       callback();
@@ -159,13 +140,11 @@ export abstract class SaxParserStream<T> extends Transform {
     }
   }
 
-  /** Log a message and record it as a parse error, with the same text */
   protected report(level: Parameters<Logger>[0], msg: string): void {
     this.logger(level, msg);
     this.err(msg);
   }
 
-  /** Record a parse error, keeping at most LIMITS.MAX_PARSER_ERRORS */
   protected err(msg: string): void {
     this.errorCount++;
     if (this.errors.length < LIMITS.MAX_PARSER_ERRORS) {
@@ -174,15 +153,6 @@ export abstract class SaxParserStream<T> extends Transform {
   }
 }
 
-/**
- * Pipe `xml` through `parser` and resolve with every entry it emits. Rejects
- * if either stream fails.
- *
- * Entries past the parser's cap are dropped, so once the cap is crossed this
- * stops reading `xml` and destroys it instead of parsing the rest (BB-05).
- * `onOverflow` then picks the outcome: return an Error to reject with it, or
- * nothing to resolve with the entries emitted before the cap.
- */
 export function collectEntries<T>(
   xml: Readable,
   parser: SaxParserStream<T>,

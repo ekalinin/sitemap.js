@@ -11,13 +11,10 @@ import { ErrorLevel } from './types.js';
 import type { ServeSitemapOptions, SitemapHandler } from './types.js';
 import { validateSeconds } from './validation.js';
 
-/** Most seconds to wait before trying again after a refresh fails */
 const MAX_RETRY_DELAY = 60;
 
-/** The longest delay a Node.js timer takes, in milliseconds */
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
-/** How many copies to look in when something else deletes the files */
 const MAX_OPEN_ATTEMPTS = 3;
 
 const ACCEPTS_GZIP = /\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))/i;
@@ -28,7 +25,6 @@ const CLIENT_LEFT = new Set<string | undefined>([
   'EPIPE',
 ]);
 
-/** Temporary folders to delete when the process exits */
 const foldersToDelete = new Set<string>();
 
 async function makeTemporaryFolder(): Promise<string> {
@@ -44,12 +40,9 @@ async function makeTemporaryFolder(): Promise<string> {
   return folder;
 }
 
-/** One complete generated sitemap on disk */
 interface Copy {
   dir: string;
-  /** The gzipped files in `dir` */
   names: Set<string>;
-  /** When to replace it, in milliseconds since the epoch */
   expires: number;
 }
 
