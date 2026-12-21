@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -145,6 +146,8 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const systemError = (code) => Object.assign(new Error(code), { code });
 
 let escaped = [];
+// These handlers also swallow an error that ends this script early.
+process.exitCode = 1;
 process.on('uncaughtException', (err) => escaped.push(err));
 process.on('unhandledRejection', (err) => escaped.push(err));
 
@@ -518,7 +521,7 @@ class World {
       this.probe();
     if (Object.keys(unknown).length) {
       throw new Error(
-        `serveSitemap() keeps ${Object.keys(unknown)} between requests. Add it to key() in tests/exhaustive/serving.mjs, then run that with --no-merge.`
+        `serveSitemap() keeps ${Object.keys(unknown)} between requests. Add it to key() in tests/exhaustive/serving.mjs, then run that with --no-merge. If it never changes, add it to CONSTANTS there instead.`
       );
     }
     const copy = (c) => c && [c.dir, [...c.names], c.expires - this.now];
@@ -874,7 +877,50 @@ const NO_STAND_IN = [
   'node:stream/promises',
 ];
 
-const LASTING_VARIABLE = /^ {4}(?:let|const(?= \w+ = (?:new |\[|\{))) (\w+)/gm;
+// Everything else that serveSitemap() or its module declares counts as state.
+const CONSTANTS = [
+  'MAX_RETRY_DELAY',
+  'MAX_TIMER_DELAY',
+  'MAX_OPEN_ATTEMPTS',
+  'ACCEPTS_GZIP',
+  'CLIENT_LEFT',
+  // Read only when the process exits
+  'foldersToDelete',
+  'entries',
+  'maxAge',
+  'timeout',
+  'basePath',
+  'logger',
+  'generate',
+  'refresh',
+  'getCopy',
+  'openFile',
+];
+
+function lastingVariables(source) {
+  const file = ts.createSourceFile(TARGET, source, ts.ScriptTarget.Latest);
+  const handler = file.statements.find(
+    (node) =>
+      ts.isFunctionDeclaration(node) && node.name?.text === 'serveSitemap'
+  );
+  if (!handler) {
+    throw new Error(
+      `dist/${TARGET} no longer declares function serveSitemap(). Update lastingVariables() in tests/exhaustive/serving.mjs.`
+    );
+  }
+  const names = (name) =>
+    ts.isIdentifier(name)
+      ? [name.text]
+      : name.elements.flatMap((e) => (e.name ? names(e.name) : []));
+  return [...file.statements, ...handler.body.statements]
+    .filter(ts.isVariableStatement)
+    .flatMap(({ declarationList }) => {
+      const isConst = declarationList.flags & ts.NodeFlags.Const;
+      return declarationList.declarations
+        .flatMap((declaration) => names(declaration.name))
+        .filter((name) => !isConst || !CONSTANTS.includes(name));
+    });
+}
 
 async function load(tmp, name, variant) {
   const dir = path.join(tmp, name);
@@ -886,7 +932,7 @@ async function load(tmp, name, variant) {
       source = replaceOnce(source, variant.find, variant.replace);
       if (source === undefined) return undefined;
     }
-    const lasting = [...source.matchAll(LASTING_VARIABLE)].map((m) => m[1]);
+    const lasting = file === TARGET ? lastingVariables(source) : [];
     for (const [find, replace] of edits) {
       source = replaceOnce(
         source,
@@ -1002,10 +1048,11 @@ process.setMaxListeners(0);
 // Inside node_modules so that the copies resolve dependencies and stay out of
 // git.
 const cache = path.join(ROOT, 'node_modules/.cache');
-await fs.mkdir(cache, { recursive: true });
-const tmp = await fs.mkdtemp(path.join(cache, 'verify-serving-'));
+let tmp;
 let code = 0;
 try {
+  await fs.mkdir(cache, { recursive: true });
+  tmp = await fs.mkdtemp(path.join(cache, 'verify-serving-'));
   if (only === '--no-merge') {
     code = await checkMerging(await load(tmp, 'code'));
   } else {
@@ -1018,6 +1065,6 @@ try {
 } finally {
   Date.now = realNow;
   AbortSignal.timeout = realTimeout;
-  await fs.rm(tmp, { recursive: true, force: true });
+  if (tmp) await fs.rm(tmp, { recursive: true, force: true });
 }
 process.exit(code);

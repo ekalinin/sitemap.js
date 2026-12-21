@@ -14,6 +14,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 import { assertWellFormedWriterOutput } from './strict-xml.mjs';
 
 const ROOT = path.resolve(
@@ -1186,9 +1187,26 @@ const GROUPS = {
 
 const load = (dir) => import(pathToFileURL(path.join(dir, 'index.js')).href);
 
+function loadsModules(source) {
+  const visit = (node) =>
+    ts.isImportDeclaration(node) ||
+    (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined) ||
+    (ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword) ||
+    (ts.isIdentifier(node) &&
+      ['require', 'createRequire', 'getBuiltinModule'].includes(node.text)) ||
+    ts.forEachChild(node, visit) === true;
+  return visit(
+    ts.createSourceFile('judge.mjs', source, ts.ScriptTarget.Latest)
+  );
+}
+
 async function checkCode(lib) {
-  const judge = await fs.readFile(new URL('strict-xml.mjs', import.meta.url));
-  if (/^\s*import\b|\brequire\(/m.test(judge)) {
+  const judge = await fs.readFile(
+    new URL('strict-xml.mjs', import.meta.url),
+    'utf8'
+  );
+  if (loadsModules(judge)) {
     throw new Error(
       'strict-xml.mjs judges the XML that lib/ writes, so it must not import anything, or a bug shared with lib/ or sax would pass.'
     );
