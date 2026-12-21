@@ -569,6 +569,30 @@ describe('sitemapAndIndex', () => {
       await assert.rejects(finished(sms), /write failed/);
     });
 
+    for (const autoClose of [true, false]) {
+      it(
+        `reports why a target failed when the caller then destroys the sitemap (autoClose: ${autoClose})`,
+        { timeout: 2000 },
+        async () => {
+          const sms = new SitemapAndIndexStream({
+            getSitemapStream: () => {
+              const sm = new SitemapStream();
+              const ws = createWriteStream(
+                join(tmpdir(), 'no-such-folder', 'sitemap-0.xml'),
+                { autoClose }
+              );
+              ws.on('error', () => sm.destroy());
+              sm.pipe(ws);
+              return ['https://example.com/sitemap-0.xml', sm, ws];
+            },
+          });
+          sms.resume();
+          sms.write({ url: 'https://example.com/a' });
+          await assert.rejects(finished(sms), { syscall: 'open' });
+        }
+      );
+    }
+
     // SitemapStream reports a bad item through its 'error' event, not by
     // throwing from write(), so this covers the asynchronous path.
     it(

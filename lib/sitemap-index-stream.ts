@@ -492,12 +492,13 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
 
     // A sitemap can be destroyed after it has taken its last item but before
     // the target has read all of it. pipe() then never ends the target, so
-    // waiting for the target to finish would hang. If the target is already
-    // destroyed, finished() below reports why.
+    // waiting for the target to finish would hang. If the target has already
+    // failed or been destroyed, finished() below reports why.
     sitemap.once('close', () => {
       if (
         target?.writableEnded === false &&
         !target.destroyed &&
+        !target.errored &&
         sitemap.readableEnded === false
       ) {
         this.destroy(destroyedEarly());
