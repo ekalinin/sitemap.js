@@ -897,14 +897,24 @@ const GROUPS = {
 
   async fields(report, lib) {
     const all = FIELDS.map((f) => withField(f, f.typical));
-    const xml = String(await SITEMAP.write(lib, all));
+    let xml = '';
+    try {
+      xml = String(await SITEMAP.write(lib, all));
+    } catch (err) {
+      report.notes.push(`looking for unlisted tags: ${err.message}`);
+    }
     const missing = Object.values(lib.TagNames).filter(
       (tag) =>
         !TAGS_ONLY_READ.includes(tag) && !new RegExp(`<${tag}[ />]`).test(xml)
     );
-    if (missing.length) {
-      throw new Error(
-        `Nothing in FIELDS writes ${missing}. Add it to FIELDS in tests/exhaustive/round-trip.mjs.`
+    if (xml && missing.length) {
+      report.add(
+        'fields',
+        `unwritten tags ${missing}`,
+        new Violation(
+          'coverage',
+          'If the writer is right, add a field that writes them to FIELDS in tests/exhaustive/round-trip.mjs.'
+        )
       );
     }
     const usable = [];

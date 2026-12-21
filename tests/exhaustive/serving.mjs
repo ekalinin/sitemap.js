@@ -24,6 +24,10 @@ const WRITER = 'lib/sitemap-write.js';
 
 const MAX_AGE = 100;
 
+// 'crawl' requests /sitemap.xml and then the last sitemap that it lists, the
+// first to disappear when the site shrinks. 'visit' requests /sitemap.xml.
+// `ages` is how many times maxAge can pass, `sizes` the page counts that
+// entries() can return, and `faults` the failures that one run can contain.
 const CONFIGS = [
   { clients: ['crawl', 'visit', 'visit'], ages: 2, sizes: [1, 3], faults: 0 },
   { clients: ['crawl', 'visit'], ages: 2, sizes: [1, 3], faults: 1 },
@@ -521,10 +525,19 @@ class World {
       this.probe();
     if (Object.keys(unknown).length) {
       throw new Error(
-        `serveSitemap() keeps ${Object.keys(unknown)} between requests. Add it to key() in tests/exhaustive/serving.mjs, then run that with --no-merge. If it never changes, add it to CONSTANTS there instead.`
+        `serveSitemap() keeps ${Object.keys(unknown)} between requests. Add it to key() in tests/exhaustive/serving.mjs, then run that with --no-merge. If it never changes, add it to NOT_STATE there instead.`
       );
     }
-    const copy = (c) => c && [c.dir, [...c.names], c.expires - this.now];
+    const copy = (c) => {
+      if (!c) return c;
+      const { dir, names, expires, ...others } = c;
+      if (Object.keys(others).length) {
+        throw new Error(
+          `Each copy keeps ${Object.keys(others)}. Add it to key() in tests/exhaustive/serving.mjs, then run that with --no-merge.`
+        );
+      }
+      return [dir, [...names], expires - this.now];
+    };
     const active = this.clients.filter((c) => !c.done);
     const oldest = Math.max(
       0,
@@ -875,10 +888,48 @@ const NO_STAND_IN = [
   'node:path',
   'node:stream',
   'node:stream/promises',
+  './constants.js',
+  './logger.js',
+  './sitemap-index-stream.js',
+  './sitemap-stream.js',
+  './sitemap-write.js',
+  './types.js',
+  './validation.js',
+];
+const OUTSIDE_GLOBALS = [
+  'createRequire',
+  'fetch',
+  'getBuiltinModule',
+  'performance',
+  'setImmediate',
+  'setInterval',
+  'setTimeout',
 ];
 
+function reachesOutside(source) {
+  const found = [];
+  const visit = (node) => {
+    if (
+      ts.isImportDeclaration(node) ||
+      (ts.isExportDeclaration(node) && node.moduleSpecifier)
+    ) {
+      found.push(node.moduleSpecifier.text);
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword
+    ) {
+      found.push('import()');
+    } else if (ts.isIdentifier(node) && OUTSIDE_GLOBALS.includes(node.text)) {
+      found.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(TARGET, source, ts.ScriptTarget.Latest));
+  return found.filter((name) => !NO_STAND_IN.includes(name));
+}
+
 // Everything else that serveSitemap() or its module declares counts as state.
-const CONSTANTS = [
+const NOT_STATE = [
   'MAX_RETRY_DELAY',
   'MAX_TIMER_DELAY',
   'MAX_OPEN_ATTEMPTS',
@@ -897,13 +948,13 @@ const CONSTANTS = [
   'openFile',
 ];
 
-function lastingVariables(source) {
-  const file = ts.createSourceFile(TARGET, source, ts.ScriptTarget.Latest);
+function lastingVariables(name, source) {
+  const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest);
   const handler = file.statements.find(
     (node) =>
       ts.isFunctionDeclaration(node) && node.name?.text === 'serveSitemap'
   );
-  if (!handler) {
+  if (!handler && name === TARGET) {
     throw new Error(
       `dist/${TARGET} no longer declares function serveSitemap(). Update lastingVariables() in tests/exhaustive/serving.mjs.`
     );
@@ -912,13 +963,13 @@ function lastingVariables(source) {
     ts.isIdentifier(name)
       ? [name.text]
       : name.elements.flatMap((e) => (e.name ? names(e.name) : []));
-  return [...file.statements, ...handler.body.statements]
+  return [...file.statements, ...(handler?.body.statements ?? [])]
     .filter(ts.isVariableStatement)
     .flatMap(({ declarationList }) => {
       const isConst = declarationList.flags & ts.NodeFlags.Const;
       return declarationList.declarations
         .flatMap((declaration) => names(declaration.name))
-        .filter((name) => !isConst || !CONSTANTS.includes(name));
+        .filter((name) => !isConst || !NOT_STATE.includes(name));
     });
 }
 
@@ -932,7 +983,12 @@ async function load(tmp, name, variant) {
       source = replaceOnce(source, variant.find, variant.replace);
       if (source === undefined) return undefined;
     }
-    const lasting = file === TARGET ? lastingVariables(source) : [];
+    const lasting = lastingVariables(file, source);
+    if (file === WRITER && lasting.length) {
+      throw new Error(
+        `dist/${file} keeps ${lasting} between requests, and key() in tests/exhaustive/serving.mjs can't see it. Keep it in serveSitemap() instead, or add it to NOT_STATE if it never changes.`
+      );
+    }
     for (const [find, replace] of edits) {
       source = replaceOnce(
         source,
@@ -945,12 +1001,10 @@ async function load(tmp, name, variant) {
         );
       }
     }
-    const left = [...source.matchAll(/^import .* from '(node:[\w/]+)'/gm)]
-      .map((m) => m[1])
-      .filter((name) => !NO_STAND_IN.includes(name));
+    const left = reachesOutside(source);
     if (left.length) {
       throw new Error(
-        `dist/${file} imports ${left}, which can reach the disk, clock, or network. Add a stand-in to STAND_INS in tests/exhaustive/serving.mjs, or add it to NO_STAND_IN.`
+        `dist/${file} uses ${left}, which can reach the disk, clock, or network. Add a stand-in to STAND_INS in tests/exhaustive/serving.mjs, or add it to NO_STAND_IN.`
       );
     }
     await fs.writeFile(path.join(dir, file), source);

@@ -17,6 +17,8 @@ const ROOT = path.resolve(
 const DIST = path.join(ROOT, 'dist');
 const TARGET = 'lib/sitemap-index-stream.js';
 
+// `faults` is how many failures one run may contain. Not covered: a wait for
+// 'drain', because write() returns true at both of these high-water marks.
 const CONFIGS = [];
 for (const faults of [0, 1]) {
   for (const items of [0, 1, 2, 3, 4]) {
@@ -28,6 +30,7 @@ for (const faults of [0, 1]) {
   }
 }
 
+// The constructor must either reject a limit or honor it.
 const LIMIT_VALUES = [1, 2, 3, 1.5, 2.5, 0, 0.5, -1, 50001, Infinity, NaN];
 const LIMIT_ITEMS = 7;
 
