@@ -62,7 +62,7 @@ export abstract class SaxParserStream<T> extends Transform {
       trim: false,
     });
 
-    // Per ADR 0001, CDATA sections are ordinary character data: both SAX
+    // XML defines CDATA sections as ordinary character data, so both SAX
     // events append to one buffer, which hands the joined value for an
     // element to onCharData.
     const charData = createCharDataBuffer({

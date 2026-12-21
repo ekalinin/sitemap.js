@@ -385,7 +385,7 @@ base class, so they report errors and cap entries the same way.
   in every tag. Previously only the 8 tags from issue #445 (`loc`, `image:loc`,
   `video:title`, `video:description`, `news:name`, `news:title`,
   `image:caption`, `image:title`) accepted CDATA; content in any other tag was
-  logged as unhandled. See `docs/adr/0001-cdata-is-character-data.md`.
+  logged as unhandled.
 - `xmlLint()` no longer probes for the binary with `which`, which is not a
   command on Windows and made validation report `XMLLintUnavailable` there even
   when xmllint was installed. A missing binary is now detected via `ENOENT` from

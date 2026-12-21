@@ -1,10 +1,13 @@
 // Bounded, exhaustive check of sitemap rotation in SitemapAndIndexStream.
 // Runs the compiled code in dist/ under every order of outside events within
-// the bounds in CONFIGS. See SKILL.md for the properties and the scope.
+// the bounds in CONFIGS. One step is one outside event plus everything Node.js
+// runs before the next setImmediate. Run `npm run build` first.
 //
-//   node check.mjs              check the code, then the broken variants
-//   node check.mjs --code       check the code only
-//   node check.mjs --variants   check only that each broken variant fails
+//   --code       check the code only
+//   --variants   check only that each broken variant fails
+//
+// Not covered: calls made in the middle of a step, two faults in one run, and
+// streams between the sitemap and the write stream, such as createGzip().
 import { createWriteStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../..'
+  '../..'
 );
 const DIST = path.join(ROOT, 'dist');
 const TARGET = 'lib/sitemap-index-stream.js';
@@ -43,8 +46,9 @@ const KNOWN_FINDINGS = [];
 // with exit code 2. Remove an entry once the code rejects or honors it.
 const KNOWN_LIMIT_FINDINGS = [];
 
-// Each variant breaks one step of the protocol. `find` must occur exactly once
-// in the compiled file, so a variant that no longer applies fails loudly.
+// Each variant breaks one step of the protocol. Add one for each new step that
+// a mistake could break. `find` must occur exactly once in the compiled file, so
+// a variant that no longer applies fails loudly.
 const VARIANTS = [
   {
     name: 'rotation does not wait for the closing sitemap to finish',

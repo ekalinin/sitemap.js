@@ -112,6 +112,11 @@ export const INVALID_XML_CHARS_REGEX =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
 
+export const MAX_CODE_POINT = 0x10ffff;
+
+/** Characters of a rejected URL to repeat in an error message */
+export const MAX_SHOWN_URL_LENGTH = 100;
+
 export const NAMESPACES = {
   news: 'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"',
   xhtml: 'xmlns:xhtml="http://www.w3.org/1999/xhtml"',

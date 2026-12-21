@@ -55,6 +55,7 @@ import type {
 import {
   INVALID_XML_CHARS_REGEX,
   LIMITS,
+  MAX_CODE_POINT,
   NAMESPACE_PREFIXES,
 } from './constants.js';
 import { defaultLogger, loggingErrorHandler } from './logger.js';
@@ -573,7 +574,9 @@ export function validateXSLUrl(xslUrl: string): void {
 const xmlReference = /&(?:amp|lt|gt|apos|quot|#(\d+)|#x([\da-fA-F]+));/g;
 
 function isXMLCodePoint(code: number): boolean {
-  return code <= 0x10ffff && !hasInvalidXMLChars(String.fromCodePoint(code));
+  return (
+    code <= MAX_CODE_POINT && !hasInvalidXMLChars(String.fromCodePoint(code))
+  );
 }
 
 function hasInvalidCharReference(value: string): boolean {
@@ -799,11 +802,11 @@ export function validateSMIOptions(
         errorHandler(new InvalidVideoFormat(url), level);
       }
 
-      if (vid.title.length > 100) {
+      if (vid.title.length > LIMITS.MAX_VIDEO_TITLE_LENGTH) {
         errorHandler(new InvalidVideoTitle(url, vid.title.length), level);
       }
 
-      if (vid.description.length > 2048) {
+      if (vid.description.length > LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH) {
         errorHandler(
           new InvalidVideoDescription(url, vid.description.length),
           level
@@ -817,11 +820,14 @@ export function validateSMIOptions(
         errorHandler(new InvalidVideoViewCount(url, vid.view_count), level);
       }
 
-      if (vid.tag.length > 32) {
+      if (vid.tag.length > LIMITS.MAX_TAGS_PER_VIDEO) {
         errorHandler(new InvalidVideoTagCount(url, vid.tag.length), level);
       }
 
-      if (vid.category !== undefined && vid.category?.length > 256) {
+      if (
+        vid.category !== undefined &&
+        vid.category?.length > LIMITS.MAX_VIDEO_CATEGORY_LENGTH
+      ) {
         errorHandler(new InvalidVideoCategory(url, vid.category.length), level);
       }
 

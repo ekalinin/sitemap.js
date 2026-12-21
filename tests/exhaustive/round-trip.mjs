@@ -1,3 +1,19 @@
+// Checks that what SitemapStream and SitemapIndexStream write at
+// ErrorLevel.THROW is well-formed XML, and that the parsers read back the same
+// items, however the bytes are split. Runs the compiled code in dist/ on every
+// input in GROUPS. strict-xml.mjs shares no code with lib/ or sax. Run
+// `npm run build` first.
+//
+//   --code       check the code only
+//   --variants   check only that each broken variant fails
+//
+// A new field goes in FIELDS, a new limit in the `sizes` group, and a new
+// option that reaches the XML in the `options` group. Describe a change that
+// the library makes to a value on purpose in expectedItem.
+//
+// Not covered: the other error levels, the entry cap, malformed input,
+// `hostname`, `lastmodfile`, `lastmodDateOnly`, and three or more fields that
+// interact.
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -6,14 +22,20 @@ import { assertWellFormedWriterOutput } from './strict-xml.mjs';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../..'
+  '../..'
 );
 const DIST = path.join(ROOT, 'dist');
 
+// Bugs that the current code is known to have. A `key` also hides any other
+// violation that it matches, so match as little as possible.
 const KNOWN_FINDINGS = [
   {
-    name: 'SitemapStream writes page URLs that are not valid Sitemap URLs',
-    key: /^read-back \| (values \| item\.url = "(ftp|mailto):|sizes \| item\.url, characters = 2049$)/,
+    name: 'SitemapStream writes page URLs that are not http or https',
+    key: /^read-back \| values \| item\.url = "(ftp|mailto):/,
+  },
+  {
+    name: 'SitemapStream writes page URLs over 2,048 characters',
+    key: /^read-back \| sizes \| item\.url, characters = 2049$/,
   },
   {
     name: 'the parser drops dates that the writer accepts',
@@ -41,6 +63,8 @@ const KNOWN_FINDINGS = [
   },
 ];
 
+// Each variant breaks one step. Add one for each new step that a mistake could
+// break.
 const VARIANTS = [
   {
     name: 'text() does not escape "&"',
