@@ -1617,6 +1617,23 @@ describe('utils', () => {
       assert.ok(gunzipSync(zipped).equals(plain));
     });
 
+    it('gives gzip chunks of about 64 KB', async () => {
+      const spy = mock.method(Gzip.prototype, 'write');
+      try {
+        const file = new Writable({ write: (chunk, enc, next) => next() });
+        const sitemap = new SitemapStream();
+        pipeSitemapToFile(sitemap, file, true, assert.ifError);
+        Readable.from(items(20000)).pipe(sitemap);
+        await finishedP(file);
+        const sizes = spy.mock.calls.map((c) => c.arguments[0].length);
+        const small = sizes.filter((size) => size < 64 * 1024);
+        assert.ok(sizes.length > 10, `${sizes.length} chunks`);
+        assert.ok(small.length <= 1, `${small.length} small chunks`);
+      } finally {
+        spy.mock.restore();
+      }
+    });
+
     it('stops reading while the file is stalled', async () => {
       let read = 0;
       const source = Readable.from(

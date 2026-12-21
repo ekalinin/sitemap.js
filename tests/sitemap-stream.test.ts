@@ -254,6 +254,17 @@ describe('sitemap stream', () => {
     );
   });
 
+  it('fails with an Error when errorHandler throws null', async () => {
+    const sitemap = new SitemapStream({
+      level: ErrorLevel.THROW,
+      errorHandler: () => {
+        throw null;
+      },
+    });
+    sitemap.end({ url: 'https://example.com/', priority: 2 });
+    await assert.rejects(streamToPromise(sitemap), Error);
+  });
+
   it('invokes custom errorHandler', async () => {
     const source = [
       { url: '/', changefreq: 'daily' },

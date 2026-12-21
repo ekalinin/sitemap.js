@@ -1,4 +1,4 @@
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createReadStream, mkdtempSync, readFileSync } from 'node:fs';
 import {
@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { setImmediate } from 'node:timers/promises';
-import { gunzipSync } from 'node:zlib';
+import { Gzip, gunzipSync } from 'node:zlib';
 import {
   EnumChangefreq,
   ErrorLevel,
@@ -522,6 +522,27 @@ describe('writeSitemap', () => {
       name: 'InvalidPublicBasePathError',
     });
     assert.strictEqual(read, false);
+  });
+
+  it('explains how to read a file when entries is a string', async () => {
+    const entries = 'urls.txt' as unknown as string[];
+    await assert.rejects(renderSitemap({ hostname, entries }), {
+      name: 'TypeError',
+      message: /^entries must be .*, got string\. .*readLines\(\)$/,
+    });
+  });
+
+  it('gzips in chunks of about 64 KB', async () => {
+    const spy = mock.method(Gzip.prototype, 'write');
+    try {
+      await writeSitemap({ hostname, entries: paths(20000), dir, gzip: true });
+      const sizes = spy.mock.calls.map((c) => c.arguments[0].length);
+      const small = sizes.filter((size) => size < 64 * 1024);
+      assert.ok(sizes.length > 10, `${sizes.length} chunks`);
+      assert.ok(small.length <= 1, `${small.length} small chunks`);
+    } finally {
+      spy.mock.restore();
+    }
   });
 
   it('reads URLs from a file, as the docs show', async () => {
