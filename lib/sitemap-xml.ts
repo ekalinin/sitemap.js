@@ -16,6 +16,11 @@ const lt = /</g;
 const gt = />/g;
 const apos = /'/g;
 const quot = /"/g;
+// XML readers turn a raw CR (or CRLF) into LF everywhere, and a raw tab, LF or
+// CR in an attribute value into a space. Character references survive both.
+const cr = /\r/g;
+const attrWhitespace = /[\t\n\r]/g;
+const charRef = (c: string): string => `&#x${c.charCodeAt(0).toString(16)};`;
 
 /**
  * Valid XML attribute name pattern. XML names must:
@@ -58,6 +63,7 @@ function validateAttributeName(name: string): void {
  * - Escapes `&` → `&amp;` (required to prevent entity interpretation)
  * - Escapes `<` → `&lt;` (required to prevent tag injection)
  * - Escapes `>` → `&gt;` (defense-in-depth, prevents CDATA injection)
+ * - Escapes CR → `&#xd;` (a raw CR would be read back as LF)
  * - Does NOT escape `"` or `'` (not required in text content, only in attributes)
  * - Removes invalid XML Unicode characters per XML 1.0 spec
  *
@@ -88,6 +94,7 @@ export function text(txt: string): string {
     .replace(amp, '&amp;')
     .replace(lt, '&lt;')
     .replace(gt, '&gt;')
+    .replace(cr, charRef)
     .replace(INVALID_XML_CHARS_REGEX, '');
 }
 
@@ -98,6 +105,7 @@ export function text(txt: string): string {
  * - Validates attribute names to prevent injection via malformed names
  * - Escapes all attribute values with proper XML entity encoding
  * - Escapes `&`, `<`, `>`, `"`, and `'` in attribute values
+ * - Escapes tab, LF and CR, which XML readers would otherwise turn into spaces
  * - Removes invalid XML Unicode characters
  *
  * Attribute values use full escaping (including quotes) because they appear
@@ -147,6 +155,7 @@ export function otag(
       .replace(gt, '&gt;')
       .replace(apos, '&apos;')
       .replace(quot, '&quot;')
+      .replace(attrWhitespace, charRef)
       .replace(INVALID_XML_CHARS_REGEX, '');
 
     attrstr += ` ${k}="${val}"`;

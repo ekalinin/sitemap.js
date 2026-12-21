@@ -54,6 +54,11 @@
 
 ### Bug fixes
 
+- `SitemapStream` and `SitemapIndexStream` write a CR in text, and a tab, LF or
+  CR in an attribute value, as a character reference. XML readers, including
+  `parseSitemap`, used to read a raw CR back as LF and a raw tab or line break
+  in an attribute as a space, so a caption or `gallery_loc:title` with line
+  breaks came back changed.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.
