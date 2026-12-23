@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
-import { exec as execCb } from 'node:child_process';
+import { exec as execCb, execFileSync } from 'node:child_process';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
 import { hasXMLLint } from './util.ts';
@@ -36,7 +36,7 @@ describe('cli', () => {
     const { stdout } = await exec('node ./dist/cli.js --help', {
       encoding: 'utf8',
     });
-    assert.ok(stdout.length > 1);
+    assert.match(stdout, /--single-line-json[^\n]+one JSON array/);
   });
 
   it('accepts -h as an alias for --help', async () => {
@@ -354,6 +354,35 @@ describe('cli', () => {
       { encoding: 'utf8' }
     );
     assert.strictEqual(stdout + '\n', jsonxml);
+  });
+
+  it('round-trips mixed URL and JSON lines through the default --parse output', () => {
+    const cli = (input: string, ...flags: string[]) =>
+      execFileSync(process.execPath, ['./dist/cli.js', ...flags], {
+        input,
+        encoding: 'utf8',
+      });
+    const xml = cli(
+      'https://example.com/\r\n{"url":"https://example.com/news","changefreq":"daily"}\r\n'
+    );
+    const lines = cli(xml, '--parse');
+    const items = lines
+      .trimEnd()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+
+    assert.deepEqual(
+      items.map(({ url, changefreq }) => [url, changefreq]),
+      [
+        ['https://example.com/', undefined],
+        ['https://example.com/news', 'daily'],
+      ]
+    );
+    assert.equal(cli(lines), xml);
+    assert.deepEqual(
+      JSON.parse(cli(xml, '--parse', '--single-line-json')),
+      items
+    );
   });
 
   it('parses xml piped in', async () => {
