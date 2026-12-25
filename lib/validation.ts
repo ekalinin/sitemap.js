@@ -48,8 +48,16 @@ import type {
   VideoItem,
   ErrorHandler,
   LinkItem,
+  NSArgs,
+  SitemapEntries,
+  SitemapEntry,
 } from './types.js';
-import { LIMITS } from './constants.js';
+import {
+  INVALID_XML_CHARS_REGEX,
+  LIMITS,
+  MAX_CODE_POINT,
+  NAMESPACE_PREFIXES,
+} from './constants.js';
 import { defaultLogger, loggingErrorHandler } from './logger.js';
 import { isAbsolute } from 'node:path';
 
@@ -228,6 +236,63 @@ export function getURLError(
   }
 }
 
+export function isIterable(value: unknown): value is SitemapEntries {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (Symbol.asyncIterator in value || Symbol.iterator in value)
+  );
+}
+
+/**
+ * Checks one entry. Without a URL it would become the page `/undefined`.
+ *
+ * @throws {TypeError} If it isn't one URL, or an object with a `url`
+ */
+export function validateEntry(entry: unknown): asserts entry is SitemapEntry {
+  if (typeof entry === 'string') {
+    // URL parsing removes line breaks, which would join the lines of a file
+    if (!/[\r\n]/.test(entry.trim())) {
+      return;
+    }
+  } else if (
+    typeof entry === 'object' &&
+    entry !== null &&
+    'url' in entry &&
+    entry.url !== undefined &&
+    entry.url !== null
+  ) {
+    return;
+  }
+  const isFileChunk = typeof entry === 'string' || ArrayBuffer.isView(entry);
+  throw new TypeError(
+    isFileChunk
+      ? 'Each entry must be one URL, got a chunk of text or bytes. To read URLs from a file, pass (await open(path)).readLines()'
+      : `Each entry must be a URL or an object with a url, got ${entry === null ? 'null' : typeof entry}`
+  );
+}
+
+/**
+ * Checks that a value can be looped over for sitemap entries. Rejects a string,
+ * which is iterable, because a file path would become one entry per character.
+ *
+ * @throws {TypeError} If it can't
+ */
+export function validateEntries(
+  entries: unknown
+): asserts entries is SitemapEntries {
+  if (isIterable(entries)) {
+    return;
+  }
+  const hint =
+    typeof entries === 'string'
+      ? '. To read URLs from a file, pass (await open(path)).readLines()'
+      : '';
+  throw new TypeError(
+    `entries must be an array, an iterable, or a function that returns one, got ${entries === null ? 'null' : typeof entries}${hint}`
+  );
+}
+
 /**
  * Validates that a path doesn't contain path traversal sequences
  *
@@ -371,12 +436,34 @@ export function validateLimit(limit: number): void {
 }
 
 /**
+ * Validates an option that is a number of seconds
+ *
+ * @throws {RangeError} If it isn't a finite number of at least `min`
+ */
+export function validateSeconds(
+  seconds: number,
+  name: string,
+  min: number
+): void {
+  if (!Number.isFinite(seconds) || seconds < min) {
+    throw new RangeError(
+      `${name} must be a finite number of seconds, at least ${min}, got ${seconds}`
+    );
+  }
+}
+
+/**
  * Whether `n` is a valid parser entry cap: a non-negative integer, or
  * `Infinity` for no cap. Unlike validateLimit, 0 and values above the
  * sitemaps.org limit are allowed.
  */
 export function isValidMaxEntries(n: number): boolean {
   return n === Infinity || (Number.isInteger(n) && n >= 0);
+}
+
+export function hasInvalidXMLChars(value: string): boolean {
+  // search() ignores the regex's `g` flag and lastIndex, unlike test()
+  return value.search(INVALID_XML_CHARS_REGEX) !== -1;
 }
 
 /**
@@ -466,6 +553,14 @@ export function validateXSLUrl(xslUrl: string): void {
     }
   }
 
+  // new URL() accepts control characters, but XML can't contain them
+  if (hasInvalidXMLChars(xslUrl)) {
+    throw new InvalidXSLUrlError(
+      xslUrl,
+      'contains characters that XML does not allow; percent-encode them in the URL'
+    );
+  }
+
   // Reject unencoded XML special characters — these must be percent-encoded in
   // valid URLs and could break out of XML attribute context if left raw.
   if (xslUrl.includes('"') || xslUrl.includes('<') || xslUrl.includes('>')) {
@@ -474,6 +569,123 @@ export function validateXSLUrl(xslUrl: string): void {
       'contains unencoded XML special characters (" < >); percent-encode them in the URL'
     );
   }
+}
+
+const xmlReference = /&(?:amp|lt|gt|apos|quot|#(\d+)|#x([\da-fA-F]+));/g;
+
+function isXMLCodePoint(code: number): boolean {
+  return (
+    code <= MAX_CODE_POINT && !hasInvalidXMLChars(String.fromCodePoint(code))
+  );
+}
+
+function hasInvalidCharReference(value: string): boolean {
+  return [...value.matchAll(xmlReference)].some(
+    ([, dec, hex]) =>
+      (dec !== undefined && !isXMLCodePoint(Number(dec))) ||
+      (hex !== undefined && !isXMLCodePoint(parseInt(hex, 16)))
+  );
+}
+
+function hasUnescapedAmpersand(value: string): boolean {
+  return value.replace(xmlReference, '').includes('&');
+}
+
+const namespaceAttributeRegex = /^[a-zA-Z_][\w.-]*:[a-zA-Z_][\w.-]*="[^"<>]*"$/;
+
+function rejectMaliciousNamespace(ns: string): void {
+  const lowerNs = ns.toLowerCase();
+  if (
+    lowerNs.includes('<script') ||
+    lowerNs.includes('javascript:') ||
+    lowerNs.includes('data:text/html')
+  ) {
+    throw new Error(
+      `Custom namespace contains potentially malicious content: ${ns.substring(0, 50)}`
+    );
+  }
+}
+
+function rejectMalformedNamespace(ns: string): void {
+  if (!namespaceAttributeRegex.test(ns)) {
+    throw new Error(
+      `Invalid namespace format (must be prefix:name="value", e.g., xmlns:prefix="uri" or xsi:schemaLocation="..."): ${ns.substring(0, 50)}`
+    );
+  }
+  if (hasInvalidXMLChars(ns) || hasInvalidCharReference(ns)) {
+    throw new Error(
+      `Custom namespace contains characters that XML does not allow: ${ns.substring(0, 50)}`
+    );
+  }
+  if (hasUnescapedAmpersand(ns)) {
+    throw new Error(
+      `Custom namespace contains an unescaped "&" (write it as &amp;): ${ns.substring(0, 50)}`
+    );
+  }
+}
+
+function validateNamespaceUse(xmlns: NSArgs, custom: string[]): void {
+  const names = new Set(
+    NAMESPACE_PREFIXES.filter((p) => xmlns[p]).map((p) => `xmlns:${p}`)
+  );
+  for (const ns of custom) {
+    const name = ns.slice(0, ns.indexOf('='));
+    if (names.has(name)) {
+      const builtIn = NAMESPACE_PREFIXES.find(
+        (p) => xmlns[p] && name === `xmlns:${p}`
+      );
+      throw new Error(
+        `Custom namespace declares ${name} more than once` +
+          (builtIn
+            ? `; remove it, or set xmlns.${builtIn} to false to replace the built-in declaration`
+            : '')
+      );
+    }
+    names.add(name);
+  }
+  for (const name of names) {
+    const prefix = name.slice(0, name.indexOf(':'));
+    // XML itself declares these two
+    if (
+      prefix !== 'xmlns' &&
+      prefix !== 'xml' &&
+      !names.has(`xmlns:${prefix}`)
+    ) {
+      throw new Error(
+        `Custom namespace uses undeclared prefix "${prefix}" in ${name}; add xmlns:${prefix}="uri"`
+      );
+    }
+  }
+}
+
+export function validateCustomNamespaces(xmlns: NSArgs): void {
+  const custom = xmlns.custom!;
+  if (!Array.isArray(custom)) {
+    throw new Error('Custom namespaces must be an array');
+  }
+
+  if (custom.length > LIMITS.MAX_CUSTOM_NAMESPACES) {
+    throw new Error(
+      `Too many custom namespaces: ${custom.length} exceeds limit of ${LIMITS.MAX_CUSTOM_NAMESPACES}`
+    );
+  }
+
+  for (const ns of custom) {
+    if (typeof ns !== 'string' || ns.length === 0) {
+      throw new Error('Custom namespace must be a non-empty string');
+    }
+
+    if (ns.length > LIMITS.MAX_NAMESPACE_LENGTH) {
+      throw new Error(
+        `Custom namespace exceeds maximum length of ${LIMITS.MAX_NAMESPACE_LENGTH} characters: ${ns.substring(0, 50)}...`
+      );
+    }
+
+    rejectMaliciousNamespace(ns);
+    rejectMalformedNamespace(ns);
+  }
+
+  validateNamespaceUse(xmlns, custom);
 }
 
 /**
@@ -590,11 +802,11 @@ export function validateSMIOptions(
         errorHandler(new InvalidVideoFormat(url), level);
       }
 
-      if (vid.title.length > 100) {
+      if (vid.title.length > LIMITS.MAX_VIDEO_TITLE_LENGTH) {
         errorHandler(new InvalidVideoTitle(url, vid.title.length), level);
       }
 
-      if (vid.description.length > 2048) {
+      if (vid.description.length > LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH) {
         errorHandler(
           new InvalidVideoDescription(url, vid.description.length),
           level
@@ -608,11 +820,14 @@ export function validateSMIOptions(
         errorHandler(new InvalidVideoViewCount(url, vid.view_count), level);
       }
 
-      if (vid.tag.length > 32) {
+      if (vid.tag.length > LIMITS.MAX_TAGS_PER_VIDEO) {
         errorHandler(new InvalidVideoTagCount(url, vid.tag.length), level);
       }
 
-      if (vid.category !== undefined && vid.category?.length > 256) {
+      if (
+        vid.category !== undefined &&
+        vid.category?.length > LIMITS.MAX_VIDEO_CATEGORY_LENGTH
+      ) {
         errorHandler(new InvalidVideoCategory(url, vid.category.length), level);
       }
 

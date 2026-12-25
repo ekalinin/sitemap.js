@@ -4,23 +4,26 @@ import {
   type TransformCallback,
   Readable,
   Writable,
+  pipeline,
 } from 'node:stream';
 import {
   type SitemapItemLoose,
   ErrorLevel,
   type ErrorHandler,
   type Logger,
+  type NSArgs,
 } from './types.js';
 import { normalizeURL, toError } from './utils.js';
 import { resolveLogger, loggingErrorHandler } from './logger.js';
 import {
+  validateCustomNamespaces,
   validateSMIOptions,
   validateURL,
   validateXSLUrl,
 } from './validation.js';
 import { sitemapItemToXML } from './sitemap-item-stream.js';
 import { EmptyStream } from './errors.js';
-import { LIMITS } from './constants.js';
+import { NAMESPACE_PREFIXES, NAMESPACES } from './constants.js';
 
 const xmlDec = '<?xml version="1.0" encoding="UTF-8"?>';
 export const stylesheetInclude = (url: string): string => {
@@ -34,72 +37,10 @@ export const stylesheetInclude = (url: string): string => {
 const urlsetTagStart =
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
 
-export interface NSArgs {
-  news: boolean;
-  video: boolean;
-  xhtml: boolean;
-  image: boolean;
-  custom?: string[];
-}
+const hasTagWithPrefix = (xml: string, prefix: string): boolean =>
+  xml.includes(`<${prefix}:`);
 
-/**
- * Validates custom namespace declarations for security
- * @param custom - Array of custom namespace declarations
- * @throws {Error} If namespace format is invalid or contains malicious content
- */
-function validateCustomNamespaces(custom: string[]): void {
-  if (!Array.isArray(custom)) {
-    throw new Error('Custom namespaces must be an array');
-  }
-
-  // Limit number of custom namespaces to prevent DoS
-  if (custom.length > LIMITS.MAX_CUSTOM_NAMESPACES) {
-    throw new Error(
-      `Too many custom namespaces: ${custom.length} exceeds limit of ${LIMITS.MAX_CUSTOM_NAMESPACES}`
-    );
-  }
-
-  // Basic format validation for xmlns declarations and namespace-qualified attributes
-  // Supports both xmlns:prefix="uri" and prefix:attribute="value" (e.g., xsi:schemaLocation)
-  const xmlAttributePattern = /^[a-zA-Z_][\w.-]*:[a-zA-Z_][\w.-]*="[^"<>]*"$/;
-
-  for (const ns of custom) {
-    if (typeof ns !== 'string' || ns.length === 0) {
-      throw new Error('Custom namespace must be a non-empty string');
-    }
-
-    if (ns.length > LIMITS.MAX_NAMESPACE_LENGTH) {
-      throw new Error(
-        `Custom namespace exceeds maximum length of ${LIMITS.MAX_NAMESPACE_LENGTH} characters: ${ns.substring(0, 50)}...`
-      );
-    }
-
-    // Check for potentially malicious content BEFORE format check
-    // (format check will reject < and > but we want specific error message)
-    const lowerNs = ns.toLowerCase();
-    if (
-      lowerNs.includes('<script') ||
-      lowerNs.includes('javascript:') ||
-      lowerNs.includes('data:text/html')
-    ) {
-      throw new Error(
-        `Custom namespace contains potentially malicious content: ${ns.substring(0, 50)}`
-      );
-    }
-
-    // Check format matches xmlns declaration or namespace-qualified attribute
-    if (!xmlAttributePattern.test(ns)) {
-      throw new Error(
-        `Invalid namespace format (must be prefix:name="value", e.g., xmlns:prefix="uri" or xsi:schemaLocation="..."): ${ns.substring(0, 50)}`
-      );
-    }
-  }
-}
-
-const getURLSetNs: (opts: NSArgs, xslURL?: string) => string = (
-  { news, video, image, xhtml, custom },
-  xslURL
-) => {
+const getURLSetNs = (xmlns: NSArgs, xslURL?: string): string => {
   let ns = xmlDec;
   if (xslURL) {
     ns += stylesheetInclude(xslURL);
@@ -107,25 +48,15 @@ const getURLSetNs: (opts: NSArgs, xslURL?: string) => string = (
 
   ns += urlsetTagStart;
 
-  if (news) {
-    ns += ' xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"';
+  for (const prefix of NAMESPACE_PREFIXES) {
+    if (xmlns[prefix]) {
+      ns += ` ${NAMESPACES[prefix]}`;
+    }
   }
 
-  if (xhtml) {
-    ns += ' xmlns:xhtml="http://www.w3.org/1999/xhtml"';
-  }
-
-  if (image) {
-    ns += ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"';
-  }
-
-  if (video) {
-    ns += ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"';
-  }
-
-  if (custom) {
-    validateCustomNamespaces(custom);
-    ns += ' ' + custom.join(' ');
+  if (xmlns.custom) {
+    validateCustomNamespaces(xmlns);
+    ns += ' ' + xmlns.custom.join(' ');
   }
 
   return ns + '>';
@@ -208,10 +139,11 @@ export class SitemapStream extends Transform {
     this.xmlns = value;
   }
 
+  private undeclaredPrefixes: typeof NAMESPACE_PREFIXES = [];
+
   lastmodDateOnly: boolean;
   constructor(opts = defaultStreamOpts) {
-    opts.objectMode = true;
-    super(opts);
+    super({ ...opts, objectMode: true });
 
     // Validate hostname if provided
     if (opts.hostname !== undefined) {
@@ -241,9 +173,46 @@ export class SitemapStream extends Transform {
     // Fail at construction, like an invalid hostname, rather than on the
     // first write
     if (this.xmlns.custom) {
-      validateCustomNamespaces(this.xmlns.custom);
+      validateCustomNamespaces(this.xmlns);
     }
     this.xslUrl = opts.xslUrl;
+  }
+
+  protected headXML(): string {
+    this.hasHeadOutput = true;
+    const { xmlns } = this;
+    const head = getURLSetNs(xmlns, this.xslUrl);
+    this.undeclaredPrefixes = NAMESPACE_PREFIXES.filter(
+      (p) =>
+        !xmlns[p] && !xmlns.custom?.some((ns) => ns.startsWith(`xmlns:${p}=`))
+    );
+    return head;
+  }
+
+  private declareMissingNamespaces(urlXML: string): string {
+    const missing = this.undeclaredPrefixes.filter((p) =>
+      hasTagWithPrefix(urlXML, p)
+    );
+    if (!missing.length) return urlXML;
+    const declarations = missing.map((p) => ` ${NAMESPACES[p]}`).join('');
+    return `<url${declarations}${urlXML.slice('<url'.length)}`;
+  }
+
+  /**
+   * The XML of one entry, after the head if `headXML` hasn't been called yet.
+   * @throws If the entry can't be normalized or serialized, or is invalid at
+   * `ErrorLevel.THROW`
+   */
+  protected itemXML(item: SitemapItemLoose | string): string {
+    const xml = sitemapItemToXML(
+      validateSMIOptions(
+        normalizeURL(item, this.hostname, this.lastmodDateOnly),
+        this.level,
+        this.errorHandler
+      )
+    );
+    const head = this.hasHeadOutput ? '' : this.headXML();
+    return head + this.declareMissingNamespaces(xml);
   }
 
   _transform(
@@ -257,17 +226,7 @@ export class SitemapStream extends Transform {
     // stream is piped.
     let xml: string;
     try {
-      xml = sitemapItemToXML(
-        validateSMIOptions(
-          normalizeURL(item, this.hostname, this.lastmodDateOnly),
-          this.level,
-          this.errorHandler
-        )
-      );
-      if (!this.hasHeadOutput) {
-        this.hasHeadOutput = true;
-        xml = getURLSetNs(this.xmlns, this.xslUrl) + xml;
-      }
+      xml = this.itemXML(item);
     } catch (err) {
       callback(toError(err));
       return;
@@ -279,8 +238,7 @@ export class SitemapStream extends Transform {
     // With no items, still emit a well-formed (empty) urlset, as
     // SitemapIndexStream does for an empty index
     if (!this.hasHeadOutput) {
-      this.hasHeadOutput = true;
-      this.push(getURLSetNs(this.xmlns, this.xslUrl));
+      this.push(this.headXML());
     }
     this.push(closetag);
     cb();
@@ -301,27 +259,27 @@ export class SitemapStream extends Transform {
 export function streamToPromise(stream: Readable): Promise<Buffer> {
   return new Promise((resolve, reject): void => {
     const drain: Buffer[] = [];
-    stream
-      // Error propagation is not automatic
-      // Bubble up errors on the read stream
-      .on('error', reject)
-      .pipe(
-        new Writable({
-          write(chunk, enc, next): void {
-            drain.push(chunk);
-            next();
-          },
-        })
-      )
-      // This bubbles up errors when writing to the internal buffer
-      // This is unlikely to happen, but we have this for completeness
-      .on('error', reject)
-      .on('finish', () => {
-        if (!drain.length) {
-          reject(new EmptyStream());
-        } else {
-          resolve(Buffer.concat(drain));
-        }
-      });
+    const sink = new Writable({
+      write(chunk, enc, next): void {
+        drain.push(chunk);
+        next();
+      },
+    });
+
+    // The pipeline() callback also waits for close, which some streams never
+    // emit
+    sink.on('finish', () => {
+      if (!drain.length) {
+        reject(new EmptyStream());
+      } else {
+        resolve(Buffer.concat(drain));
+      }
+    });
+
+    pipeline(stream, sink, (err) => {
+      if (err) {
+        reject(err);
+      }
+    });
   });
 }

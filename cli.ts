@@ -2,7 +2,6 @@
 import { createReadStream, readFileSync } from 'node:fs';
 import { Readable, pipeline, type Writable } from 'node:stream';
 import { URL } from 'node:url';
-import { createGzip } from 'node:zlib';
 import { parseArgs } from 'node:util';
 
 import { xmlLint } from './lib/xmllint.js';
@@ -12,9 +11,11 @@ import {
   XMLToSitemapItemStream,
 } from './lib/sitemap-parser.js';
 import {
+  createGzipStreams,
   findUp,
   lineSeparatedURLsToSitemapOptions,
   openSitemapFile,
+  pipeInto,
 } from './lib/utils.js';
 import { SitemapStream } from './lib/sitemap-stream.js';
 import { SitemapAndIndexStream } from './lib/sitemap-index-stream.js';
@@ -151,13 +152,18 @@ Use XMLLib to validate your sitemap (requires xmllib)
   npx sitemap --validate sitemap.xml
 `);
 } else if (argv.parse) {
+  const toJSON = new ObjectStreamToJSON({
+    lineSeparated: !argv['single-line-json'],
+  });
   const streams: [Readable, ...Writable[]] = [
     getStream(),
     new XMLToSitemapItemStream({ level: ErrorLevel.THROW }),
-    new ObjectStreamToJSON({ lineSeparated: !argv['single-line-json'] }),
+    toJSON,
   ];
   if (argv.gzip) {
-    streams.push(createGzip());
+    // createGzipStreams() takes strings, and this stream emits Buffers
+    toJSON.setEncoding('utf8');
+    streams.push(...createGzipStreams());
   }
   pipeToStdout(streams, { quietEPIPE: true });
 } else if (argv.validate) {
@@ -218,7 +224,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
     sms,
   ];
   if (argv.gzip) {
-    streams.push(createGzip());
+    streams.push(...createGzipStreams());
   }
   // sitemap files are written as the index streams out, so a reader that
   // stops early leaves them incomplete: report it
@@ -241,10 +247,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
           )
         );
       });
-      // pipeline() destroys both streams if either fails, and fails the
-      // parser with the error, which concatSources then rethrows. The
-      // callback has nothing to add.
-      return pipeline(createReadStream(prepend), parser, () => {});
+      return pipeInto(parser, createReadStream(prepend));
     });
   }
   sources.push(() => lineSeparatedURLsToSitemapOptions(pickStreamOrArg()));
@@ -254,7 +257,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
     new SitemapStream(),
   ];
   if (argv.gzip) {
-    streams.push(createGzip());
+    streams.push(...createGzipStreams());
   }
   pipeToStdout(streams, { quietEPIPE: true });
 }

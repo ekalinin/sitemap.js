@@ -22,3 +22,6 @@ coverage/
 urls.txt
 stream-write.js
 toflat.js
+
+/bench/.builds/
+/bench/.selftest/

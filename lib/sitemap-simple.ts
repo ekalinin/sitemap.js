@@ -1,12 +1,12 @@
 import { SitemapAndIndexStream } from './sitemap-index-stream.js';
 import { SitemapStream } from './sitemap-stream.js';
 import {
+  createGzipStreams,
   errorMessage,
   lineSeparatedURLsToSitemapOptions,
   openSitemapFile,
 } from './utils.js';
 import { DEFAULT_SITEMAP_ITEM_LIMIT } from './constants.js';
-import { createGzip } from 'node:zlib';
 import { createWriteStream, createReadStream, promises } from 'node:fs';
 import { normalize, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -178,7 +178,7 @@ export const simpleSitemapAndIndex = async ({
       return await pipeline(
         src,
         sitemapAndIndexStream,
-        createGzip(),
+        ...createGzipStreams(),
         createWriteStream(writePath)
       );
     } else {

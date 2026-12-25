@@ -28,6 +28,8 @@ export const LIMITS = {
   // Sitemap size limits per sitemaps.org spec
   MIN_SITEMAP_ITEM_LIMIT: 1,
   MAX_SITEMAP_ITEM_LIMIT: 50000,
+  MAX_SITEMAP_BYTES: 52428800, // 50 MB, uncompressed
+  MAX_SITEMAPS_PER_INDEX: 50000,
 
   // Priority bounds per sitemaps.org spec
   MIN_PRIORITY: 0,
@@ -95,3 +97,32 @@ export const LIMITS = {
  * @see https://www.sitemaps.org/protocol.html#index
  */
 export const DEFAULT_SITEMAP_ITEM_LIMIT = 45000;
+
+/** Default most seconds that one `serveSitemap` generation can take */
+export const DEFAULT_GENERATION_TIMEOUT = 600;
+
+/**
+ * Characters of sitemap output to join into one chunk before gzip.
+ * @see joinChunks in utils.ts
+ */
+export const GZIP_INPUT_CHUNK_LENGTH = 64 * 1024;
+
+/** @see https://www.w3.org/TR/xml/#charsets */
+export const INVALID_XML_CHARS_REGEX =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
+
+export const MAX_CODE_POINT = 0x10ffff;
+
+/** Characters of a rejected URL to repeat in an error message */
+export const MAX_SHOWN_URL_LENGTH = 100;
+
+export const NAMESPACES = {
+  news: 'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"',
+  xhtml: 'xmlns:xhtml="http://www.w3.org/1999/xhtml"',
+  image: 'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"',
+  video: 'xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"',
+} as const;
+export const NAMESPACE_PREFIXES = Object.keys(
+  NAMESPACES
+) as (keyof typeof NAMESPACES)[];

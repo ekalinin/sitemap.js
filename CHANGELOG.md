@@ -1,5 +1,97 @@
 # Changelog
 
+## Unreleased
+
+### [BREAKING CHANGES]
+
+#### Upgraded `sax` to 2.0
+
+- `parseSitemap`, `parseSitemapIndex` and the parser streams now reject some
+  malformed XML that they used to accept: whitespace before the XML
+  declaration, more than one root element, a repeated attribute on one tag, and
+  an empty or whitespace-only document.
+- Line endings in parsed text are normalized to `\n`, as the XML specification
+  requires.
+- The messages of some XML syntax errors changed.
+- The parser streams no longer have a `saxStream` property. sax 2 removed the
+  Node.js stream it exposed.
+- Documents passed as bytes are decoded with the encoding that their XML
+  declaration names, such as ISO-8859-1. They used to be rejected.
+- `@types/sax` is no longer a dependency, because sax 2 includes its own types.
+
+#### `SitemapAndIndexStream` rejects limits that are not integers
+
+- The constructor throws `InvalidLimitError` for a `limit` such as `1.5` or
+  `NaN`. It used to accept them, then write too many items to each sitemap or
+  never start a second one. Out-of-range limits now throw `InvalidLimitError`
+  too, with a different message than before, and so do numeric strings such as
+  `'100'`.
+
+#### `SitemapStream` rejects options that make the XML invalid
+
+- The constructor throws if a value in `xmlns.custom` has an unescaped `&` or a
+  character that XML doesn't allow, if an attribute is repeated, or if a prefix
+  isn't declared. Declaring a built-in prefix, such as `xmlns:video`, now needs
+  `video: false`. Each of these used to produce a file that XML parsers reject.
+- `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
+  `xslUrl` has a character that XML doesn't allow, for the same reason.
+
+### Features
+
+- `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
+  string, as files, or as a route on an Express or Node.js server. They take any
+  iterable of entries, split at 45,000 entries or 50 MB, and write an index when
+  one is needed. If the entries fail partway, existing files stay unchanged. The
+  stream classes and `simpleSitemapAndIndex` work as before.
+
+### Performance
+
+- `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
+  instead of 868 ms for 100,000 URLs on an Apple M5 Pro. They now join the XML
+  into chunks of about 64 KB before compressing it. The XML is the same.
+- `sitemap --parse --gzip` does the same with its JSON: 84 ms instead of 605 ms
+  for 45,000 URLs.
+
+### Bug fixes
+
+- If an item uses a namespace that the `xmlns` option turned off, such as
+  `links` with `xhtml: false`, `SitemapStream` declares it on that item's
+  `<url>`. The prefix used to be undeclared, which made the file invalid.
+- The parser streams accept namespace declarations on any element. They used to
+  report one outside `<urlset>` as an unhandled attribute, which failed the
+  stream at `ErrorLevel.THROW`.
+- `SitemapAndIndexStream` fails with `ERR_STREAM_PREMATURE_CLOSE` when a
+  sitemap's write stream is destroyed after `end()` but before its data is
+  written. It used to report success and leave an empty or truncated file.
+- `lineSeparatedURLsToSitemapOptions`, `ReadlineStream` and `mergeStreams` fail
+  with the error of an input that fails, such as a missing file. The error used
+  to crash the process, even if the caller handled errors on the returned
+  stream. `simpleSitemapAndIndex` crashed the process for the same reason, and
+  now rejects. `sitemap missing.txt` prints the error on one line instead of a
+  stack trace. They also fail with `ERR_STREAM_PREMATURE_CLOSE` if an input is
+  destroyed before it ends. The returned stream used to never end.
+- With `mergeStreams`, handle errors on the stream that it returns. A listener
+  on the input is no longer enough: an input error that nothing handles on the
+  merged stream crashes the process.
+- The same three close their inputs when they are destroyed. An input that has
+  not ended then emits an `'error'` event with the code
+  `ERR_STREAM_PREMATURE_CLOSE`, as it does with `pipeline()` from `node:stream`.
+  If a server stops reading an upload early, it can still reply through
+  `node:http` or the HTTP/2 compatibility API. It can't reply through the HTTP/2
+  `'stream'` event or a raw `net.Socket`, because closing the input closes the
+  connection's write side too.
+- `mergeStreams` delivers every item to a slow reader. It used to end while
+  items were still buffered, which dropped them. It also ends when it is given
+  no streams.
+- `xmlLint` rejects with the error of a stream that fails, such as a missing
+  file. It used to crash the process. If `sitemap --validate` can't read the
+  file, it prints the error on one line, and the exit code changes from 1 to 2.
+- `streamToPromise` rejects with `ERR_STREAM_PREMATURE_CLOSE` if the stream is
+  destroyed before it ends. It used to never settle.
+- Stream constructors no longer change the options object that they are given,
+  so a frozen object works. Node.js stream options that the object inherits,
+  such as `highWaterMark` from a prototype, are ignored.
+
 ## 10.0.0 - 2026-10-19
 
 ### [BREAKING CHANGES]
@@ -293,7 +385,7 @@ base class, so they report errors and cap entries the same way.
   in every tag. Previously only the 8 tags from issue #445 (`loc`, `image:loc`,
   `video:title`, `video:description`, `news:name`, `news:title`,
   `image:caption`, `image:title`) accepted CDATA; content in any other tag was
-  logged as unhandled. See `docs/adr/0001-cdata-is-character-data.md`.
+  logged as unhandled.
 - `xmlLint()` no longer probes for the binary with `which`, which is not a
   command on Windows and made validation report `XMLLintUnavailable` there even
   when xmllint was installed. A missing binary is now detected via `ENOENT` from

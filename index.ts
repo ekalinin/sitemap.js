@@ -80,7 +80,19 @@ export {
   type Logger,
   type StringObj,
   type SaxParserStreamOptions,
+  type SitemapEntry,
+  type SitemapEntries,
+  type RereadableEntries,
+  type SitemapOptions,
+  type SplitSitemapOptions,
+  type RenderSitemapOptions,
+  type WriteSitemapOptions,
+  type WrittenSitemap,
+  type ServeSitemapOptions,
+  type SitemapHandler,
 } from './lib/types.js';
+export { renderSitemap, writeSitemap } from './lib/sitemap-write.js';
+export { serveSitemap } from './lib/sitemap-serve.js';
 export {
   lineSeparatedURLsToSitemapOptions,
   mergeStreams,

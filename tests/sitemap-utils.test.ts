@@ -1,4 +1,4 @@
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EnumYesNo,
@@ -13,17 +13,83 @@ import {
   normalizeURL,
   mergeStreams,
   findUp,
+  joinChunks,
+  pipeSitemapToFile,
+  ReadlineStream,
 } from '../dist/lib/utils.js';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  createReadStream,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateSMIOptions } from '../dist/lib/validation.js';
 import MemoryStream from 'memorystream';
 import { promisify } from 'node:util';
-import { Readable, Writable, finished } from 'node:stream';
+import { Gzip, gunzipSync } from 'node:zlib';
+import { Duplex, Readable, Writable, finished } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { streamToPromise } from '../dist/lib/sitemap-stream.js';
 import type { SitemapItem, SitemapItemLoose } from '../dist/lib/types.js';
 const finishedP = promisify(finished);
+/** Resolves when `input` is destroyed before it ends, as pipeline() does it */
+const closedEarly = (input: Readable): Promise<void> =>
+  assert.rejects(finishedP(input, { signal: AbortSignal.timeout(1000) }), {
+    code: 'ERR_STREAM_PREMATURE_CLOSE',
+  });
+const execFileP = promisify(execFile);
+
+/** Runs `code` as a module in its own process, with the library as `sitemap` */
+const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
+  execFileP(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `import { createReadStream } from 'node:fs';
+     import * as sitemap from ${JSON.stringify(import.meta.resolve('../dist/index.js'))};
+     ${code}`,
+    ],
+    // A script that blocks its own process can't time itself out
+    { timeout: 10000, killSignal: 'SIGKILL' }
+  );
+
+/**
+ * Uploads to a server that stops reading `read(req)` after one item, then
+ * replies 400. Returns the status the client gets.
+ */
+const rejectUpload = async (
+  read: (req: Readable) => Readable
+): Promise<number> => {
+  const server = createServer(async (req, res) => {
+    for await (const item of read(req)) {
+      assert.ok(item);
+      break;
+    }
+    await sleep(10);
+    res.writeHead(400).end();
+  }).listen(0);
+  try {
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    const { status } = await fetch(`http://localhost:${port}`, {
+      method: 'POST',
+      body: 'https://example.com/a\n'.repeat(5000),
+    });
+    return status;
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+};
 
 describe('utils', () => {
   let itemTemplate: SitemapItem;
@@ -900,6 +966,80 @@ describe('utils', () => {
       assert.deepStrictEqual(drain[0], osampleURLs[0]);
       assert.deepStrictEqual(drain[1], osampleURLs[1]);
     });
+
+    it('fails with the error of a missing input file', async () => {
+      await assert.rejects(
+        lineSeparatedURLsToSitemapOptions(
+          createReadStream('no-such-file.txt')
+        ).toArray(),
+        { code: 'ENOENT' }
+      );
+    });
+
+    it('does not hide an input error that nothing handles', async () => {
+      await assert.rejects(
+        runScript(`
+          sitemap
+            .lineSeparatedURLsToSitemapOptions(createReadStream('no-such-file.txt'))
+            .pipe(process.stdout);`),
+        { code: 1, stderr: /ENOENT/ }
+      );
+    });
+
+    it('closes the input when it is destroyed early', async () => {
+      const input = new Readable({ read(): void {} });
+      input.push('https://example.com/a\n');
+      const items = lineSeparatedURLsToSitemapOptions(input);
+      await once(items, 'readable');
+      items.destroy();
+      await closedEarly(input);
+    });
+
+    it('leaves a server able to reply to an upload it stops reading', async () => {
+      const status = await rejectUpload((req) =>
+        lineSeparatedURLsToSitemapOptions(req)
+      );
+      assert.strictEqual(status, 400);
+    });
+  });
+
+  describe('ReadlineStream', () => {
+    it('fails with the error of its input', async () => {
+      await assert.rejects(
+        new ReadlineStream({
+          input: createReadStream('no-such-file.txt'),
+        }).toArray(),
+        { code: 'ENOENT' }
+      );
+    });
+
+    it(
+      'fails if its input closes before it ends',
+      { timeout: 5000 },
+      async () => {
+        const input = new Readable({ read(): void {} });
+        input.push('https://example.com/a\n');
+        const lines = new ReadlineStream({ input }).toArray();
+        setImmediate(() => input.destroy());
+        await assert.rejects(lines, { code: 'ERR_STREAM_PREMATURE_CLOSE' });
+      }
+    );
+
+    it('leaves the writable side of a duplex input open', async () => {
+      const input = new Duplex({
+        read(): void {},
+        write(chunk, enc, next): void {
+          next();
+        },
+      });
+      input.push('https://example.com/a');
+      input.push(null);
+      const lines = new ReadlineStream({ input });
+      const closed = once(lines, 'close');
+      assert.deepStrictEqual(await lines.toArray(), ['https://example.com/a']);
+      await closed;
+      assert.strictEqual(input.destroyed, false);
+    });
   });
 
   describe('normalizeURL', () => {
@@ -1259,6 +1399,265 @@ describe('utils', () => {
       assert.ok(str.includes('c'));
       assert.ok(str.includes('d'));
       assert.ok(!str.includes('e'));
+    });
+  });
+
+  describe('mergeStreams failures', () => {
+    const objects = (count: number): Readable =>
+      Readable.from(Array.from({ length: count }, (_, i) => ({ i })));
+
+    it('fails with the error of a missing input file', async () => {
+      await assert.rejects(
+        mergeStreams([
+          Readable.from(['a']),
+          createReadStream('no-such-file.txt'),
+        ]).toArray(),
+        { code: 'ENOENT' }
+      );
+    });
+
+    it('does not hide an input error that nothing handles', async () => {
+      await assert.rejects(
+        runScript(`
+          sitemap
+            .mergeStreams([createReadStream('no-such-file.txt')])
+            .pipe(process.stdout);`),
+        { code: 1, stderr: /ENOENT/ }
+      );
+    });
+
+    it('fails with an input error that comes right after the last byte', async () => {
+      const failsAtEnd = (): Readable => {
+        const input = new Readable({
+          read(): void {
+            this.push('truncated');
+            this.push(null);
+          },
+        });
+        input.on('end', () => input.destroy(new Error('checksum mismatch')));
+        return input;
+      };
+      for (const read of [
+        lineSeparatedURLsToSitemapOptions,
+        (input: Readable): Readable => mergeStreams([input]),
+      ]) {
+        await assert.rejects(read(failsAtEnd()).toArray(), {
+          message: 'checksum mismatch',
+        });
+      }
+    });
+
+    it('closes the other inputs when one fails', async () => {
+      const open = new Readable({ read(): void {} });
+      const merged = mergeStreams([open, createReadStream('no-such-file.txt')]);
+      await Promise.all([
+        closedEarly(open),
+        assert.rejects(merged.toArray(), { code: 'ENOENT' }),
+      ]);
+    });
+
+    it('leaves a server able to reply to an upload it stops reading', async () => {
+      const status = await rejectUpload((req) => mergeStreams([req]));
+      assert.strictEqual(status, 400);
+    });
+
+    it(
+      'ends when its inputs end, even if they never close',
+      { timeout: 5000 },
+      async () => {
+        const neverCloses = (data: string): Readable =>
+          new Readable({
+            read(): void {
+              this.push(data);
+              this.push(null);
+            },
+            destroy(): void {},
+          });
+        const merged = mergeStreams([neverCloses('a'), neverCloses('b')]);
+        assert.strictEqual(
+          Buffer.concat(await merged.toArray()).toString(),
+          'ab'
+        );
+      }
+    );
+
+    it('delivers every item to a slow reader', async () => {
+      const received: unknown[] = [];
+      await pipeline(
+        mergeStreams([objects(100), objects(100)], { objectMode: true }),
+        new Writable({
+          objectMode: true,
+          highWaterMark: 1,
+          write(item, enc, next): void {
+            received.push(item);
+            setImmediate(next);
+          },
+        })
+      );
+      assert.strictEqual(received.length, 200);
+    });
+
+    it('stops reading an input that always has data when it is destroyed', async () => {
+      const { stdout } = await runScript(`
+        import { Readable } from 'node:stream';
+        const input = new Readable({
+          objectMode: true,
+          read() { this.push({ url: '/' }); },
+        });
+        const merged = sitemap.mergeStreams([input], { objectMode: true });
+        merged.once('data', () => merged.destroy());
+        input.once('close', () => console.log('closed'));`);
+      assert.strictEqual(stdout, 'closed\n');
+    });
+
+    it('merges many streams without a listener leak warning', async () => {
+      const { stdout, stderr } = await runScript(`
+        import { Readable } from 'node:stream';
+        const sources = Array.from({ length: 20 }, () => Readable.from(['a']));
+        sitemap.mergeStreams(sources).pipe(process.stdout);`);
+      assert.strictEqual(stdout, 'a'.repeat(20));
+      assert.strictEqual(stderr, '');
+    });
+
+    it('ends when there is nothing to merge', { timeout: 5000 }, async () => {
+      assert.deepStrictEqual(await mergeStreams([]).toArray(), []);
+    });
+  });
+
+  describe('joinChunks', () => {
+    // Not compose() or toArray(), which can merge chunks on Node.js 22
+    const join = async (chunks: string[]): Promise<Buffer[]> => {
+      const output: Buffer[] = [];
+      await pipeline(
+        Readable.from(chunks),
+        joinChunks(),
+        new Writable({
+          write(chunk, enc, next): void {
+            output.push(chunk);
+            next();
+          },
+        })
+      );
+      return output;
+    };
+
+    it('joins small chunks and keeps the partial last one', async () => {
+      const entry = '<url><loc>https://example.com/é/😀</loc></url>';
+      const input = Array.from({ length: 5000 }, (_, i) => `${i}${entry}`);
+      const output = await join(input);
+
+      assert.strictEqual(Buffer.concat(output).toString(), input.join(''));
+      const last = output.pop();
+      assert.ok(last && last.length < 64 * 1024);
+      assert.ok(output.length > 1);
+      for (const chunk of output) {
+        assert.ok(chunk.toString().length >= 64 * 1024);
+      }
+    });
+
+    it('emits one chunk for input below the chunk size', async () => {
+      const output = await join(['<urlset>', '</urlset>']);
+      assert.deepStrictEqual(output.map(String), ['<urlset></urlset>']);
+    });
+
+    it('adds no chunk when the input ends on the chunk size', async () => {
+      const output = await join(['a'.repeat(64 * 1024 - 1), 'b']);
+      assert.strictEqual(output.length, 1);
+    });
+
+    it('emits nothing for empty input', async () => {
+      assert.deepStrictEqual(await join([]), []);
+    });
+  });
+
+  describe('pipeSitemapToFile with gzip', () => {
+    const items = function* (count = Infinity): Generator<string> {
+      for (let i = 0; i < count; i++) yield `https://example.com/${i}`;
+    };
+
+    it('writes the same XML as without gzip', async () => {
+      const write = async (gzip: boolean): Promise<Buffer> => {
+        const chunks: Buffer[] = [];
+        const file = new Writable({
+          write(chunk, enc, next): void {
+            chunks.push(Buffer.from(chunk));
+            next();
+          },
+        });
+        const sitemap = new SitemapStream();
+        pipeSitemapToFile(sitemap, file, gzip, assert.ifError);
+        Readable.from(items(5000)).pipe(sitemap);
+        await finishedP(file);
+        return Buffer.concat(chunks);
+      };
+      const [zipped, plain] = [await write(true), await write(false)];
+      assert.ok(gunzipSync(zipped).equals(plain));
+    });
+
+    it('stops reading while the file is stalled', async () => {
+      let read = 0;
+      const source = Readable.from(
+        (function* (): Generator<string> {
+          for (const item of items()) {
+            read++;
+            // Random text, so that gzip can't shrink it to almost nothing
+            yield `${item}/${Array.from({ length: 20 }, () => Math.random().toString(36).slice(2)).join('')}`;
+          }
+        })()
+      );
+      const sitemap = new SitemapStream();
+      const errors: Error[] = [];
+      const file = new Writable({ highWaterMark: 1, write(): void {} });
+      pipeSitemapToFile(sitemap, file, true, (err) => errors.push(err));
+      source.pipe(sitemap);
+
+      let before = -1;
+      const deadline = Date.now() + 10000;
+      while (read !== before) {
+        assert.ok(Date.now() < deadline, `still reading after ${read} items`);
+        before = read;
+        await sleep(200);
+      }
+      assert.ok(read > 0 && read < 10000, `read ${read} items`);
+
+      source.destroy();
+      file.destroy();
+      await assert.rejects(finishedP(sitemap));
+      assert.strictEqual(errors.length, 1);
+    });
+
+    it('fails the write stream when gzip fails', async () => {
+      const failure = new Error('gzip failed');
+      const failing = mock.method(
+        Gzip.prototype,
+        '_transform',
+        (chunk: Buffer, enc: string, cb: (err: Error) => void) => cb(failure)
+      );
+      try {
+        const sitemap = new SitemapStream();
+        const file = new Writable({ write: (chunk, enc, next) => next() });
+        const onError = mock.fn();
+        pipeSitemapToFile(sitemap, file, true, onError);
+        const failed = assert.rejects(finishedP(file), failure);
+        sitemap.end('https://example.com/');
+        await failed;
+        assert.strictEqual(onError.mock.calls[0].arguments[0], failure);
+        assert.strictEqual(sitemap.destroyed, true);
+      } finally {
+        failing.mock.restore();
+      }
+    });
+
+    it('destroys the sitemap when the file fails', async () => {
+      const failure = new Error('disk full');
+      const sitemap = new SitemapStream();
+      const file = new Writable({ write: (chunk, enc, next) => next(failure) });
+      const failed = new Promise((resolve) =>
+        pipeSitemapToFile(sitemap, file, true, resolve)
+      );
+      sitemap.end('https://example.com/');
+      assert.strictEqual(await failed, failure);
+      assert.strictEqual(sitemap.destroyed, true);
     });
   });
 

@@ -1,4 +1,5 @@
 import { URL } from 'node:url';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TransformOptions } from 'node:stream';
 /**
  * How frequently the page is likely to change. This value provides general
@@ -79,22 +80,26 @@ export interface Img {
    */
   url: string;
   /**
-   * The caption of the image
+   * The caption of the image.
+   * Google ignores this field.
    * @example 'Thanksgiving dinner'
    */
   caption?: string;
   /**
-   * The title of the image
+   * The title of the image.
+   * Google ignores this field.
    * @example 'Star Wars EP IV'
    */
   title?: string;
   /**
    * The geographic location of the image.
+   * Google ignores this field.
    * @example 'Limerick, Ireland'
    */
   geoLocation?: string;
   /**
    * A URL to the license of the image.
+   * Google ignores this field.
    * @example 'https://example.com/license.txt'
    */
   license?: string;
@@ -132,11 +137,13 @@ interface VideoItemBase {
   /**
    * A string the search engine can append as a query param to enable automatic
    * playback. Equivilant to auto play attr on player_loc tag.
+   * Google ignores this field.
    * @example 'ap=1'
    */
   'player_loc:autoplay'?: string;
   /**
    * Whether the search engine can embed the video in search results. Allowed values are yes or no.
+   * Google ignores this field.
    */
   'player_loc:allow_embed'?: EnumYesNo;
   /**
@@ -160,6 +167,7 @@ interface VideoItemBase {
   publication_date?: string;
   /**
    * A short description of the broad category that the video belongs to. This is a string no longer than 256 characters.
+   * Google ignores this field.
    * @example Baking
    */
   category?: string;
@@ -173,6 +181,9 @@ interface VideoItemBase {
    * @example 'deny'
    */
   'restriction:relationship'?: EnumAllowDeny;
+  /**
+   * Google ignores this field.
+   */
   gallery_loc?: string;
   /**
    * [Optional] Specifies the URL of a webpage with additional information about this uploader. This URL must be in the same domain as the <loc> tag.
@@ -180,24 +191,31 @@ interface VideoItemBase {
    * @example http://www.example.com/users/grillymcgrillerson
    */
   'uploader:info'?: string;
+  /**
+   * Google ignores this field.
+   */
   'gallery_loc:title'?: string;
   /**
    * The price to download or view the video. Omit this tag for free videos.
+   * Google ignores this field.
    * @example "1.99"
    */
   price?: string;
   /**
    * Specifies the resolution of the purchased version. Supported values are hd and sd.
+   * Google ignores this field.
    * @example "HD"
    */
   'price:resolution'?: Resolution;
   /**
    * Specifies the currency in ISO4217 format.
+   * Google ignores this field.
    * @example "USD"
    */
   'price:currency'?: string;
   /**
    * Specifies the purchase option. Supported values are rend and own.
+   * Google ignores this field.
    * @example "rent"
    */
   'price:type'?: PriceType;
@@ -302,6 +320,9 @@ export interface IndexItem {
 
 interface SitemapItemBase {
   lastmod?: string;
+  /**
+   * Google and Bing ignore this field.
+   */
   changefreq?: EnumChangefreq;
   fullPrecisionPriority?: boolean;
   news?: NewsItem;
@@ -315,6 +336,9 @@ interface SitemapItemBase {
  * Strict options for individual sitemap entries
  */
 export interface SitemapItem extends SitemapItemBase {
+  /**
+   * Google and Bing ignore this field.
+   */
   priority?: number;
   img: Img[];
   video: VideoItem[];
@@ -328,6 +352,7 @@ export interface SitemapItemLoose extends SitemapItemBase {
   /**
    * A number between 0 and 1. A numeric string such as `'0.5'` is converted
    * to a number.
+   * Google and Bing ignore this field.
    */
   priority?: number | string;
   video?: VideoItemLoose | VideoItemLoose[];
@@ -514,3 +539,104 @@ export interface SitemapFileOptions {
    */
   onError: (err: Error) => void;
 }
+
+/**
+ * Which XML namespaces a `SitemapStream` declares on `<urlset>`. An item that
+ * uses a namespace that is off declares it on its own `<url>`.
+ */
+export interface NSArgs {
+  news: boolean;
+  video: boolean;
+  xhtml: boolean;
+  image: boolean;
+  custom?: string[];
+}
+
+/** One page of a sitemap: a URL or path, or an object with its details. */
+export type SitemapEntry =
+  | string
+  | (Omit<SitemapItemLoose, 'changefreq'> & {
+      changefreq?: `${EnumChangefreq}`;
+    });
+
+/**
+ * Anything that yields entries: an array, a generator, a database cursor, or a
+ * stream. `& object` rejects a plain string, such as a file path, which would
+ * otherwise type-check as an iterable of characters.
+ */
+export type SitemapEntries = (
+  Iterable<SitemapEntry> | AsyncIterable<SitemapEntry>
+) &
+  object;
+
+/** Entries that can be read more than once: an array, or a function. */
+export type RereadableEntries =
+  readonly SitemapEntry[] | (() => SitemapEntries | Promise<SitemapEntries>);
+
+/** Options shared by `renderSitemap`, `writeSitemap` and `serveSitemap` */
+export interface SitemapOptions {
+  /** Where the pages live. Entries that are paths are resolved against it. */
+  hostname: string;
+  /** How to handle invalid entries. @default ErrorLevel.WARN */
+  level?: ErrorLevel;
+  /** Receives warnings. Defaults to the console; pass `false` to silence. */
+  logger?: Logger | false;
+  /** Replaces the default handling of invalid entries */
+  errorHandler?: ErrorHandler;
+  /** Write `lastmod` without the time. @default false */
+  lastmodDateOnly?: boolean;
+  /** XML namespaces to declare. Defaults to all the built-in ones. */
+  xmlns?: NSArgs;
+  /** URL of an XSL stylesheet for the sitemaps. An index doesn't use it. */
+  xslUrl?: string;
+}
+
+export interface RenderSitemapOptions extends SitemapOptions {
+  entries: SitemapEntries | RereadableEntries;
+}
+
+/** Options of the functions that can split entries over several files */
+export interface SplitSitemapOptions extends SitemapOptions {
+  /** Most entries per file, from 1 to 50,000. @default 45000 */
+  limit?: number;
+  /**
+   * Public folder of the sitemap files, relative to `hostname`.
+   * @default './'
+   */
+  publicBasePath?: string;
+}
+
+export interface WriteSitemapOptions extends SplitSitemapOptions {
+  entries: SitemapEntries | RereadableEntries;
+  /** Folder to write to. Created if it doesn't exist. */
+  dir: string;
+  /** Write `.xml.gz` files. @default false */
+  gzip?: boolean;
+  /** Stops the run and leaves the existing files unchanged */
+  signal?: AbortSignal;
+}
+
+export interface WrittenSitemap {
+  /** The address to submit: the sitemap, or the index if there is one */
+  url: string;
+  /** Absolute paths of the files written, starting with the one at `url` */
+  files: string[];
+  /** Number of entries written */
+  count: number;
+}
+
+export interface ServeSitemapOptions extends SplitSitemapOptions {
+  /** Read again on every refresh, so a one-time iterable is not accepted */
+  entries: RereadableEntries;
+  /** Seconds until a copy is refreshed. @default 3600 */
+  maxAge?: number;
+  /** Most seconds that generating a copy can take. @default 600 */
+  timeout?: number;
+}
+
+/** A request handler for `http.createServer()`, Express or Connect */
+export type SitemapHandler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  next?: (err?: unknown) => void
+) => Promise<void>;

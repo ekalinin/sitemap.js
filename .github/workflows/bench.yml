@@ -1,0 +1,46 @@
+name: Benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'lib/**'
+      - index.ts
+      - cli.ts
+      - package.json
+      - package-lock.json
+      - 'tsconfig*.json'
+      - 'bench/**'
+      - tests/mocks/perf-data.xml
+      - tests/mocks/perf-data.json.txt
+      - '.github/actions/**'
+      - .github/workflows/bench.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      # The checkout is the merge commit, so HEAD^1 is the base it merges into.
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/configure-nodejs
+        with:
+          node-version: 24.x
+      - uses: ./.github/actions/install-hyperfine
+
+      # `shell: bash` turns on pipefail, so a failed comparison fails the step.
+      - name: Compare with the base
+        shell: bash
+        run: |
+          npm run --silent bench:compare -- HEAD^1 --rounds 20 --threshold 5 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '- Hosted runners can report a change under about 7% to 15% as "inconclusive", and one under 5% as "no change".' | tee -a "$GITHUB_STEP_SUMMARY"

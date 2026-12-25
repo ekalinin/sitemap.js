@@ -337,8 +337,7 @@ export interface SitemapItemStreamOptions extends TransformOptions {
 export class SitemapItemStream extends Transform {
   level: ErrorLevel;
   constructor(opts: SitemapItemStreamOptions = { level: ErrorLevel.WARN }) {
-    opts.objectMode = true;
-    super(opts);
+    super({ ...opts, objectMode: true });
     this.level = opts.level || ErrorLevel.WARN;
   }
 

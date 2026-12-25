@@ -1,11 +1,12 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { SitemapStream } from '../dist/index.js';
+import { InvalidLimitError, SitemapStream } from '../dist/index.js';
 import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   existsSync,
-  unlinkSync,
+  mkdtempSync,
+  rmSync,
   createWriteStream,
   createReadStream,
 } from 'node:fs';
@@ -20,16 +21,6 @@ import { promisify } from 'node:util';
 import { ErrorLevel, type IndexItem } from '../dist/lib/types.js';
 
 const finished = promisify(finishedCallback);
-
-function removeFilesArray(files: string[]): void {
-  if (files && files.length) {
-    files.forEach(function (file) {
-      if (existsSync(file)) {
-        unlinkSync(file);
-      }
-    });
-  }
-}
 
 const xmlDef = '<?xml version="1.0" encoding="UTF-8"?>';
 
@@ -246,7 +237,7 @@ describe('sitemapAndIndex', () => {
             return ['https://example.com/sitemap.xml', sm, ws];
           },
         });
-      }, /limit must be between 1 and 50000/);
+      }, InvalidLimitError);
     });
 
     it('should throw error if limit is above maximum', () => {
@@ -260,8 +251,21 @@ describe('sitemapAndIndex', () => {
             return ['https://example.com/sitemap.xml', sm, ws];
           },
         });
-      }, /limit must be between 1 and 50000/);
+      }, InvalidLimitError);
     });
+
+    for (const limit of [1.5, NaN]) {
+      it(`should throw error if limit is ${limit}`, () => {
+        assert.throws(() => {
+          new SitemapAndIndexStream({
+            limit,
+            getSitemapStream: () => {
+              throw new Error('not reached');
+            },
+          });
+        }, InvalidLimitError);
+      });
+    }
 
     it('should emit error if getSitemapStream returns non-array', async () => {
       const sms = new SitemapAndIndexStream({
@@ -427,26 +431,11 @@ describe('sitemapAndIndex', () => {
   let targetFolder: string;
 
   beforeEach(() => {
-    targetFolder = tmpdir();
-    removeFilesArray([
-      resolve(targetFolder, `./sitemap-0.xml`),
-      resolve(targetFolder, `./sitemap-1.xml`),
-      resolve(targetFolder, `./sitemap-2.xml`),
-      resolve(targetFolder, `./sitemap-3.xml`),
-      resolve(targetFolder, `./sitemap-4.xml`),
-      resolve(targetFolder, `./sitemap-index.xml`),
-    ]);
+    targetFolder = mkdtempSync(join(tmpdir(), 'sitemap-index-'));
   });
 
   afterEach(() => {
-    removeFilesArray([
-      resolve(targetFolder, `./sitemap-0.xml`),
-      resolve(targetFolder, `./sitemap-1.xml`),
-      resolve(targetFolder, `./sitemap-2.xml`),
-      resolve(targetFolder, `./sitemap-3.xml`),
-      resolve(targetFolder, `./sitemap-4.xml`),
-      resolve(targetFolder, `./sitemap-index.xml`),
-    ]);
+    rmSync(targetFolder, { recursive: true, force: true });
   });
 
   it('writes both a sitemap and index', async () => {
@@ -673,6 +662,45 @@ describe('sitemapAndIndex', () => {
         });
       }
     );
+
+    for (const [position, urls] of [
+      ['last', ['https://1.example.com/a']],
+      ['rotating', ['https://1.example.com/a', 'https://2.example.com/a']],
+    ] as const) {
+      it(
+        `errors when the ${position} sitemap target is destroyed after end() but before it is written`,
+        { timeout: 2000 },
+        async () => {
+          let sitemaps = 0;
+          let endedWhenDestroyed: boolean | undefined;
+          const sms = new SitemapAndIndexStream({
+            limit: 1,
+            getSitemapStream: (
+              i: number
+            ): [string, SitemapStream, WriteStream] => {
+              sitemaps++;
+              const sm = new SitemapStream();
+              const ws = createWriteStream(devNull);
+              ws.once('open', () => {
+                endedWhenDestroyed = ws.writableEnded && !ws.writableFinished;
+                ws.destroy();
+              });
+              sm.pipe(ws);
+              return [`https://example.com/sitemap-${i}.xml`, sm, ws];
+            },
+          });
+          sms.resume();
+          urls.forEach((url) => sms.write(url));
+          if (position === 'last') sms.end();
+
+          await assert.rejects(finished(sms), {
+            code: 'ERR_STREAM_PREMATURE_CLOSE',
+          });
+          assert.equal(endedWhenDestroyed, true);
+          assert.equal(sitemaps, 1);
+        }
+      );
+    }
 
     it(
       'emits a sitemap error once and stops when a sitemap fails while closing',

@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { XMLLintUnavailable } from './errors.js';
 import { findUp } from './utils.js';
@@ -35,7 +36,8 @@ function findSchema(): string {
  * @param xml what you want validated (string or Readable stream)
  * @return {Promise<void>} resolves on valid. Rejects with [error, stderr] when
  * the xml is invalid, or with [error] alone when validation could not run
- * (xmllint missing or not executable, or the schema not found).
+ * (xmllint missing or not executable, the schema not found, or the stream
+ * failed).
  */
 export function xmlLint(xml: string | Readable): Promise<void> {
   return new Promise((resolve, reject): void => {
@@ -98,7 +100,13 @@ export function xmlLint(xml: string | Readable): Promise<void> {
         xmllint.stdin.write(xml);
         xmllint.stdin.end();
       } else if (xml) {
-        // Pipe readable stream to stdin
+        // A failed source leaves nothing to validate: reject without stderr,
+        // so callers don't report the file as invalid
+        finished(xml, { writable: false }).catch((err: Error) => {
+          reject([err]);
+          xmllint.kill();
+        });
+        // eslint-disable-next-line no-restricted-syntax -- finished() above handles the error, and pipeline() would report an early exit of xmllint as EPIPE
         xml.pipe(xmllint.stdin);
       }
     }

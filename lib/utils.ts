@@ -15,12 +15,14 @@ import {
   Readable,
   Transform,
   PassThrough,
+  type Duplex,
   type ReadableOptions,
   type TransformOptions,
-  type Writable,
+  Writable,
+  finished,
 } from 'node:stream';
 import { createInterface, Interface } from 'node:readline';
-import { createGzip } from 'node:zlib';
+import { createGzip, type Gzip } from 'node:zlib';
 import { URL } from 'node:url';
 import type {
   SitemapItem,
@@ -33,11 +35,11 @@ import type {
   SitemapFileOptions,
 } from './types.js';
 import { EnumYesNo } from './types.js';
-import { LIMITS } from './constants.js';
+import { GZIP_INPUT_CHUNK_LENGTH, LIMITS } from './constants.js';
 import { validateURL } from './validation.js';
 
 /**
- * Per ADR 0001, CDATA sections are ordinary character data: wire both the SAX
+ * XML defines CDATA sections as ordinary character data, so wire both the SAX
  * `text` and `cdata` events to `append`. Character data is joined, trimmed and
  * handed to `onText` once at the next tag boundary, attributed to the innermost
  * open element (which is not the last opened tag once a child has closed).
@@ -90,6 +92,63 @@ export function createCharDataBuffer({
 }
 
 /**
+ * Destroys `dest` with the error of a source that fails, calls `onEnd` when
+ * every source has ended, and closes the unfinished ones when `dest` closes.
+ */
+function followSources(
+  dest: Readable,
+  sources: Readable[],
+  onEnd: () => void
+): void {
+  const unfinished = new Set(sources);
+  const ended = (source: Readable): void => {
+    if (unfinished.delete(source) && unfinished.size === 0) {
+      onEnd();
+    }
+  };
+  for (const source of sources) {
+    // finished() can wait for a close that never comes, and can miss an error
+    // that follows 'end'
+    source.once('end', () => ended(source));
+    source.on('error', (err) => dest.destroy(err));
+    finished(source, { writable: false }, (err) =>
+      err ? dest.destroy(err) : ended(source)
+    );
+  }
+  dest.once('close', () => {
+    for (const source of unfinished) {
+      // Not source.destroy(), which cuts off the response to a server request
+      const sink = new Writable({ objectMode: true });
+      // eslint-disable-next-line local/pipeline-error -- the error is always the early close of sink
+      pipeline(source, sink, () => undefined);
+      sink.destroy();
+    }
+  });
+}
+
+/**
+ * Pipes every source into `dest` and returns `dest`. For a function that
+ * returns a stream: `pipeline()` keeps an `'error'` listener on its last
+ * stream, so returning that one would hide errors the caller doesn't handle.
+ */
+export function pipeInto<T extends Duplex>(dest: T, ...sources: Readable[]): T {
+  if (sources.length === 0) {
+    dest.end();
+  }
+  // Each pipe() adds one listener per event. 0 means no limit.
+  const maxListeners = dest.getMaxListeners();
+  if (maxListeners !== 0) {
+    dest.setMaxListeners(maxListeners + sources.length);
+  }
+  followSources(dest, sources, () => dest.end());
+  for (const source of sources) {
+    // eslint-disable-next-line no-restricted-syntax -- followSources() handles the error
+    source.pipe(dest, { end: false });
+  }
+  return dest;
+}
+
+/**
  * Combines multiple streams into one
  * @param streams the streams to combine
  */
@@ -97,13 +156,7 @@ export function mergeStreams(
   streams: Readable[],
   options?: TransformOptions
 ): Readable {
-  let pass = new PassThrough(options);
-  let waiting = streams.length;
-  for (const stream of streams) {
-    pass = stream.pipe(pass, { end: false });
-    stream.once('end', () => --waiting === 0 && pass.emit('end'));
-  }
-  return pass;
+  return pipeInto(new PassThrough(options), ...streams);
 }
 
 export interface ReadlineStreamOptions extends ReadableOptions {
@@ -116,17 +169,17 @@ export interface ReadlineStreamOptions extends ReadableOptions {
 export class ReadlineStream extends Readable {
   private _source: Interface;
   constructor(options: ReadlineStreamOptions) {
-    if (options.autoDestroy === undefined) {
-      options.autoDestroy = true;
-    }
-    options.objectMode = true;
-    super(options);
+    super({ ...options, objectMode: true });
 
     this._source = createInterface({
       input: options.input,
       terminal: false,
       crlfDelay: Infinity,
     });
+
+    this._source.on('error', (err: Error) => this.destroy(err));
+    this.once('close', () => this._source.close());
+    followSources(this, [options.input], () => this._source.close());
 
     // Every time there's data, push it into the internal buffer.
     this._source.on('line', (chunk) => {
@@ -157,7 +210,7 @@ export function lineSeparatedURLsToSitemapOptions(
   stream: Readable,
   { isJSON }: { isJSON?: boolean } = {}
 ): Readable {
-  return new ReadlineStream({ input: stream }).pipe(
+  return pipeInto(
     new Transform({
       objectMode: true,
       transform: (line, encoding, cb): void => {
@@ -167,7 +220,8 @@ export function lineSeparatedURLsToSitemapOptions(
           cb(null, line);
         }
       },
-    })
+    }),
+    new ReadlineStream({ input: stream })
   );
 }
 
@@ -365,6 +419,41 @@ export function normalizeURL(
 }
 
 /**
+ * Joins string chunks until they reach GZIP_INPUT_CHUNK_LENGTH, then passes
+ * them on as one. The last chunk can be shorter. Takes strings only: joining
+ * Buffers this way would corrupt a character split across two of them.
+ */
+export function joinChunks(): Transform {
+  let pending = '';
+  return new Transform({
+    decodeStrings: false,
+    transform(chunk: string, encoding, cb): void {
+      pending += chunk;
+      if (pending.length < GZIP_INPUT_CHUNK_LENGTH) {
+        cb();
+        return;
+      }
+      const joined = pending;
+      pending = '';
+      cb(null, joined);
+    },
+    flush(cb): void {
+      cb(null, pending || undefined);
+    },
+  });
+}
+
+/**
+ * Returns the streams that gzip the output of a stream of strings, to spread
+ * into a `pipeline()`. Each chunk written to gzip costs a round trip to the
+ * thread pool, and the library's streams emit at least one chunk per entry, so
+ * the chunks are joined first.
+ */
+export function createGzipStreams(): [Transform, Gzip] {
+  return [joinChunks(), createGzip()];
+}
+
+/**
  * Connects a sitemap to the stream that writes its file, through gzip when
  * `gzip` is true. Uses `pipeline()`, which destroys every stream when one
  * fails, so a gzip failure also fails `writeStream`, which
@@ -379,7 +468,7 @@ export function pipeSitemapToFile(
   onError: (err: Error) => void
 ): void {
   const streams = gzip
-    ? [sitemap, createGzip(), writeStream]
+    ? [sitemap, ...createGzipStreams(), writeStream]
     : [sitemap, writeStream];
   pipeline(streams, (err) => {
     if (err) {

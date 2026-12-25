@@ -4,6 +4,7 @@
  * Copyright(c) 2011 Eugene Kalinin
  * MIT Licensed
  */
+import { MAX_SHOWN_URL_LENGTH } from './constants.js';
 
 /**
  * URL in SitemapItem does not exist
@@ -309,8 +310,8 @@ export class InvalidURLError extends InvalidHostnameError {
   constructor(url: string, reason: string) {
     super(url, reason);
     const shown =
-      typeof url === 'string' && url.length > 100
-        ? `${url.substring(0, 100)}...`
+      typeof url === 'string' && url.length > MAX_SHOWN_URL_LENGTH
+        ? `${url.substring(0, MAX_SHOWN_URL_LENGTH)}...`
         : url;
     this.message = `Invalid URL "${shown}": ${reason}`;
     this.name = 'InvalidURLError';
