@@ -112,11 +112,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     return this.entryCount;
   }
 
-  protected onOpenTag(tag: QualifiedTag): void {
-    if (tag.name.startsWith('news:') && !this.currentItem.news) {
+  protected onOpenTag(name: string, tag: QualifiedTag): void {
+    if (name.startsWith('news:') && !this.currentItem.news) {
       this.currentItem.news = newsTemplate();
     }
-    if (tag.name === 'xhtml:link') {
+    if (name === 'xhtml:link') {
       // SAX returns attributes as objects with {name, value, prefix, local, uri}
       // Check if required attributes exist and have values
       const rel = getAttrValue(tag.attributes.rel);

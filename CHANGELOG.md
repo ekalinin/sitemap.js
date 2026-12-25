@@ -36,6 +36,14 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+#### The parsers match elements by namespace
+
+- `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
+  in a namespace that they don't recognize, and report it as an unhandled tag.
+  They used to match it by its name or prefix. A sitemap with a wrong namespace
+  URI, such as one that starts with `https://` instead of `http://`, loses those
+  entries. A sitemap that declares no namespace parses as before.
+
 ### Features
 
 - `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
@@ -54,6 +62,10 @@
 
 ### Bug fixes
 
+- `parseSitemap`, `parseSitemapIndex` and the parser streams match elements by
+  namespace instead of by prefix (#533). A sitemap that used another prefix,
+  such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image
+  namespace as its default, its `<loc>` replaced the page URL.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.

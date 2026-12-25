@@ -7,26 +7,22 @@ import {
   ErrorLevel,
 } from './types.js';
 import { isValidMaxEntries } from './validation.js';
-import { LIMITS } from './constants.js';
+import { LIMITS, TAG_NAME_PREFIXES } from './constants.js';
 import { createCharDataBuffer } from './utils.js';
 import { resolveLogger } from './logger.js';
 
-const NAMESPACE_PREFIXES: Record<string, string> = {
-  'http://www.sitemaps.org/schemas/sitemap/0.9': '',
-  'http://www.google.com/schemas/sitemap-image/1.1': 'image:',
-  'http://www.google.com/schemas/sitemap-video/1.1': 'video:',
-  'http://www.google.com/schemas/sitemap-news/0.9': 'news:',
-  'http://www.w3.org/1999/xhtml': 'xhtml:',
-  'http://www.google.com/schemas/sitemap-mobile/1.0': 'mobile:',
-};
-
-const XMLNS_URI = 'http://www.w3.org/2000/xmlns/';
-
-function resolveCanonicalTagName(tag: QualifiedTag): string {
-  if (tag.uri && Object.hasOwn(NAMESPACE_PREFIXES, tag.uri)) {
-    return `${NAMESPACE_PREFIXES[tag.uri]}${tag.local}`;
+/**
+ * The name to match a tag by. Prefixes are arbitrary in XML, so a tag in a
+ * recognized namespace gets the prefix that TagNames uses for it. A tag in any
+ * other namespace gets a name that matches nothing, and one in no namespace
+ * keeps its own.
+ */
+function resolveTagName({ name, uri, local }: QualifiedTag): string {
+  if (!uri) {
+    return name;
   }
-  return tag.name;
+  const prefix = TAG_NAME_PREFIXES.get(uri);
+  return prefix === undefined ? `{${uri}}${local}` : `${prefix}${local}`;
 }
 
 /**
@@ -89,39 +85,33 @@ export abstract class SaxParserStream<T> extends Transform {
         this.report('warn', msg);
       },
     });
-    const tagStack: string[] = [];
-    let pendingAttrs: QualifiedAttribute[] = [];
-
-    this.saxParser.onopentagstart = (): void => {
-      pendingAttrs = [];
-    };
+    const openTags: string[] = [];
 
     this.saxParser.onopentag = (tag): void => {
-      const canonicalTag = resolveCanonicalTagName(tag);
-      tagStack.push(canonicalTag);
-      charData.openTag(canonicalTag);
+      const name = resolveTagName(tag);
+      openTags.push(name);
+      charData.openTag(name);
 
-      if (!config.isKnownTag(canonicalTag)) {
-        this.logger('warn', 'unhandled tag', canonicalTag);
-        this.err(`unhandled tag: ${canonicalTag}`);
-      }
-      for (const attr of pendingAttrs) {
-        if (attr.uri !== XMLNS_URI) {
-          this.onAttribute(canonicalTag, attr);
+      // Not onattribute, which sax calls before it reports the tag's namespace
+      for (const attr of Object.values(tag.attributes)) {
+        // Any element may declare a namespace. sax has already applied it, and
+        // it isn't part of the entry.
+        if (attr.name !== 'xmlns' && !attr.name.startsWith('xmlns:')) {
+          this.onAttribute(name, attr);
         }
       }
-      this.onOpenTag({ ...tag, name: canonicalTag });
+      if (!config.isKnownTag(name)) {
+        this.logger('warn', 'unhandled tag', name);
+        this.err(`unhandled tag: ${name}`);
+      }
+      this.onOpenTag(name, tag);
     };
     this.saxParser.ontext = charData.append;
     this.saxParser.oncdata = charData.append;
-    this.saxParser.onattribute = (attr): void => {
-      pendingAttrs.push(attr);
-    };
 
     this.saxParser.onclosetag = (tag): void => {
-      const canonicalTag = tagStack.pop() ?? tag;
       charData.closeTag();
-      this.onCloseTag(canonicalTag);
+      this.onCloseTag(openTags.pop() ?? tag);
     };
   }
 
@@ -130,8 +120,10 @@ export abstract class SaxParserStream<T> extends Transform {
     return this.errors[0] ?? null;
   }
 
+  // The hooks get the name from resolveTagName, whatever prefix the document has
+
   /** Called for every opening tag, after unknown tags have been reported */
-  protected onOpenTag(tag: QualifiedTag): void {}
+  protected onOpenTag(name: string, tag: QualifiedTag): void {}
   /** Called once per element with its joined, trimmed character data */
   protected abstract onCharData(tag: string, text: string): void;
   /** Called for each attribute of the tag currently being opened */
