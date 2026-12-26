@@ -108,7 +108,7 @@ Each process keeps its copy in a folder in the system's temporary directory, and
 
 - **hostname** (required): Where the pages live. Entries that are paths are resolved against it.
 - **entries** (required): The pages, as URLs, paths or [item options](#sitemap-item-options). Pass an array, anything you can loop over with `for await`, or a function that returns either. An entry that isn't a URL and has no `url` rejects with a `TypeError`, whatever the `level`.
-- **level**: How to handle invalid entries. Default: `ErrorLevel.WARN`
+- **level**: How to handle invalid entries, and an index over 50 MB. Default: `ErrorLevel.WARN`
 - **logger**: Receives warnings, including one for each sitemap that has more than 1,000 entries with `news`. Pass `false` to silence them. Default: the console
 - **errorHandler**: Replaces the default handling of invalid entries.
 - **lastmodDateOnly**: Write `lastmod` without the time. Default: `false`
@@ -326,6 +326,8 @@ May throw:
 Writes a sitemap index when given a stream urls.
 
 If your sitemap URLs are paths, set `hostname`. With `hostname: 'https://example.com/sub/'`, `/a.xml` becomes `https://example.com/a.xml`, and `b.xml` becomes `https://example.com/sub/b.xml`. A full URL keeps its own host. Without `hostname`, a path is skipped with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
+
+An index can list 50,000 sitemaps and hold 50 MB (52,428,800 bytes). Over a limit, the stream logs one warning and keeps writing, or fails when `level` is `ErrorLevel.THROW`. `SitemapAndIndexStream` does the same for its index.
 
 ```js
 import { SitemapIndexStream } from 'sitemap';

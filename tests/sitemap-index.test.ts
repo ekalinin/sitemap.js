@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   InvalidLimitError,
   InvalidURLError,
+  LIMITS,
   SitemapStream,
 } from '../dist/index.js';
 import { devNull, tmpdir } from 'node:os';
@@ -19,7 +20,13 @@ import {
   SitemapAndIndexStream,
 } from '../dist/lib/sitemap-index-stream.js';
 import { streamToPromise } from '../dist/lib/sitemap-stream.js';
-import { finished as finishedCallback, Writable } from 'node:stream';
+import {
+  finished as finishedCallback,
+  Readable,
+  type TransformCallback,
+  Writable,
+} from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { readFileSync, WriteStream } from 'node:fs';
 import { promisify } from 'node:util';
 import { ErrorLevel, type IndexItem, type Logger } from '../dist/lib/types.js';
@@ -260,11 +267,38 @@ describe('sitemapIndex', () => {
       assert.deepStrictEqual(warnings, []);
     });
 
+    it('refuses every sitemap over the limit if a subclass ignores the error', async () => {
+      const errors: string[] = [];
+      class Collector extends SitemapIndexStream {
+        _transform(
+          item: IndexItem | string,
+          encoding: string,
+          callback: TransformCallback
+        ): void {
+          super._transform(item, encoding, (err) => {
+            if (err) errors.push(err.message);
+            callback();
+          });
+        }
+      }
+      const urls = Array<string>(MAX_SITEMAPS_PER_INDEX + 3).fill(
+        'https://example.com/a.xml'
+      );
+      const xml = await streamToPromise(
+        Readable.from(urls).pipe(new Collector({ level: THROW }))
+      );
+      assert.strictEqual(
+        xml.toString().split('<sitemap>').length - 1,
+        MAX_SITEMAPS_PER_INDEX
+      );
+      assert.strictEqual(errors.length, 3);
+    });
+
     it('reports an index over 52,428,800 bytes once', async () => {
       const { bytes: emptyBytes } = await writeIndex([], THROW);
       const urlOfEntry = (bytes: number): string =>
-        'https://example.com/'.padEnd(
-          bytes - '<sitemap><loc></loc></sitemap>'.length,
+        'https://example.com/é'.padEnd(
+          bytes - Buffer.byteLength('<sitemap><loc></loc></sitemap>') - 1,
           'x'
         );
       function* urlsFilling(total: number): Generator<string> {
