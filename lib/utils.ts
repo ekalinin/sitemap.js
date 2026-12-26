@@ -232,7 +232,6 @@ function toPriority(priority: number | string): number {
 export function formatSitemapDate(value: string | Date): string {
   const date = new Date(value);
   const year = date.getUTCFullYear();
-  // Keep the original offset if UTC would require a signed six-digit year.
   if (year < 0 || year > MAX_SITEMAP_YEAR) {
     if (typeof value === 'string' && isValidISODate(value)) {
       return value;
