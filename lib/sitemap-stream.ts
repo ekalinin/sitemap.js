@@ -269,7 +269,6 @@ const ENTRY_METHODS = [
   '_writev',
   '_transform',
   '_construct',
-  'headXML',
   'itemXML',
 ] as const;
 

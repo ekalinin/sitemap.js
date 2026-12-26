@@ -2043,7 +2043,8 @@ describe('sitemapAndIndex', () => {
         }
       }
       const { sitemaps } = await writeEntriesToMemory(['/a'], {
-        makeSitemap: () => new LateHostname(),
+        makeSitemap: () =>
+          new LateHostname({ hostname: 'https://old.example' }),
       });
       assert.match(sitemaps[0].toString(), /<loc>https:\/\/example.com\/a</);
     });
