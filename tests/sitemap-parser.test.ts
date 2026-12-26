@@ -255,9 +255,10 @@ describe('XMLToSitemapItemStream', () => {
 </urlset>`;
     const items: SitemapItem[] = [];
     const logger = mock.fn();
+    const parser = new XMLToSitemapItemStream({ logger });
     await pipeline(
       Readable.from(xml),
-      new XMLToSitemapItemStream({ logger }),
+      parser,
       new Writable({
         objectMode: true,
         write(chunk, a, cb): void {
@@ -271,6 +272,11 @@ describe('XMLToSitemapItemStream', () => {
     assert.strictEqual(logger.mock.calls[0].arguments[0], 'warn');
     assert.match(
       logger.mock.calls[0].arguments[1] as string,
+      /Invalid expires date format "tomorrow"/
+    );
+    assert.strictEqual(parser.errors.length, 1);
+    assert.match(
+      parser.errors[0].message,
       /Invalid expires date format "tomorrow"/
     );
   });
