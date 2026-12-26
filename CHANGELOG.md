@@ -68,8 +68,23 @@
 - `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
   the value `undefined` if it isn't set. It used to leave the key out.
 
+#### Alternate links can have `media` instead of a language
+
+- In the `LinkItem` type, `lang` is optional (#127). TypeScript code that reads
+  `lang` from a link, such as one that `parseSitemap` returned, now has to handle
+  `undefined`.
+- `parseSitemap` and `XMLToSitemapItemStream` return a `rel="alternate"` link that
+  has `media` but no `hreflang` in `links`. They used to return it as
+  `androidLink`, without `media`.
+- `SitemapStream` writes the `media` of a link, and fails if it isn't a string.
+  It used to ignore `media`. It also fails if a link has `media` and a `lang`
+  that isn't a string, where it used to drop the link with a warning.
+
 ### Features
 
+- An item in `links` can have `media`, such as
+  `'only screen and (max-width: 640px)'`, to point to a separate mobile page
+  (#127). It can replace `lang`, or go with it. The parsers return it.
 - `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
   string, as files, or as a route on an Express or Node.js server. They take any
   iterable of entries, split at 45,000 entries or 50 MB, and write an index when

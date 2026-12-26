@@ -492,7 +492,7 @@ smis.end()
 |priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. The default priority of a page is 0.5. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |img|object[]|see [#SitemapImage](#sitemapimage)|<https://support.google.com/webmasters/answer/178636?hl=en&ref_topic=4581190>|
 |video|object[]|see [#VideoItem](#videoitem)|<https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190>|
-|links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077>|
+|links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077> and separate mobile pages|
 |news|object|see [#NewsItem](#newsitem)|<https://support.google.com/webmasters/answer/74288?hl=en&ref_topic=4581190>|
 |expires|string|'2019-01-01'|When the page expires. Any string that `new Date()` accepts. It is written, and returned by the parser, in the form `2019-01-01T00:00:00.000Z`|
 |ampLink|string|`http://ampproject.org/article.amp.html`||
@@ -570,8 +570,11 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 
 |Option|Type|eg|Description|
 |------|----|--|-----------|
-|lang|string|'en'||
+|lang|string - optional|'en'|The language of the page at `url`. `hreflang` also works.|
+|media|string - optional|'only screen and (max-width: 640px)'|A media query for the devices that the page at `url` is for, such as a separate mobile page. <https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing>|
 |url|string|`'http://example.com/en/'`||
+
+A link needs a language, a `media` value, or both. `SitemapStream` drops a link that has neither and reports `InvalidLinkHreflang`: it warns or throws, depending on its `level`.
 
 ## NewsItem
 

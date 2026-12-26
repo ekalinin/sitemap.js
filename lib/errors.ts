@@ -211,12 +211,12 @@ export class InvalidFieldSize extends Error {
 }
 
 /**
- * An alternate link has no `lang` or `hreflang`
+ * An alternate link has no `lang`, `hreflang` or `media`
  */
 export class InvalidLinkHreflang extends Error {
   constructor(url: string, href: string, value: unknown) {
     super(
-      `${url}: alternate link to "${href}" needs a lang or hreflang string, was passed "${String(value)}"`
+      `${url}: alternate link to "${href}" needs a lang or hreflang string (was passed "${String(value)}") or a media string`
     );
     this.name = 'InvalidLinkHreflang';
     Error.captureStackTrace(this, InvalidLinkHreflang);

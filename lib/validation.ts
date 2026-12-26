@@ -160,6 +160,13 @@ export function getLinkHreflang(link: LinkItem): string | undefined {
   return typeof hreflang === 'string' && hreflang !== '' ? hreflang : undefined;
 }
 
+export function hasLanguageOrMedia(link: LinkItem): boolean {
+  return (
+    getLinkHreflang(link) !== undefined ||
+    (typeof link.media === 'string' && link.media !== '')
+  );
+}
+
 /**
  * Type guard to check if a string is a valid allow/deny value
  */
@@ -743,7 +750,7 @@ export function validateSMIOptions(
 
   if (Array.isArray(conf.links)) {
     conf.links.forEach((link): void => {
-      if (getLinkHreflang(link) === undefined) {
+      if (!hasLanguageOrMedia(link)) {
         errorHandler(
           new InvalidLinkHreflang(url, link.url, link.lang || link.hreflang),
           level

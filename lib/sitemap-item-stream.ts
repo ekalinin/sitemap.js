@@ -17,7 +17,7 @@ import {
 } from './item-fields.js';
 import { element, otag, ctag, text } from './sitemap-xml.js';
 import { toError } from './utils.js';
-import { getLinkHreflang } from './validation.js';
+import { hasLanguageOrMedia } from './validation.js';
 
 function pushFields(
   parts: string[],
@@ -90,14 +90,15 @@ export function sitemapItemToXML(item: SitemapItem): string {
   });
 
   item.links.forEach((link) => {
-    const hreflang = getLinkHreflang(link);
-    if (hreflang === undefined) {
+    if (!hasLanguageOrMedia(link)) {
       return;
     }
+    const hreflang = link.lang || link.hreflang;
     parts.push(
       element(TagNames['xhtml:link'], {
         rel: 'alternate',
-        hreflang,
+        ...(hreflang && { hreflang }),
+        ...(link.media && { media: link.media }),
         href: link.url,
       })
     );
