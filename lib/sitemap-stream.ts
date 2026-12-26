@@ -67,55 +67,10 @@ const getURLSetNs = (xmlns: NSArgs, xslURL?: string): string => {
 
 export const closetag = '</urlset>';
 
-export const PRE_SERIALIZED = Symbol('preSerialized');
-
-interface PreSerializedItem {
-  [PRE_SERIALIZED]: string;
+export class RenderedEntry {
+  constructor(readonly xml: string) {}
 }
 
-interface SitemapMeasurer {
-  prepare(): number;
-  serializeRaw(item: SitemapItemLoose | string, level?: ErrorLevel): string;
-  declareMissingNamespaces(urlXML: string): string;
-}
-
-const sitemapMeasurers = new WeakMap<SitemapStream, SitemapMeasurer>();
-
-function isPreSerialized(item: unknown): item is PreSerializedItem {
-  return typeof item === 'object' && item !== null && PRE_SERIALIZED in item;
-}
-
-export function getSitemapMeasurer(
-  sitemap: unknown
-): SitemapMeasurer | undefined {
-  if (
-    !(sitemap instanceof SitemapStream) ||
-    sitemap.hasHeadOutput ||
-    sitemap.writableLength > 0
-  ) {
-    return undefined;
-  }
-  const proto = Object.getPrototypeOf(sitemap);
-  if (
-    proto.write !== SitemapStream.prototype.write ||
-    proto._write !== SitemapStream.prototype._write ||
-    proto._transform !== SitemapStream.prototype._transform ||
-    proto._flush !== SitemapStream.prototype._flush ||
-    Reflect.get(proto, 'itemXML') !==
-      Reflect.get(SitemapStream.prototype, 'itemXML') ||
-    Reflect.get(proto, 'headXML') !==
-      Reflect.get(SitemapStream.prototype, 'headXML') ||
-    Object.hasOwn(sitemap, 'write') ||
-    Object.hasOwn(sitemap, '_write') ||
-    Object.hasOwn(sitemap, '_transform') ||
-    Object.hasOwn(sitemap, '_flush') ||
-    Object.hasOwn(sitemap, 'itemXML') ||
-    Object.hasOwn(sitemap, 'headXML')
-  ) {
-    return undefined;
-  }
-  return sitemapMeasurers.get(sitemap);
-}
 export interface SitemapStreamOptions extends TransformOptions {
   hostname?: string;
   level?: ErrorLevel;
@@ -192,7 +147,6 @@ export class SitemapStream extends Transform {
   }
 
   private undeclaredPrefixes: typeof NAMESPACE_PREFIXES = [];
-  private preparedHead?: string;
 
   lastmodDateOnly: boolean;
   constructor(opts = defaultStreamOpts) {
@@ -221,20 +175,10 @@ export class SitemapStream extends Transform {
       validateCustomNamespaces(this.xmlns);
     }
     this.xslUrl = opts.xslUrl;
-    sitemapMeasurers.set(this, {
-      prepare: () => {
-        const head = this.buildHead();
-        this.preparedHead = head;
-        return Buffer.byteLength(head) + closetag.length;
-      },
-      serializeRaw: (item, level = this.level) =>
-        this.serializeRawItem(item, level),
-      declareMissingNamespaces: (urlXML) =>
-        this.declareMissingNamespaces(urlXML),
-    });
   }
 
-  private buildHead(): string {
+  protected headXML(): string {
+    this.hasHeadOutput = true;
     const { xmlns } = this;
     const head = getURLSetNs(xmlns, this.xslUrl);
     this.undeclaredPrefixes = NAMESPACE_PREFIXES.filter(
@@ -242,16 +186,6 @@ export class SitemapStream extends Transform {
         !xmlns[p] && !xmlns.custom?.some((ns) => ns.startsWith(`xmlns:${p}=`))
     );
     return head;
-  }
-
-  protected headXML(): string {
-    this.hasHeadOutput = true;
-    if (this.preparedHead !== undefined) {
-      const head = this.preparedHead;
-      this.preparedHead = undefined;
-      return head;
-    }
-    return this.buildHead();
   }
 
   private declareMissingNamespaces(urlXML: string): string {
@@ -263,26 +197,19 @@ export class SitemapStream extends Transform {
     return `<url${declarations}${urlXML.slice('<url'.length)}`;
   }
 
-  private serializeRawItem(
-    item: SitemapItemLoose | string,
-    level: ErrorLevel = this.level
-  ): string {
-    return sitemapItemToXML(
-      validateSMIOptions(
-        normalizeURL(item, this.hostname, this.lastmodDateOnly),
-        level,
-        this.errorHandler
-      )
-    );
-  }
-
   /**
    * The XML of one entry, after the head if `headXML` hasn't been called yet.
    * @throws If the entry can't be normalized or serialized, or is invalid at
    * `ErrorLevel.THROW`
    */
   protected itemXML(item: SitemapItemLoose | string): string {
-    const xml = this.serializeRawItem(item);
+    const xml = sitemapItemToXML(
+      validateSMIOptions(
+        normalizeURL(item, this.hostname, this.lastmodDateOnly),
+        this.level,
+        this.errorHandler
+      )
+    );
     const head = this.hasHeadOutput ? '' : this.headXML();
     return head + this.declareMissingNamespaces(xml);
   }
@@ -294,12 +221,7 @@ export class SitemapStream extends Transform {
   ): void {
     let xml: string;
     try {
-      if (isPreSerialized(item)) {
-        const head = this.hasHeadOutput ? '' : this.headXML();
-        xml = head + item[PRE_SERIALIZED];
-      } else {
-        xml = this.itemXML(item);
-      }
+      xml = item instanceof RenderedEntry ? item.xml : this.itemXML(item);
     } catch (err) {
       callback(toError(err));
       return;
@@ -313,6 +235,34 @@ export class SitemapStream extends Transform {
     }
     this.push(closetag);
     cb();
+  }
+}
+
+const WRITE_METHODS = ['write', '_write', '_transform'] as const;
+
+export function rendersItsOwnEntries(sitemap: SitemapStream): boolean {
+  return (
+    sitemap instanceof SitemapStream &&
+    WRITE_METHODS.every(
+      (name) => sitemap[name] === SitemapStream.prototype[name]
+    )
+  );
+}
+
+export function renderEntry(
+  sitemap: SitemapStream,
+  item: SitemapItemLoose,
+  level = sitemap.level
+): string {
+  const original = sitemap.level;
+  sitemap.level = level;
+  try {
+    return sitemap['itemXML'](item);
+  } catch (err) {
+    sitemap.destroy(toError(err));
+    throw err;
+  } finally {
+    sitemap.level = original;
   }
 }
 

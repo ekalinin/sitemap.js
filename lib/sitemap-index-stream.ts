@@ -15,8 +15,10 @@ import {
 import { resolveLogger } from './logger.js';
 import { errorMessage } from './utils.js';
 import {
-  getSitemapMeasurer,
-  PRE_SERIALIZED,
+  closetag as sitemapCloseTag,
+  RenderedEntry,
+  renderEntry,
+  rendersItsOwnEntries,
   SitemapStream,
   stylesheetInclude,
 } from './sitemap-stream.js';
@@ -201,11 +203,11 @@ export class SitemapIndexStream extends Transform {
 }
 
 /**
- * Callback function type for creating new sitemap streams when the item or byte limit is reached.
+ * Callback function type for creating new sitemap streams when the item or size limit is reached.
  *
  * This function is called by SitemapAndIndexStream to create a new sitemap file when
- * the next item would exceed either the item `limit` or the 50 MB (52,428,800 uncompressed
- * UTF-8 bytes) sitemaps.org size limit.
+ * the next item would exceed either the item `limit` or 50 MB (52,428,800
+ * uncompressed bytes).
  *
  * @param i - The zero-based index of the sitemap file being created (0 for first sitemap,
  *            1 for second, etc.)
@@ -248,10 +250,10 @@ export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions 
   /**
    * Max number of items in each sitemap XML file.
    *
-   * When either this count or the 50 MB (52,428,800 uncompressed UTF-8 bytes)
-   * sitemaps.org size limit would be exceeded by the next item, the current
-   * sitemap file is closed, a wait for `finish` on the target write stream
-   * happens, and a new sitemap file is created.
+   * When the next item would exceed this limit or 50 MB (52,428,800
+   * uncompressed bytes), the current sitemap file will be closed,
+   * a wait for `finish` on the target write stream will happen,
+   * and a new sitemap file will be created.
    *
    * Must be an integer from 1 to 50,000.
    *
@@ -276,15 +278,28 @@ export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions 
   getSitemapStream: getSitemapStreamFunc;
 }
 
+interface OpenSitemap {
+  sitemap: SitemapStream;
+  target?: WriteStream;
+  finished: Promise<void>;
+  items: number;
+  bytes: number;
+}
+
+interface MeasuredEntry {
+  chunk: SitemapItemLoose | RenderedEntry;
+  bytes: number;
+}
+
 /**
  * `SitemapAndIndexStream` is a Transform stream that takes in sitemap items,
  * writes them to sitemap files, adds the sitemap files to a sitemap index,
- * and creates new sitemap files whenever the next item would exceed either the
- * item `limit` or 50 MB (52,428,800 uncompressed UTF-8 bytes), whichever comes
- * first.
+ * and creates new sitemap files when the next item would exceed the `limit` or
+ * 50 MB (52,428,800 uncompressed bytes).
  *
- * An entry that exceeds 52,428,800 bytes on its own is written to its own
- * sitemap with a warning, or fails the stream at `ErrorLevel.THROW`.
+ * An item that is too large for any sitemap is written to its own sitemap with a
+ * warning, or fails the stream at `ErrorLevel.THROW`. A stream that overrides
+ * `write`, `_write` or `_transform` is split only by `limit`.
  *
  * It waits for the target stream of the current sitemap file to finish before
  * moving on to the next if the target stream is returned by the `getSitemapStream`
@@ -297,21 +312,13 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
   private sitemapCount: number;
   private getSitemapStream: getSitemapStreamFunc;
   private limit: number;
-  private current?: {
-    sitemap: SitemapStream;
-    target?: WriteStream;
-    finished: Promise<void>;
-    items: number;
-    bytes: number;
-    measurer?: ReturnType<typeof getSitemapMeasurer>;
-  };
+  private current?: OpenSitemap;
 
   /**
    * `SitemapAndIndexStream` is a Transform stream that takes in sitemap items,
    * writes them to sitemap files, adds the sitemap files to a sitemap index,
-   * and creates new sitemap files whenever the next item would exceed either the
-   * item `limit` or 50 MB (52,428,800 uncompressed UTF-8 bytes), whichever comes
-   * first.
+   * and creates new sitemap files when the next item would exceed the `limit` or
+   * 50 MB (52,428,800 uncompressed bytes).
    *
    * It waits for the target stream of the current sitemap file to finish before
    * moving on to the next if the target stream is returned by the `getSitemapStream`
@@ -336,185 +343,52 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     encoding: string,
     callback: TransformCallback
   ): void {
-    const current = this.current;
-    if (!current) {
-      this.startNextSitemapAndWrite(encoding, item, callback);
-      return;
-    }
-
-    if (
-      current.items >= this.limit ||
-      (current.measurer !== undefined &&
-        current.bytes >= LIMITS.MAX_SITEMAP_BYTES)
-    ) {
-      this.closeCurrentSitemap().then(
-        () => this.startNextSitemapAndWrite(encoding, item, callback),
-        callback
-      );
-      return;
-    }
-
-    const { measurer } = current;
-    if (!measurer) {
-      this.writeChunk(current, item, 0, callback);
-      return;
-    }
-
-    let rawXml: string;
-    let xml: string;
-    try {
-      rawXml = measurer.serializeRaw(item);
-      xml = measurer.declareMissingNamespaces(rawXml);
-    } catch (err) {
-      current.sitemap.destroy(toError(err));
-      callback(toError(err));
-      return;
-    }
-    const entryBytes = Buffer.byteLength(xml);
-
-    if (current.bytes + entryBytes <= LIMITS.MAX_SITEMAP_BYTES) {
-      this.writeChunk(
-        current,
-        { [PRE_SERIALIZED]: xml } as unknown as SitemapItemLoose,
-        entryBytes,
-        callback
-      );
-      return;
-    }
-
-    const prevSitemap = current.sitemap;
-    this.closeCurrentSitemap().then(() => {
-      if (this.destroyed) {
-        return;
-      }
-      let next: NonNullable<SitemapAndIndexStream['current']>;
-      try {
-        next = this.createSitemap(encoding);
-      } catch (err) {
-        callback(toError(err));
-        return;
-      }
-      this.writeMeasuredToNewSitemap(
-        next,
-        prevSitemap,
-        item,
-        rawXml,
-        xml,
-        entryBytes,
-        callback
-      );
-    }, callback);
+    this.writeEntry(item, encoding).then(() => callback(), callback);
   }
 
-  private startNextSitemapAndWrite(
-    encoding: string,
+  private async writeEntry(
     item: SitemapItemLoose,
-    callback: TransformCallback
-  ): void {
+    encoding: string
+  ): Promise<void> {
+    let alreadyValidated = false;
+    if (this.current && this.current.items < this.limit) {
+      const entry = this.measure(this.current, item);
+      if (this.current.bytes + entry.bytes <= LIMITS.MAX_SITEMAP_BYTES) {
+        return this.writeMeasured(this.current, entry);
+      }
+      alreadyValidated = true;
+    }
+    await this.closeCurrentSitemap();
     if (this.destroyed) {
       return;
     }
-    let next: NonNullable<SitemapAndIndexStream['current']>;
-    try {
-      next = this.createSitemap(encoding);
-    } catch (err) {
-      callback(toError(err));
-      return;
-    }
-
-    const { measurer } = next;
-    if (!measurer) {
-      this.writeChunk(next, item, 0, callback);
-      return;
-    }
-
-    let xml: string;
-    try {
-      const rawXml = measurer.serializeRaw(item);
-      xml = measurer.declareMissingNamespaces(rawXml);
-    } catch (err) {
-      next.sitemap.destroy(toError(err));
-      callback(toError(err));
-      return;
-    }
-    const entryBytes = Buffer.byteLength(xml);
-    if (next.bytes + entryBytes > LIMITS.MAX_SITEMAP_BYTES) {
-      this.writeOversizedEntry(next, xml, entryBytes, callback);
-      return;
-    }
-    this.writeChunk(
+    const next = this.createSitemap(encoding);
+    const entry = this.measure(
       next,
-      { [PRE_SERIALIZED]: xml } as unknown as SitemapItemLoose,
-      entryBytes,
-      callback
+      item,
+      alreadyValidated ? ErrorLevel.SILENT : undefined
     );
-  }
-
-  private writeMeasuredToNewSitemap(
-    next: NonNullable<SitemapAndIndexStream['current']>,
-    prevSitemap: SitemapStream,
-    item: SitemapItemLoose,
-    rawXml: string,
-    prevXml: string,
-    prevBytes: number,
-    callback: TransformCallback
-  ): void {
-    const { measurer } = next;
-    if (!measurer) {
-      this.writeChunk(next, item, 0, callback);
-      return;
-    }
-
-    let xml: string;
-    let entryBytes: number;
-    if (
-      next.sitemap.hostname === prevSitemap.hostname &&
-      next.sitemap.lastmodDateOnly === prevSitemap.lastmodDateOnly
-    ) {
-      xml = measurer.declareMissingNamespaces(rawXml);
-      entryBytes = xml === prevXml ? prevBytes : Buffer.byteLength(xml);
-    } else {
-      try {
-        const reRendered = measurer.serializeRaw(item, ErrorLevel.SILENT);
-        xml = measurer.declareMissingNamespaces(reRendered);
-      } catch (err) {
-        callback(toError(err));
-        return;
+    const total = next.bytes + entry.bytes;
+    if (total > LIMITS.MAX_SITEMAP_BYTES) {
+      const message = `Sitemap entry produces a ${total}-byte sitemap, exceeding the ${LIMITS.MAX_SITEMAP_BYTES}-byte limit`;
+      if (this.level === ErrorLevel.THROW) {
+        throw new RangeError(message);
       }
-      entryBytes = Buffer.byteLength(xml);
+      this.warn(message);
     }
-
-    if (next.bytes + entryBytes > LIMITS.MAX_SITEMAP_BYTES) {
-      this.writeOversizedEntry(next, xml, entryBytes, callback);
-      return;
-    }
-    this.writeChunk(
-      next,
-      { [PRE_SERIALIZED]: xml } as unknown as SitemapItemLoose,
-      entryBytes,
-      callback
-    );
+    return this.writeMeasured(next, entry);
   }
 
-  private writeOversizedEntry(
-    current: NonNullable<SitemapAndIndexStream['current']>,
-    xml: string,
-    entryBytes: number,
-    callback: TransformCallback
-  ): void {
-    const totalBytes = current.bytes + entryBytes;
-    const message = `Sitemap entry produces a ${totalBytes}-byte sitemap, exceeding the ${LIMITS.MAX_SITEMAP_BYTES}-byte limit`;
-    if (this.level === ErrorLevel.THROW) {
-      callback(new RangeError(message));
-      return;
+  private measure(
+    { sitemap }: OpenSitemap,
+    item: SitemapItemLoose,
+    level?: ErrorLevel
+  ): MeasuredEntry {
+    if (!rendersItsOwnEntries(sitemap)) {
+      return { chunk: item, bytes: 0 };
     }
-    this.warn(message);
-    this.writeChunk(
-      current,
-      { [PRE_SERIALIZED]: xml } as unknown as SitemapItemLoose,
-      entryBytes,
-      callback
-    );
+    const xml = renderEntry(sitemap, item, level);
+    return { chunk: new RenderedEntry(xml), bytes: Buffer.byteLength(xml) };
   }
 
   private async closeCurrentSitemap(): Promise<void> {
@@ -527,25 +401,14 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     this.current = undefined;
   }
 
-  private writeChunk(
-    current: NonNullable<SitemapAndIndexStream['current']>,
-    chunk: SitemapItemLoose,
-    entryBytes: number,
-    callback: TransformCallback
-  ): void {
-    let writable: boolean;
-    try {
-      writable = current.sitemap.write(chunk);
-    } catch (err) {
-      callback(toError(err));
-      return;
-    }
+  private async writeMeasured(
+    current: OpenSitemap,
+    { chunk, bytes }: MeasuredEntry
+  ): Promise<void> {
     current.items++;
-    current.bytes += entryBytes;
-    if (!writable) {
-      current.sitemap.once('drain', callback);
-    } else {
-      process.nextTick(callback);
+    current.bytes += bytes;
+    if (!current.sitemap.write(chunk)) {
+      await new Promise((resolve) => current.sitemap.once('drain', resolve));
     }
   }
 
@@ -571,9 +434,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       .catch(cb);
   }
 
-  private createSitemap(
-    encoding: string
-  ): NonNullable<SitemapAndIndexStream['current']> {
+  private createSitemap(encoding: string): OpenSitemap {
     const sitemapIndex = this.sitemapCount;
     let result: ReturnType<getSitemapStreamFunc>;
 
@@ -593,14 +454,8 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     }
 
     const [idxItem, sitemap, target] = result;
-    let measurer: ReturnType<typeof getSitemapMeasurer>;
-    let bytes = 0;
     try {
       this.addToIndex(idxItem, sitemap, target, encoding);
-      measurer = getSitemapMeasurer(sitemap);
-      if (measurer) {
-        bytes = measurer.prepare();
-      }
     } catch (err) {
       for (const stream of [sitemap, target]) {
         if (typeof stream?.destroy === 'function') {
@@ -638,8 +493,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       target,
       finished: finishedBoth,
       items: 0,
-      bytes,
-      measurer,
+      bytes: sitemapCloseTag.length,
     };
     this.current = current;
 

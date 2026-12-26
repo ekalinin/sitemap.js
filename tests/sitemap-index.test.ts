@@ -1,6 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ChangeFreqInvalidError,
   EnumChangefreq,
   InvalidLimitError,
   LIMITS,
@@ -1723,9 +1724,12 @@ describe('sitemapAndIndex', () => {
       );
 
       assert.strictEqual(result.sitemaps.length, 2);
-      assert.strictEqual(errors.length, 2);
-      assert.match(errors[0].message, /invalid-first/);
-      assert.match(errors[1].message, /invalid-second/);
+      const frequencyErrors = errors.filter(
+        (err) => err instanceof ChangeFreqInvalidError
+      );
+      assert.strictEqual(frequencyErrors.length, 2);
+      assert.match(frequencyErrors[0].message, /invalid-first/);
+      assert.match(frequencyErrors[1].message, /invalid-second/);
     });
 
     it('increments sitemap index sequentially across mixed byte and count splits', async () => {
@@ -1820,6 +1824,45 @@ describe('sitemapAndIndex', () => {
       ]);
     });
 
+    it('splits by size for a subclass that overrides itemXML', async () => {
+      class CommentedSitemap extends SitemapStream {
+        protected itemXML(item: SitemapItemLoose | string): string {
+          return super.itemXML(item).replace('</url>', '<!--custom--></url>');
+        }
+      }
+      const caption = 'a'.repeat(30_000_000);
+      const { sitemaps } = await writeEntriesToMemory(
+        [1, 2].map((n) => ({
+          url: `https://example.com/${n}`,
+          img: [{ url: 'https://example.com/a.jpg', caption }],
+        })),
+        {
+          makeSitemap: () => new CommentedSitemap({ level: ErrorLevel.SILENT }),
+        }
+      );
+      assert.strictEqual(sitemaps.length, 2);
+      assert.ok(sitemaps.every((xml) => xml.includes('<!--custom--></url>')));
+    });
+
+    for (const items of [
+      ['not a url', 'https://example.com/a'],
+      ['https://example.com/a', 'not a url'],
+    ]) {
+      it(`emits an error on the sitemap for ${items.join(', ')}`, async () => {
+        const sitemapErrors: string[] = [];
+        await assert.rejects(
+          writeEntriesToMemory(items, {
+            makeSitemap: () =>
+              new SitemapStream().on('error', (err) =>
+                sitemapErrors.push(err.message)
+              ),
+          }),
+          /Invalid URL/
+        );
+        assert.deepStrictEqual(sitemapErrors, ['Invalid URL']);
+      });
+    }
+
     it('handles different sitemap options across a byte-size rotation without double warnings', async () => {
       const errors: Error[] = [];
       const bigCaption = 'a'.repeat(30_000_000);
@@ -1850,7 +1893,11 @@ describe('sitemapAndIndex', () => {
       );
 
       assert.strictEqual(result.sitemaps.length, 2);
-      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(
+        errors.filter((err) => err instanceof ChangeFreqInvalidError).length,
+        1
+      );
+
       assert.ok(
         result.sitemaps[0]
           .toString('utf8')
