@@ -180,7 +180,7 @@ The parser enforces the sitemaps.org limits while it reads, so untrusted input c
 
 A `SitemapItem` can't hold everything that a valid sitemap can contain. The parser logs a warning, which it doesn't add to `errors`, when it drops one of these:
 
-- All but the last `video:price` or `video:id` of a video, or a `video:id` type other than `url`
+- All but the last non-empty `video:price` or `video:id` of a video, or a `video:id` type other than `url`
 - The `type` of an `xhtml:link`, or the `media` of an `amphtml` link
 - All but the last alternate link without `hreflang` or `media`
 - All but the first `news:news` of a page
