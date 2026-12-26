@@ -143,6 +143,16 @@ describe('valid content that a SitemapItem cannot hold', () => {
     });
   }
 
+  it('restores a price only in its own video', async () => {
+    const { items } = await parse(
+      video(PRICE + '<video:price/>') +
+        video('<video:price/>').replace('>T<', '>Second<')
+    );
+    assert.strictEqual(items[0].video[0].price, '1.99');
+    assert.strictEqual(items[1].video[0].title, 'Second');
+    assert.strictEqual(items[1].video[0].price, undefined);
+  });
+
   it('logs nothing with logger: false or ErrorLevel.SILENT', async (t) => {
     const warn = t.mock.method(console, 'warn', () => undefined);
     const content = cases.map(([, xml]) => xml).join('');

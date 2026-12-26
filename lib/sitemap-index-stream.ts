@@ -618,7 +618,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     const url = typeof idxItem === 'string' ? idxItem : idxItem.url;
     if (!url || typeof url !== 'string') {
       throw new Error(
-        'getSitemapStream must return an index item with a URL as the first element'
+        'getSitemapStream must return an index item with a non-empty URL string as the first element'
       );
     }
     resolveSitemapURL(url, this.hostname);
