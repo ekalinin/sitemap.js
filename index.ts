@@ -25,6 +25,7 @@ export {
   ChangeFreqInvalidError,
   PriorityInvalidError,
   InvalidVideoFormat,
+  MissingVideoLocation,
   InvalidVideoDuration,
   InvalidVideoDescription,
   InvalidVideoRating,

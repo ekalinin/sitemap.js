@@ -344,7 +344,8 @@ smStream.write({
     {
       thumbnail_loc: 'http://test.com/tmbn1.jpg',
       title: 'A video title',
-      description: 'This is a video'
+      description: 'This is a video',
+      content_loc: 'http://test.com/video1.mp4'
     },
     {
       thumbnail_loc: 'http://test.com/tmbn2.jpg',
