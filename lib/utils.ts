@@ -35,8 +35,13 @@ import type {
   SitemapFileOptions,
 } from './types.js';
 import { EnumYesNo } from './types.js';
-import { GZIP_INPUT_CHUNK_LENGTH, LIMITS } from './constants.js';
-import { validateURL } from './validation.js';
+import {
+  GZIP_INPUT_CHUNK_LENGTH,
+  LIMITS,
+  MAX_SHOWN_URL_LENGTH,
+  MAX_SITEMAP_YEAR,
+} from './constants.js';
+import { isValidISODate, validateURL } from './validation.js';
 
 export function createCharDataBuffer({
   onText,
@@ -189,9 +194,29 @@ export function lineSeparatedURLsToSitemapOptions(
   return pipeInto(
     new Transform({
       objectMode: true,
-      transform: (line, encoding, cb): void => {
+      transform: (raw: string, encoding, cb): void => {
+        const line = raw.trim();
+        if (!line) {
+          cb();
+          return;
+        }
+        if (isJSON === undefined && (line[0] === '[' || line[0] === '"')) {
+          const shown =
+            line.length > MAX_SHOWN_URL_LENGTH
+              ? `${line.substring(0, MAX_SHOWN_URL_LENGTH)}...`
+              : line;
+          cb(new Error(`Expected a URL or JSON object, got ${shown}`));
+          return;
+        }
         if (isJSON || (isJSON === undefined && line[0] === '{')) {
-          cb(null, JSON.parse(line));
+          let item: unknown;
+          try {
+            item = JSON.parse(line);
+          } catch (err) {
+            cb(toError(err));
+            return;
+          }
+          cb(null, item);
         } else {
           cb(null, line);
         }
@@ -223,6 +248,18 @@ function toPriority(priority: number | string): number {
     return Number(priority);
   }
   return priority as number;
+}
+
+export function formatSitemapDate(value: string | Date): string {
+  const date = new Date(value);
+  const year = date.getUTCFullYear();
+  if (year < 0 || year > MAX_SITEMAP_YEAR) {
+    if (typeof value === 'string' && isValidISODate(value)) {
+      return value;
+    }
+    throw new RangeError('Invalid time value');
+  }
+  return date.toISOString();
 }
 
 /**
@@ -334,37 +371,23 @@ export function normalizeURL(
     );
   }
 
-  if (lastmodfile) {
-    const { mtime } = statSync(lastmodfile);
-    const lastmodDate = new Date(mtime);
-
-    if (Number.isNaN(lastmodDate.getTime())) {
+  const modified = lastmodfile
+    ? statSync(lastmodfile).mtime
+    : lastmodISO || lastmod;
+  if (modified) {
+    try {
+      smi.lastmod = formatSitemapDate(modified);
+    } catch {
+      if (lastmodfile) {
+        throw new Error(
+          `Invalid date from file stats for URL "${smi.url}": file modification time is invalid`
+        );
+      }
+      const field = lastmodISO ? 'lastmodISO' : 'lastmod';
       throw new Error(
-        `Invalid date from file stats for URL "${smi.url}": file modification time is invalid`
+        `Invalid ${field} "${modified}" for URL "${smi.url}": must be a valid date string`
       );
     }
-
-    smi.lastmod = lastmodDate.toISOString();
-  } else if (lastmodISO) {
-    const lastmodDate = new Date(lastmodISO);
-
-    if (Number.isNaN(lastmodDate.getTime())) {
-      throw new Error(
-        `Invalid lastmodISO "${lastmodISO}" for URL "${smi.url}": must be a valid date string`
-      );
-    }
-
-    smi.lastmod = lastmodDate.toISOString();
-  } else if (lastmod) {
-    const lastmodDate = new Date(lastmod);
-
-    if (Number.isNaN(lastmodDate.getTime())) {
-      throw new Error(
-        `Invalid lastmod "${lastmod}" for URL "${smi.url}": must be a valid date string`
-      );
-    }
-
-    smi.lastmod = lastmodDate.toISOString();
   }
 
   if (lastmodDateOnly && smi.lastmod) {
