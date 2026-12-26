@@ -76,9 +76,10 @@
 - `parseSitemap` and `XMLToSitemapItemStream` return a `rel="alternate"` link that
   has `media` but no `hreflang` in `links`. They used to return it as
   `androidLink`, without `media`.
-- `SitemapStream` writes the `media` of a link, and fails if it isn't a string.
-  It used to ignore `media`. It also fails if a link has `media` and a `lang`
-  that isn't a string, where it used to drop the link with a warning.
+- `SitemapStream` writes the `media` of a link. It used to ignore it, so it now
+  fails if a link has a language and a `media` that isn't a string. It also
+  fails if a link has `media` and a `lang` that isn't a string, where it used to
+  drop the link with a warning.
 
 #### `simpleSitemapAndIndex` writes to any `destinationDir`
 
