@@ -68,6 +68,19 @@
 - `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
   the value `undefined` if it isn't set. It used to leave the key out.
 
+#### Alternate links can have `media` instead of a language
+
+- In the `LinkItem` type, `lang` is optional (#127). TypeScript code that reads
+  `lang` from a link, such as one that `parseSitemap` returned, now has to handle
+  `undefined`.
+- `parseSitemap` and `XMLToSitemapItemStream` return a `rel="alternate"` link that
+  has `media` but no `hreflang` in `links`. They used to return it as
+  `androidLink`, without `media`.
+- `SitemapStream` writes the `media` of a link. It used to ignore it, so it now
+  fails if a link has a language and a `media` that isn't a string. It also
+  fails if a link has `media` and a `lang` that isn't a string, where it used to
+  drop the link with a warning.
+
 #### `simpleSitemapAndIndex` writes to any `destinationDir`
 
 - `destinationDir` can be an absolute path, contain `..`, or name a folder such
@@ -81,6 +94,9 @@
 
 ### Features
 
+- An item in `links` can have `media`, such as
+  `'only screen and (max-width: 640px)'`, to point to a separate mobile page
+  (#127). It can replace `lang`, or go with it. The parsers return it.
 - `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
   string, as files, or as a route on an Express or Node.js server. They take any
   iterable of entries, split at 45,000 entries or 50 MB, and write an index when
@@ -90,6 +106,17 @@
   well as an `EnumChangefreq` member (#379). TypeScript still rejects a value
   that the sitemap schema doesn't define. `SitemapItem`, which `parseSitemap`
   returns, still uses the enum.
+- `renderSitemap`, `writeSitemap` and `serveSitemap` log a warning for each
+  sitemap that has more than 1,000 entries with `news`, the most that Google
+  allows (#587). To split a news sitemap at that size, pass `limit: 1000`.
+
+- `SitemapIndexStream` and `SitemapAndIndexStream` accept a `hostname` option
+  (#396). They complete a sitemap URL that is a path, such as `/sitemap-0.xml`,
+  with it. They used to skip such a URL with a warning, or fail at
+  `ErrorLevel.THROW`. In `SitemapAndIndexStream`, the option applies only to the
+  sitemap URLs in the index. Page URLs still use the `hostname` of each
+  `SitemapStream`. An invalid `hostname` throws `InvalidURLError`. JavaScript
+  callers could already pass one, and it was ignored.
 
 ### Performance
 
@@ -112,6 +139,11 @@
   Datetime form (#554). They used to drop a year, a year and month, a time
   without seconds, and fractional seconds that aren't three digits, and report
   each as an invalid date.
+- When converting a date to UTC would put the year outside 0000–9999, sitemap
+  and index writers keep the original valid timestamp and its offset (#576).
+  They previously wrote a signed six-digit year that the parsers rejected. If
+  the original isn't a W3C date, it's handled like any other invalid date.
+  `parseSitemap` keeps such a timestamp in `<expires>` too.
 - `sitemap --help` describes `--single-line-json` correctly: it prints one JSON
   array instead of one object per line. The README and `api.md` list the input
   formats that the CLI and `lineSeparatedURLsToSitemapOptions` accept (#311).
@@ -172,6 +204,8 @@
   is valid without it still passes. Other failures, such as a missing `xml.xsd`,
   a web page in place of a schema, or a dropped connection, stop every sitemap
   from passing.
+- `sitemap --validate` and `xmlLint` accept a valid sitemap index (#581). They
+  used to reject every index with `No matching global declaration available`.
 - `sitemap --validate` and `xmlLint` work if the path of the installed package
   contains `#`, `?` or a percent escape such as `%41`. They used to reject every
   sitemap.

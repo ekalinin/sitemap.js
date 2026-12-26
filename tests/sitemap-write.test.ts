@@ -55,6 +55,16 @@ const viaStream = async (
     )
   );
 
+const newsEntries = (count: number): SitemapItemLoose[] =>
+  Array.from({ length: count }, (_, i) => ({
+    url: `/n/${i}`,
+    news: {
+      title: 'Merger talks',
+      publication: { name: 'The Example Times', language: 'en' },
+      publication_date: '2026-12-25',
+    },
+  }));
+
 describe('renderSitemap', () => {
   it('renders the same XML as SitemapStream', async () => {
     const optionSets = [
@@ -202,6 +212,43 @@ describe('renderSitemap', () => {
       renderSitemap({ hostname, entries, level: ErrorLevel.THROW }),
       { name: 'ChangeFreqInvalidError' }
     );
+  });
+
+  it('warns once about more than 1,000 news entries, even at THROW', async () => {
+    const warnings = async (entries: SitemapItemLoose[]): Promise<string[]> => {
+      const logged: string[] = [];
+      const xml = await renderSitemap({
+        hostname,
+        entries,
+        level: ErrorLevel.THROW,
+        logger: (level, ...message) =>
+          logged.push(`${level}: ${message.join(' ')}`),
+      });
+      assert.strictEqual(xml, await viaStream(entries));
+      return logged;
+    };
+    const withoutNews = [...paths(1001)].map((url) => ({ url }));
+    assert.deepStrictEqual(
+      await warnings([...withoutNews, ...newsEntries(1000)]),
+      []
+    );
+    const logged = await warnings(newsEntries(1001));
+    assert.strictEqual(logged.length, 1);
+    assert.match(logged[0], /^warn: .*\b1001 news entries.*\b1000\b/);
+  });
+
+  it('logs nothing about news entries when silenced', async () => {
+    const { mock: consoleWarn } = mock.method(console, 'warn', () => undefined);
+    try {
+      const entries = newsEntries(1001);
+      await renderSitemap({ hostname, entries, logger: false });
+      await renderSitemap({ hostname, entries, level: ErrorLevel.SILENT });
+      assert.strictEqual(consoleWarn.callCount(), 0);
+      await renderSitemap({ hostname, entries });
+      assert.strictEqual(consoleWarn.callCount(), 1);
+    } finally {
+      consoleWarn.restore();
+    }
   });
 
   it('closes the source when an entry is invalid, even the first', async () => {
@@ -530,6 +577,34 @@ describe('writeSitemap', () => {
       name: 'TypeError',
       message: /^entries must be .*, got string\. .*readLines\(\)$/,
     });
+  });
+
+  it('names each file that has more than 1,000 news entries', async () => {
+    const warnedAbout = async (
+      count: number,
+      options: { limit?: number; gzip?: boolean }
+    ): Promise<(string | undefined)[]> => {
+      const logged: string[] = [];
+      await writeSitemap({
+        hostname,
+        entries: newsEntries(count),
+        dir,
+        level: ErrorLevel.THROW,
+        logger: (_level, ...message) => logged.push(message.join(' ')),
+        ...options,
+      });
+      return logged.map((line) => /[^/ ]+\.xml(\.gz)?/.exec(line)?.[0]);
+    };
+    assert.deepStrictEqual(await warnedAbout(2500, { limit: 1000 }), []);
+    assert.deepStrictEqual(await warnedAbout(2500, { limit: 1200 }), [
+      'sitemap-0.xml',
+      'sitemap-1.xml',
+    ]);
+    assert.deepStrictEqual(await warnedAbout(1000, {}), []);
+    assert.deepStrictEqual(await warnedAbout(1001, {}), ['sitemap.xml']);
+    assert.deepStrictEqual(await warnedAbout(1001, { gzip: true }), [
+      'sitemap.xml.gz',
+    ]);
   });
 
   it('gzips in chunks of about 64 KB', async () => {
