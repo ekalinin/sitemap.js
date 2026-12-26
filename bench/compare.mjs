@@ -152,7 +152,6 @@ async function buildSides(base, head) {
   );
   for (const side of SIDES) {
     const cwd = join(BUILDS, side);
-    // Without its own node_modules, a build resolves this checkout's.
     if (baseLock !== headLock) {
       await run('npm', ['ci', '--ignore-scripts'], { cwd });
     }

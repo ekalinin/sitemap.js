@@ -21,6 +21,7 @@ import { promisify } from 'node:util';
 import { ErrorLevel, type IndexItem } from '../dist/lib/types.js';
 
 const finished = promisify(finishedCallback);
+type SitemapWrite = (item: string, cb: (err?: Error | null) => void) => void;
 
 const xmlDef = '<?xml version="1.0" encoding="UTF-8"?>';
 
@@ -523,8 +524,6 @@ describe('sitemapAndIndex', () => {
         limit: 10,
         getSitemapStream: (i: number): [string, SitemapStream, WriteStream] => {
           const sm = new SitemapStream();
-          // Throws on the second item only, so the throw comes from the
-          // path that writes to an already-open sitemap, not from rotation
           let writes = 0;
           const write = sm.write.bind(sm);
           sm.write = ((...args: Parameters<typeof write>): boolean => {
@@ -569,8 +568,6 @@ describe('sitemapAndIndex', () => {
       await assert.rejects(finished(sms), /write failed/);
     });
 
-    // SitemapStream reports a bad item through its 'error' event, not by
-    // throwing from write(), so this covers the asynchronous path.
     for (const position of ['first', 'second']) {
       it(`fails once on a bad ${position} item without hanging`, async () => {
         const sms = new SitemapAndIndexStream({
@@ -590,7 +587,6 @@ describe('sitemapAndIndex', () => {
         if (position === 'second') {
           sms.write('https://1.example.com/a');
         }
-        // Relative, and the sitemap has no hostname to resolve it against
         sms.write('/relative');
         sms.end();
 
@@ -599,8 +595,6 @@ describe('sitemapAndIndex', () => {
       });
     }
 
-    // A target that goes away without finishing or erroring, like a socket
-    // closed by the other end.
     function targetDestroyedOnFirstWrite(): WriteStream {
       return new Writable({
         write(_chunk, _encoding, callback): void {
@@ -915,7 +909,6 @@ describe('sitemapAndIndex', () => {
           ): [string, SitemapStream, WriteStream] => {
             requested.push(i);
             const sm = new SitemapStream();
-            // The first target holds its finish until the test releases it.
             const ws = new Writable({
               write(_chunk, _encoding, callback): void {
                 callback();
@@ -961,7 +954,6 @@ describe('sitemapAndIndex', () => {
           },
         });
         sms.resume();
-        // Enough items to fill the sitemap's buffers once its target is gone.
         for (let i = 0; i < 2000; i++) {
           sms.write(`https://example.com/${i}`);
         }
@@ -1021,6 +1013,27 @@ describe('sitemapAndIndex', () => {
         assert.equal(target?.destroyed, true);
       }
     );
+
+    it('reports an error from a sitemap that it has finished with', async () => {
+      const sitemaps: SitemapStream[] = [];
+      const sms = new SitemapAndIndexStream({
+        limit: 1,
+        getSitemapStream: (i) => {
+          const sitemap = new SitemapStream();
+          sitemaps.push(sitemap);
+          const file = sitemap.pipe(createWriteStream(devNull));
+          return [`https://example.com/sitemap-${i}.xml`, sitemap, file];
+        },
+      });
+      const failed = assert.rejects(finished(sms.resume()), /late failure/);
+      sms.write('https://example.com/a');
+      await promisify(sms.write.bind(sms) as SitemapWrite)(
+        'https://example.com/b'
+      );
+      assert.strictEqual(sitemaps.length, 2);
+      sitemaps[0].emit('error', new Error('late failure'));
+      await failed;
+    });
 
     it('removes its listeners from each write stream once it has finished', async () => {
       const targets: WriteStream[] = [];

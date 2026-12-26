@@ -10,7 +10,6 @@ import {
   type SitemapItemLoose,
 } from '../dist/index.js';
 
-// changefreq is deliberately invalid, so cast past the type check
 const invalidItem = {
   url: 'https://example.com/',
   changefreq: 'sometimes',
@@ -161,6 +160,17 @@ describe('logger option', () => {
     assert.strictEqual(logger.mock.callCount(), 1);
   });
 
+  it('SitemapIndexStream logs after its level changes from SILENT', async () => {
+    const logger = mock.fn();
+    const smis = new SitemapIndexStream({ logger, level: ErrorLevel.SILENT });
+    smis.level = ErrorLevel.WARN;
+    smis.write('javascript:alert(1)');
+    smis.end();
+    await streamToPromise(smis);
+
+    assert.strictEqual(logger.mock.callCount(), 1);
+  });
+
   it('SitemapIndexStream logs nothing at ErrorLevel.SILENT', async () => {
     const logger = mock.fn();
     const smis = new SitemapIndexStream({ logger, level: ErrorLevel.SILENT });
@@ -265,7 +275,6 @@ describe('SitemapStream xmlns property', () => {
     const xmlns = { news: false, xhtml: true, image: false, video: false };
     const sms = new SitemapStream({ xmlns });
     assert.deepStrictEqual(sms.xmlns, xmlns);
-    // deprecated alias still works
     assert.strictEqual(sms.xmlNS, sms.xmlns);
   });
 });

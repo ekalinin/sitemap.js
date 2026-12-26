@@ -1,13 +1,10 @@
-/* eslint-disable @typescript-eslint/no-empty-function */
-// Slurp in an xml file, update/append to it and pipe it back out
+// Reads a sitemap, updates its entries, adds new ones, and writes it back
 import { createReadStream, createWriteStream, copyFile, unlink } from 'fs';
 import { resolve } from 'path';
 import { Transform } from 'stream';
 import { SitemapStream, XMLToSitemapItemStream } from 'sitemap';
 import { tmpdir } from 'os';
 
-// Sample data that is a list of all dbUpdates.
-// we'll use this to update data as it passes through the stream.
 const dbUpdates = {
   'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310': {
     url:
@@ -34,21 +31,17 @@ const smStream = new SitemapStream();
 const smPath = resolve('./sitemap.xml');
 const tmpPath = resolve(tmpdir(), './sitemap.xml');
 
-// our updater stream
 const updateEntries = new Transform({
   objectMode: true,
   transform(chunk, encoding, callback) {
-    // single hard-coded item example
     if (
       chunk.url ===
       'https://roosterteeth.com/episode/rouletsplay-2018-goldeneye-source'
     ) {
       callback(undefined, { ...chunk, changefreq: 'daily' });
     } else if (chunk.url in dbUpdates) {
-      // replaces entry as it passes through the stream
       callback(undefined, dbUpdates[chunk.url]);
     } else {
-      // not somethine we're looking to update
       callback(undefined, chunk);
     }
   },
@@ -62,13 +55,11 @@ const pipeline = createReadStream(smPath)
   .pipe(smStream) // turns options back into xml
   .pipe(createWriteStream(tmpPath));
 pipeline.on('finish', () =>
-  // overwrite original with temp file
   copyFile(tmpPath, smPath, (error) => {
-    // delete temp file
     unlink(tmpPath, () => {});
   })
 );
 pipeline.on('error', (e) => e.code === 'EPIPE' || console.error(e));
-// Here is where the sitemap items get appended to the stream.
+// These come before the entries from the file, which arrive later
 smStream.write({ url: 'http://example.com/foo/bir' });
 smStream.write({ url: 'http://example.com/foo/bar' });

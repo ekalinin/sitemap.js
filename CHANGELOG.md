@@ -66,6 +66,11 @@
   namespace instead of by prefix (#533). A sitemap that used another prefix,
   such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image
   namespace as its default, its `<loc>` replaced the page URL.
+- `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
+  `SitemapStream` writes for an item's `expires`. They used to drop it and
+  report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream
+  failed on the library's own output. An `<expires>` that is not an ISO 8601
+  date is reported like an invalid `<lastmod>`.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.

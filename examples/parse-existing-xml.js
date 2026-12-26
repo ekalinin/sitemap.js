@@ -6,7 +6,6 @@ import {
 } from 'sitemap';
 
 createReadStream('./sitemap.xml')
-  // turn the xml into sitemap option item options
   .pipe(
     new XMLToSitemapItemStream({
       // Optional: pass a logger of your own.
@@ -16,7 +15,6 @@ createReadStream('./sitemap.xml')
       level: ErrorLevel.WARN,
     })
   )
-  // convert the object stream to JSON
   .pipe(new ObjectStreamToJSON())
   // write the library compatible options to disk
   .pipe(createWriteStream('./sitemapOptions.json'));

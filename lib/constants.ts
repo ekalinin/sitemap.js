@@ -5,11 +5,6 @@
  */
 
 /**
- * Shared constants used across the sitemap library
- * This file serves as a single source of truth for limits and validation patterns
- */
-
-/**
  * Security limits for sitemap generation and parsing
  *
  * These limits are based on:
@@ -21,45 +16,35 @@
  * @see https://developers.google.com/search/docs/advanced/sitemaps/build-sitemap
  */
 export const LIMITS = {
-  // URL constraints per sitemaps.org spec
   MAX_URL_LENGTH: 2048,
   URL_PROTOCOL_REGEX: /^https?:\/\//i,
 
-  // Sitemap size limits per sitemaps.org spec
   MIN_SITEMAP_ITEM_LIMIT: 1,
   MAX_SITEMAP_ITEM_LIMIT: 50000,
-  MAX_SITEMAP_BYTES: 52428800, // 50 MB, uncompressed
+  MAX_SITEMAP_BYTES: 52428800, // 50 MB
   MAX_SITEMAPS_PER_INDEX: 50000,
 
-  // Priority bounds per sitemaps.org spec
   MIN_PRIORITY: 0,
   MAX_PRIORITY: 1,
-  // A priority string normalizeURL converts to a number: plain decimal only,
-  // so hex, binary and exponent forms that Number() accepts stay invalid
   PRIORITY_STRING_REGEX: /^\s*(?:\d+\.?\d*|\.\d+)\s*$/,
 
-  // Video value bounds per Google spec
   MIN_VIDEO_DURATION: 0,
   MAX_VIDEO_DURATION: 28800, // 8 hours
   MIN_VIDEO_RATING: 0,
   MAX_VIDEO_RATING: 5,
   MIN_VIDEO_VIEW_COUNT: 0,
 
-  // Video field length constraints per Google spec
   MAX_VIDEO_TITLE_LENGTH: 100,
   MAX_VIDEO_DESCRIPTION_LENGTH: 2048,
   MAX_VIDEO_CATEGORY_LENGTH: 256,
   MAX_TAGS_PER_VIDEO: 32,
 
-  // News field length constraints per Google spec
   MAX_NEWS_TITLE_LENGTH: 200,
   MAX_NEWS_NAME_LENGTH: 256,
 
-  // Image field length constraints per Google spec
   MAX_IMAGE_CAPTION_LENGTH: 512,
   MAX_IMAGE_TITLE_LENGTH: 512,
 
-  // Limits on number of items per URL entry
   MAX_IMAGES_PER_URL: 1000,
   MAX_VIDEOS_PER_URL: 100,
   MAX_LINKS_PER_URL: 100,
@@ -71,20 +56,14 @@ export const LIMITS = {
    */
   MAX_URL_ENTRIES: 50000,
 
-  // Date validation - ISO 8601 / W3C format
   ISO_DATE_REGEX:
     /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d{3})?([+-]\d{2}:\d{2}|Z)?)?$/,
 
-  // Custom namespace limits to prevent DoS
   MAX_CUSTOM_NAMESPACES: 20,
   MAX_NAMESPACE_LENGTH: 512,
 
-  // Cap on buffered character data per element in the parser, matching sax's
-  // default buffer size. Larger values are dropped to bound memory use.
   MAX_PARSER_CHAR_DATA_LENGTH: 65536,
 
-  // Cap on stored parser errors to prevent memory DoS (BB-03)
-  // Errors beyond this limit are counted in errorCount but not retained as objects
   MAX_PARSER_ERRORS: 100,
 } as const;
 
@@ -98,23 +77,16 @@ export const LIMITS = {
  */
 export const DEFAULT_SITEMAP_ITEM_LIMIT = 45000;
 
-/** Default most seconds that one `serveSitemap` generation can take */
 export const DEFAULT_GENERATION_TIMEOUT = 600;
 
-/**
- * Characters of sitemap output to join into one chunk before gzip.
- * @see joinChunks in utils.ts
- */
 export const GZIP_INPUT_CHUNK_LENGTH = 64 * 1024;
 
-/** @see https://www.w3.org/TR/xml/#charsets */
 export const INVALID_XML_CHARS_REGEX =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
 
 export const MAX_CODE_POINT = 0x10ffff;
 
-/** Characters of a rejected URL to repeat in an error message */
 export const MAX_SHOWN_URL_LENGTH = 100;
 
 /** @see https://www.sitemaps.org/protocol.html */

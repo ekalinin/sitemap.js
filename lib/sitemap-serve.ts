@@ -11,13 +11,10 @@ import { ErrorLevel } from './types.js';
 import type { ServeSitemapOptions, SitemapHandler } from './types.js';
 import { validateSeconds } from './validation.js';
 
-/** Most seconds to wait before trying again after a refresh fails */
 const MAX_RETRY_DELAY = 60;
 
-/** The longest delay a Node.js timer takes, in milliseconds */
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
-/** How many copies to look in when something else deletes the files */
 const MAX_OPEN_ATTEMPTS = 3;
 
 const ACCEPTS_GZIP = /\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))/i;
@@ -28,7 +25,6 @@ const CLIENT_LEFT = new Set<string | undefined>([
   'EPIPE',
 ]);
 
-/** Temporary folders to delete when the process exits */
 const foldersToDelete = new Set<string>();
 
 async function makeTemporaryFolder(): Promise<string> {
@@ -44,12 +40,9 @@ async function makeTemporaryFolder(): Promise<string> {
   return folder;
 }
 
-/** One complete generated sitemap on disk */
 interface Copy {
   dir: string;
-  /** The gzipped files in `dir` */
   names: Set<string>;
-  /** When to replace it, in milliseconds since the epoch */
   expires: number;
 }
 
@@ -90,20 +83,17 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
   validateSeconds(maxAge, 'maxAge', 0);
   validateSeconds(timeout, 'timeout', 0.001);
   const basePath = checkSplitOptions(options).baseURL.pathname;
-  // `level` is about invalid entries, so it doesn't silence failures
   const logger = resolveLogger(ErrorLevel.WARN, options.logger);
 
   let root: string | undefined;
   let generation = 0;
   let current: Copy | undefined;
-  // Kept for one more refresh, for clients that still use its index
   let previous: Copy | undefined;
   let running: Promise<Copy> | undefined;
 
   const generate = async (canRestart = true): Promise<Copy> => {
     root ??= await makeTemporaryFolder();
     const dir = join(root, String(generation++));
-    // Without a limit, a source that never answers would block every refresh
     const signal = AbortSignal.timeout(
       Math.min(Math.ceil(timeout * 1000), MAX_TIMER_DELAY)
     );
@@ -117,7 +107,6 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
       const deleted = !existsSync(dir);
       await rm(dir, { recursive: true, force: true });
       if (deleted && canRestart) {
-        // Something else, such as a system cleanup, deleted the folder
         root = undefined;
         return generate(false);
       }
@@ -132,14 +121,12 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
     };
     current = copy;
     if (old) {
-      // Not awaited: until this run settles, no other run can replace its copy
       void rm(old.dir, { recursive: true, force: true }).catch((err) =>
         logger('warn', 'Deleting an old sitemap copy failed:', err)
       );
     }
     return copy;
   };
-  // Simultaneous requests share one run
   const refresh = (): Promise<Copy> =>
     (running ??= generate().finally(() => {
       running = undefined;
@@ -159,11 +146,9 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
     return copy;
   };
 
-  /** Opens a file of the current copy, or returns undefined if it has none */
   const openFile = async (name: string): Promise<FileHandle | undefined> => {
     for (let attempt = 1; ; attempt++) {
       const copy = await getCopy();
-      // A client may still follow an index from before the last refresh
       const source = [copy, previous].find((c) => c?.names.has(name));
       if (!source) {
         return undefined;
@@ -178,7 +163,6 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
           throw err;
         }
       }
-      // A refresh replaced this copy, or something else deleted the file
       source.names.delete(name);
       if (current === source) {
         current = undefined;
@@ -211,7 +195,6 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
 
     let file: FileHandle | undefined;
     try {
-      // Before setting headers, so that an error response doesn't carry them
       file = await openFile(`${name}.gz`);
       if (!file) {
         notFound();
@@ -237,7 +220,6 @@ export function serveSitemap(options: ServeSitemapOptions): SitemapHandler {
         : pipeline(content, createGunzip(), res));
     } catch (err) {
       if (res.destroyed || res.headersSent) {
-        // Too late to send a status. A client that left is not an error.
         if (!CLIENT_LEFT.has((err as NodeJS.ErrnoException).code)) {
           logger('error', 'Sending the sitemap failed:', err);
         }

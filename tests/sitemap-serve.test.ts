@@ -175,7 +175,6 @@ describe('serveSitemap', () => {
         })
       );
       const answered = get('/sitemap.xml');
-      // The run's own folder, which holds the files it is writing
       const started = async (): Promise<boolean> => {
         const files = await readdir(temp, { recursive: true });
         return files.some((file) => file.endsWith('.gz'));
@@ -215,7 +214,6 @@ describe('serveSitemap', () => {
           return open(...args);
         };
         syncBuiltinESMExports();
-        // Starts a refresh, and is still opening the old file when it finishes
         const delayed = get('/sitemap.xml');
         const refreshed = async (): Promise<boolean> =>
           /\/2</.test(await (await get('/sitemap.xml')).text());
@@ -238,7 +236,6 @@ describe('serveSitemap', () => {
       serveSitemap({
         hostname,
         timeout: 0.1,
-        // Only about invalid entries, so the failure is still logged
         level: ErrorLevel.SILENT,
         logger: (...args) => logged.push(args),
         entries: () =>
@@ -353,6 +350,64 @@ describe('serveSitemap', () => {
     while (!/\/new</.test(await body())) {
       assert.ok(Date.now() < deadline, 'the new copy was never served');
       await sleep(10);
+    }
+  });
+
+  it('tries again within a minute of a failed refresh', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    let state: string[] | undefined = ['/old'];
+    let onRead = (): void => undefined;
+    let failed = (): void => undefined;
+    const logged = new Promise<void>((resolve) => {
+      failed = resolve;
+    });
+    const get = await serve(
+      serveSitemap({
+        hostname,
+        maxAge: 24 * 60 * 60,
+        entries: () => {
+          onRead();
+          if (!state) throw new Error('db lost');
+          return state;
+        },
+        logger: () => failed(),
+      })
+    );
+    await get('/sitemap.xml');
+    state = undefined;
+    t.mock.timers.tick(24 * 60 * 60 * 1000);
+    await get('/sitemap.xml');
+    await logged;
+
+    state = ['/new'];
+    const read = new Promise<void>((resolve) => {
+      onRead = resolve;
+    });
+    await sleep(0);
+    t.mock.timers.tick(60 * 1000);
+    await get('/sitemap.xml');
+    await Promise.race([
+      read,
+      sleep(1000, undefined, { ref: false }).then(() =>
+        assert.fail('the handler did not try again')
+      ),
+    ]);
+  });
+
+  it('accepts a timeout longer than a timer can run', async () => {
+    for (const timeout of [2 ** 31 / 1000, 1e9]) {
+      const get = await serve(
+        serveSitemap({
+          hostname,
+          timeout,
+          logger: false,
+          entries: async () => {
+            await sleep(20);
+            return ['/a'];
+          },
+        })
+      );
+      assert.strictEqual((await get('/sitemap.xml')).status, 200);
     }
   });
 

@@ -3,11 +3,6 @@
 // the bounds in CONFIGS. One step is one outside event plus everything Node.js
 // runs before the next setImmediate. Run `npm run build` first.
 //
-//   --code       check the code only
-//   --variants   check only that each broken variant fails
-//   --no-merge   compare merged and unmerged exploration. Run it after you
-//                change key()
-//
 // Not covered: two faults in one run, a fault in the middle of the writer's
 // file operations, slow clients, and Windows, where deleting an open file
 // behaves differently.
@@ -17,6 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -38,7 +34,6 @@ const CONFIGS = [
   { clients: ['crawl', 'crawl'], ages: 3, sizes: [1, 2, 3], faults: 0 },
 ];
 
-// Violations, as "property | fault | cause", that the current code is known to have.
 const KNOWN_FINDINGS = [];
 
 // Each variant breaks one step. Add one for each new step that a mistake could
@@ -154,8 +149,9 @@ class Violation extends Error {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const systemError = (code) => Object.assign(new Error(code), { code });
 
-// Errors that escape the handler would crash a user's process.
 let escaped = [];
+// These handlers also swallow an error that ends this script early.
+process.exitCode = 1;
 process.on('uncaughtException', (err) => escaped.push(err));
 process.on('unhandledRejection', (err) => escaped.push(err));
 
@@ -211,16 +207,11 @@ class Response extends Writable {
   }
 }
 
-// The run that the replaced modules act on.
 let world;
 
-// The request that the running code works for.
 const requests = new AsyncLocalStorage();
 
-/** Stands in for Node.js modules in the two files under check. */
 globalThis.__verifyServing = {
-  // Folders that the handler makes, deletes, and reads: the explorer decides
-  // when each call takes effect.
   mkdtemp: (prefix) =>
     world.wait('creating the temporary folder', () =>
       world.disk.mkdtemp(prefix)
@@ -229,8 +220,6 @@ globalThis.__verifyServing = {
   open: (p) => world.openFile(p),
   rmSync: () => undefined,
   existsSync: (dir) => world.disk.dirs.has(dir),
-  // Files that the writer makes: nothing else can see them until the run is
-  // done, so each call takes effect at once.
   writer: {
     mkdir: async (dir) => world.disk.mkdir(dir),
     mkdtemp: async (prefix) => world.disk.mkdtemp(prefix),
@@ -265,7 +254,6 @@ const pageURL = (generation, page) =>
   `https://example.com/copy-${generation}/page-${page}`;
 const locs = (xml) => [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
 
-/** One run of the real handler, driven by the explorer. */
 class World {
   constructor(lib, config) {
     world = this;
@@ -280,7 +268,6 @@ class World {
     this.openHandles = 0;
     this.logs = [];
     this.sizes = {};
-    // Generation numbers of the copies, in the order they became current
     this.published = [];
     this.runs = 0;
     this.runDir = undefined;
@@ -343,7 +330,6 @@ class World {
         finish: () => {
           const file = this.disk.files.get(p);
           if (!file) {
-            // The answer can arrive after other events.
             this.pending.push({
               name: `${name} reports a missing file`,
               done: '',
@@ -364,7 +350,6 @@ class World {
   source() {
     const { root, generation, current } = this.probe();
     const copy = generation - 1;
-    // A run whose folder was deleted is over, and can start again
     if (!this.disk.dirs.has(this.runDir)) this.runs = 0;
     this.runDir = path.join(root, String(copy));
     this.runs++;
@@ -473,7 +458,6 @@ class World {
         );
       }
     }
-    // Time alone changes nothing once nobody is left to send a request.
     if (this.agesLeft > 0 && this.clients.some((c) => !c.done && !c.request)) {
       list.push({
         name: 'maxAge passes',
@@ -536,12 +520,25 @@ class World {
     };
   }
 
-  /** Everything that can affect the rest of the run, as a string. */
   key() {
-    const { root, generation, current, previous, running } = this.probe();
-    const copy = (c) => c && [c.dir, [...c.names], c.expires - this.now];
+    const { root, generation, current, previous, running, ...unknown } =
+      this.probe();
+    if (Object.keys(unknown).length) {
+      throw new Error(
+        `serveSitemap() keeps ${Object.keys(unknown)} between requests. Add it to key() in tests/exhaustive/serving.mjs, then run that with --no-merge. If it never changes, add it to NOT_STATE there instead.`
+      );
+    }
+    const copy = (c) => {
+      if (!c) return c;
+      const { dir, names, expires, ...others } = c;
+      if (Object.keys(others).length) {
+        throw new Error(
+          `Each copy keeps ${Object.keys(others)}. Add it to key() in tests/exhaustive/serving.mjs, then run that with --no-merge.`
+        );
+      }
+      return [dir, [...names], expires - this.now];
+    };
     const active = this.clients.filter((c) => !c.done);
-    // Older copies can no longer be an allowed answer for anyone
     const oldest = Math.max(
       0,
       Math.min(
@@ -562,7 +559,7 @@ class World {
       generation,
       copy(current),
       copy(previous),
-      running,
+      running !== undefined,
       this.refreshedCopy,
       this.agesLeft,
       this.faultsLeft,
@@ -585,7 +582,6 @@ class World {
     ]);
   }
 
-  /** Notices what the last step did, then checks the properties. */
   observe() {
     const { current, running } = this.probe();
     if (current) {
@@ -657,7 +653,6 @@ class World {
       }
       return;
     }
-    // A sitemap that only the previous index lists comes from that copy.
     const position = this.published.findIndex(
       (copy, i) =>
         i >= first - (isIndex ? 0 : 1) &&
@@ -689,11 +684,9 @@ class World {
           (_, i) => `https://example.com/sitemap-${i}.xml`
         )
       : [pageURL(copy, part ?? 0)];
-    // Every index of one size is the same, so any copy of that size matches.
     return locs(body).join() === want.join();
   }
 
-  /** Runs once no outside event is left. */
   async finish() {
     const stuck = this.clients.find((c) => c.request);
     if (stuck || this.probe().running) {
@@ -716,7 +709,6 @@ class World {
       throw new Violation('two-copies', `${copies.length} copies are on disk`);
     }
 
-    // With everything healthy again, the next refresh must be served.
     this.now += 10 * MAX_AGE * 1000;
     this.faultsLeft = 0;
     const visit = async () => {
@@ -752,13 +744,8 @@ class World {
   }
 }
 
-/**
- * Visits every state that the events can reach. Adds to `found` the shortest
- * violation for each pair of property and injected fault. The code can't be
- * rewound, so each path replays its events from the start.
- */
 async function explore(lib, config, found, { merge = true, stopWhen } = {}) {
-  const steps = new Map(); // state -> Map of action name -> next state
+  const steps = new Map();
   const violations = new Map();
   const work = [[]];
   const queued = new Set();
@@ -854,18 +841,12 @@ function describe({ message, trace }) {
   ].join('\n');
 }
 
-/** Replaces `find`, which must occur exactly once, or returns undefined. */
 function replaceOnce(source, find, replace) {
   return source.split(find).length === 2
     ? source.replace(find, () => replace)
     : undefined;
 }
 
-// Replaces the modules that reach outside the process, and exposes the
-// handler's variables so that equal states are recognized. A new variable that
-// lasts between requests must go in `probe` and in key(), or the check skips
-// states. A new import that reaches the disk, clock, or network needs a
-// stand-in, even if nothing reports it.
 const STAND_INS = {
   [TARGET]: [
     [
@@ -882,7 +863,7 @@ const STAND_INS = {
     ],
     [
       'return async (req, res, next) => {',
-      `globalThis.__verifyServing.probe = () => ({ root, generation, current, previous, running: running !== undefined });
+      `globalThis.__verifyServing.probe = () => ({ LASTING });
     return async (req, res, next) => {`,
     ],
   ],
@@ -902,7 +883,96 @@ const STAND_INS = {
   ],
 };
 
-/** Copies dist/ with the stand-ins, and one variant if given, and imports it. */
+const NO_STAND_IN = [
+  'node:os',
+  'node:path',
+  'node:stream',
+  'node:stream/promises',
+  './constants.js',
+  './logger.js',
+  './sitemap-index-stream.js',
+  './sitemap-stream.js',
+  './sitemap-write.js',
+  './types.js',
+  './validation.js',
+];
+const OUTSIDE_GLOBALS = [
+  'createRequire',
+  'fetch',
+  'getBuiltinModule',
+  'performance',
+  'setImmediate',
+  'setInterval',
+  'setTimeout',
+];
+
+function reachesOutside(source) {
+  const found = [];
+  const visit = (node) => {
+    if (
+      ts.isImportDeclaration(node) ||
+      (ts.isExportDeclaration(node) && node.moduleSpecifier)
+    ) {
+      found.push(node.moduleSpecifier.text);
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword
+    ) {
+      found.push('import()');
+    } else if (ts.isIdentifier(node) && OUTSIDE_GLOBALS.includes(node.text)) {
+      found.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(TARGET, source, ts.ScriptTarget.Latest));
+  return found.filter((name) => !NO_STAND_IN.includes(name));
+}
+
+// Everything else that serveSitemap() or its module declares counts as state.
+const NOT_STATE = [
+  'MAX_RETRY_DELAY',
+  'MAX_TIMER_DELAY',
+  'MAX_OPEN_ATTEMPTS',
+  'ACCEPTS_GZIP',
+  'CLIENT_LEFT',
+  // Read only when the process exits
+  'foldersToDelete',
+  'entries',
+  'maxAge',
+  'timeout',
+  'basePath',
+  'logger',
+  'generate',
+  'refresh',
+  'getCopy',
+  'openFile',
+];
+
+function lastingVariables(name, source) {
+  const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest);
+  const handler = file.statements.find(
+    (node) =>
+      ts.isFunctionDeclaration(node) && node.name?.text === 'serveSitemap'
+  );
+  if (!handler && name === TARGET) {
+    throw new Error(
+      `dist/${TARGET} no longer declares function serveSitemap(). Update lastingVariables() in tests/exhaustive/serving.mjs.`
+    );
+  }
+  const names = (name) =>
+    ts.isIdentifier(name)
+      ? [name.text]
+      : name.elements.flatMap((e) => (e.name ? names(e.name) : []));
+  return [...file.statements, ...(handler?.body.statements ?? [])]
+    .filter(ts.isVariableStatement)
+    .flatMap(({ declarationList }) => {
+      const isConst = declarationList.flags & ts.NodeFlags.Const;
+      return declarationList.declarations
+        .flatMap((declaration) => names(declaration.name))
+        .filter((name) => !isConst || !NOT_STATE.includes(name));
+    });
+}
+
 async function load(tmp, name, variant) {
   const dir = path.join(tmp, name);
   await fs.cp(DIST, dir, { recursive: true });
@@ -913,13 +983,29 @@ async function load(tmp, name, variant) {
       source = replaceOnce(source, variant.find, variant.replace);
       if (source === undefined) return undefined;
     }
+    const lasting = lastingVariables(file, source);
+    if (file === WRITER && lasting.length) {
+      throw new Error(
+        `dist/${file} keeps ${lasting} between requests, and key() in tests/exhaustive/serving.mjs can't see it. Keep it in serveSitemap() instead, or add it to NOT_STATE if it never changes.`
+      );
+    }
     for (const [find, replace] of edits) {
-      source = replaceOnce(source, find, replace);
+      source = replaceOnce(
+        source,
+        find,
+        replace.replace('LASTING', lasting.join())
+      );
       if (source === undefined) {
         throw new Error(
           `dist/${file} no longer contains exactly one "${find}". Update STAND_INS in tests/exhaustive/serving.mjs.`
         );
       }
+    }
+    const left = reachesOutside(source);
+    if (left.length) {
+      throw new Error(
+        `dist/${file} uses ${left}, which can reach the disk, clock, or network. Add a stand-in to STAND_INS in tests/exhaustive/serving.mjs, or add it to NO_STAND_IN.`
+      );
     }
     await fs.writeFile(path.join(dir, file), source);
   }
@@ -965,7 +1051,6 @@ async function checkVariants(tmp) {
       code = 1;
       continue;
     }
-    // A finding that the unbroken code also has does not count as a catch.
     let caught;
     const stopWhen = (key, property) => {
       if (variant.expect.includes(property) && !KNOWN_FINDINGS.includes(key)) {
@@ -985,7 +1070,6 @@ async function checkVariants(tmp) {
   return code;
 }
 
-/** Checks that recognizing equal states hides no violation. */
 async function checkMerging(lib) {
   const results = [];
   for (const merge of [true, false]) {
@@ -1014,24 +1098,27 @@ async function checkMerging(lib) {
 }
 
 const only = process.argv[2];
-// Every copy of the code that has made a folder listens for 'exit'.
 process.setMaxListeners(0);
 // Inside node_modules so that the copies resolve dependencies and stay out of
 // git.
 const cache = path.join(ROOT, 'node_modules/.cache');
-await fs.mkdir(cache, { recursive: true });
-const tmp = await fs.mkdtemp(path.join(cache, 'verify-serving-'));
+let tmp;
 let code = 0;
 try {
+  await fs.mkdir(cache, { recursive: true });
+  tmp = await fs.mkdtemp(path.join(cache, 'verify-serving-'));
   if (only === '--no-merge') {
     code = await checkMerging(await load(tmp, 'code'));
   } else {
     if (only !== '--variants') code = await checkCode(await load(tmp, 'code'));
     if (only !== '--code' && (await checkVariants(tmp))) code = 1;
   }
+} catch (err) {
+  console.error(err);
+  code = 1;
 } finally {
   Date.now = realNow;
   AbortSignal.timeout = realTimeout;
-  await fs.rm(tmp, { recursive: true, force: true });
+  if (tmp) await fs.rm(tmp, { recursive: true, force: true });
 }
 process.exit(code);
