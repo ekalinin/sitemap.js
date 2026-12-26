@@ -562,7 +562,10 @@ export type RereadableEntries =
 export interface SitemapOptions {
   /** Where the pages live. Entries that are paths are resolved against it. */
   hostname: string;
-  /** How to handle invalid entries. @default ErrorLevel.WARN */
+  /**
+   * How to handle invalid entries, and an index over 50 MB
+   * @default ErrorLevel.WARN
+   */
   level?: ErrorLevel;
   /** Receives warnings. Defaults to the console; pass `false` to silence. */
   logger?: Logger | false;

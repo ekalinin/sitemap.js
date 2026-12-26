@@ -403,6 +403,24 @@ describe('writeSitemap', () => {
     assert.ok(Math.max(...sizes) > 48 * 1024 * 1024, `sizes: ${sizes}`);
   });
 
+  it('reports an index over 50 MB according to level and logger', async (t) => {
+    const consoleWarn = t.mock.method(console, 'warn', () => undefined);
+    const options = {
+      hostname,
+      publicBasePath: '&'.repeat(2_000),
+      entries: () => paths(5_300),
+      limit: 1,
+      dir,
+    };
+    await assert.rejects(
+      writeSitemap({ ...options, level: ErrorLevel.THROW }),
+      /52428800 bytes/
+    );
+    assert.deepStrictEqual(await readdir(dir), []);
+    await writeSitemap({ ...options, logger: false });
+    assert.strictEqual(consoleWarn.mock.callCount(), 0);
+  });
+
   it('leaves existing files unchanged when the source fails', async () => {
     const snapshot = async (): Promise<string[]> =>
       Promise.all(
