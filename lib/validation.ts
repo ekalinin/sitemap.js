@@ -723,7 +723,8 @@ function reportDate(
   url: string,
   report: Report
 ): void {
-  if (date && !isW3CDate(date)) {
+  // JSON input can hold a year as a number
+  if (date && !isW3CDate(String(date))) {
     report(new InvalidDate(url, field, date));
   }
 }
@@ -876,7 +877,8 @@ export function validateSMIOptions(
 
   if (video) {
     video.forEach((vid): void => {
-      if (vid.duration !== undefined) {
+      // null and '' aren't written, so they need no report
+      if (vid.duration !== undefined && String(vid.duration ?? '') !== '') {
         if (!isValidVideoDuration(vid.duration)) {
           errorHandler(new InvalidVideoDuration(url, vid.duration), level);
         }

@@ -545,7 +545,7 @@ await pipeline(
 
 |Option|Type|eg|Description|
 |------|----|--|-----------|
-|url|string|`http://example.com/some/path`|The only required property for every sitemap entry|
+|url|string|`http://example.com/some/path`|The only required property for every sitemap entry. Must use `http` or `https`, and be 12 to 2,048 characters long after escaping|
 |lastmod|string|'2019-07-29' or '2019-07-22T05:58:37.037Z'|When the page was last modified, in the W3C Datetime subset of ISO 8601. If you include a time, include a time zone. Use the date of the last significant change to the page, not the time you generated the sitemap: Google uses this value only if it's consistently accurate. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>|
 |changefreq|string|'weekly'|How frequently the page is likely to change. For the acceptable values, see <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. The default priority of a page is 0.5. It is written with one decimal place, so `0.25` becomes `0.3`, unless `fullPrecisionPriority` is `true`. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
@@ -559,6 +559,8 @@ await pipeline(
 |cdata|boolean|true|wrap url in cdata xml escape|
 
 A URL can have at most 1,000 images, 100 videos and 100 links, and the text of one element at most 65,536 characters. Over a limit, `SitemapStream` warns or throws, depending on its `level`, and the parser drops the text or the extra entries.
+
+`SitemapStream` also warns or throws for a page `url`, a video or news date, a video `duration` or `view_count`, a `lang` or `hreflang`, or a `platform` without a relationship that breaks the rules in the tables below. When it warns, it still writes the value.
 
 ### Fields that search engines ignore
 
@@ -600,9 +602,9 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |player_loc|string - optional|`"https://roosterteeth.com/embed/rouletsplay-2018-goldeneye-source"`|A URL pointing to a player for a specific video. Usually this is the information in the src element of an `<embed>` tag. Must not be the same as the `<loc>` URL. Google requires this field or `content_loc`. Without both, `SitemapStream` logs a warning.|
 |'player_loc:autoplay'|string - optional|'ap=1'|a string the search engine can append as a query param to enable automatic playback. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |'player_loc:allow_embed'|string 'YES'\|'NO' or boolean - optional|'yes'|Whether the search engine can embed the video in search results. Allowed values are yes or no. `true` is written as yes, and `false` as no. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
-|duration|number - optional| 600| duration of video in seconds, from 0 to 28800|
-|expiration_date| string - optional|"2012-07-16T19:20:30+08:00"|The date after which the video will no longer be available|
-|view_count|number - optional|'21000000000'|The number of times the video has been viewed.|
+|duration|number - optional| 600| Duration of the video in whole seconds, from 0 to 28800|
+|expiration_date| string - optional|"2012-07-16T19:20:30+08:00"|The date after which the video will no longer be available, in W3C format.|
+|view_count|number - optional|'21000000000'|The number of times the video has been viewed. A whole number.|
 |publication_date| string - optional|"2018-04-27T17:00:00.000Z"|The date the video was first published, in W3C format.|
 |category|string - optional|"Baking"|A short description of the broad category that the video belongs to. This is a string no longer than 256 characters. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |restriction|string - optional|"IE GB US CA"|Whether to show or hide your video in search results from specific countries.|
@@ -615,8 +617,8 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |price:type|string - optional|"rent"|type [Optional] Specifies the purchase option. Supported values are `rent` and `purchase`. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |uploader|string - optional|"GrillyMcGrillerson"|The video uploader's name. Only one <video:uploader> is allowed per video. String value, max 255 characters.|
 |uploader:info|string - optional|"https://example.com/about"|Specifies the URL of a webpage with additional information about this uploader. This URL must be in the same domain as the `<loc>` tag.
-|platform|string - optional|"tv"|Whether to show or hide your video in search results on specified platform types. This is a list of space-delimited platform types. See <https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190> for more detail|
-|platform:relationship|string 'Allow'\|'Deny' - optional|'Allow'||
+|platform|string - optional|"tv"|Whether to show or hide your video in search results on specified platform types. This is a list of space-delimited platform types. See <https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190> for more detail. Needs `platform:relationship`.|
+|platform:relationship|string 'allow'\|'deny' - required with `platform`|'allow'|Whether the video is shown or hidden on the platforms in `platform`.|
 |id|string - optional|||
 |tag|string[] - optional|['Baking']|An arbitrary string tag describing the video. Tags are generally very short descriptions of key concepts associated with a video or piece of content.|
 |rating|number - optional|2.5|The rating of the video. Supported values are float numbers|
@@ -630,11 +632,11 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 
 |Option|Type|eg|Description|
 |------|----|--|-----------|
-|lang|string - optional|'en'|The language of the page at `url`. `hreflang` also works.|
+|lang|string - optional|'en'|The language of the page at `url`, such as `en`, `en-GB` or `x-default`. `hreflang` also works.|
 |media|string - optional|'only screen and (max-width: 640px)'|A media query for the devices that the page at `url` is for, such as a separate mobile page. <https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing>|
 |url|string|`'http://example.com/en/'`||
 
-A link needs a language, a `media` value, or both. `SitemapStream` drops a link that has neither and reports `InvalidLinkHreflang`: it warns or throws, depending on its `level`.
+A link needs a language, a `media` value, or both. `SitemapStream` drops a link that has neither and reports `InvalidLinkHreflang`: it warns or throws, depending on its `level`. It reports a malformed language, such as `en_US`, in the same way, but keeps the link when it warns.
 
 ## NewsItem
 

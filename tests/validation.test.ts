@@ -118,6 +118,7 @@ describe('validateSMIOptions', () => {
         title: 't',
         description: 'd',
         thumbnail_loc: 'https://example.com/t.jpg',
+        content_loc: 'https://example.com/v.mp4',
         tag: [],
         ...extra,
       },
@@ -179,7 +180,7 @@ describe('validateSMIOptions', () => {
     }
   });
 
-  it('accepts the values that the sitemap schemas and Google accept', () => {
+  it('accepts valid values, and dates in every W3C form', () => {
     const dates = [
       '2026',
       '2026-12',
@@ -196,6 +197,9 @@ describe('validateSMIOptions', () => {
       video({ duration: 0, view_count: 0 }),
       video({ duration: 28800, view_count: 1e20 }),
       video({ platform: 'web', 'platform:relationship': 'deny' }),
+      video({ duration: null }),
+      video({ duration: '' }),
+      video({ publication_date: 2026, expiration_date: 2026 }),
       page(12),
       page(2048),
       { url: page(2042).url + 'é' },

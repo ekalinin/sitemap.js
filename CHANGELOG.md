@@ -61,7 +61,8 @@
     long after escaping (`InvalidURLError`)
 
   They used to be written without a message. The output at `WARN` is the same as
-  before.
+  before. Shorter W3C dates, such as `2026-12`, still give no message, although
+  the schemas reject them.
 
 #### An index over 50,000 sitemaps or 50 MB is reported
 
