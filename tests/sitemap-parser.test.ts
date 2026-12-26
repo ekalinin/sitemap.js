@@ -116,6 +116,28 @@ describe('valid content that a SitemapItem cannot hold', () => {
     });
   }
 
+  const lastPrices: [string, string, object][] = [
+    [
+      'has fewer attributes',
+      '<video:price currency="EUR" type="rent" resolution="HD">1.99</video:price><video:price currency="USD">2.99</video:price>',
+      { price: '2.99', 'price:currency': 'USD' },
+    ],
+    [
+      'is empty',
+      '<video:price currency="EUR">1.99</video:price><video:price type="purchase"/>',
+      { price: '', 'price:type': 'purchase' },
+    ],
+  ];
+  for (const [name, prices, expected] of lastPrices) {
+    it(`keeps nothing of an earlier video:price when the last one ${name}`, async () => {
+      const { items } = await parse(video(prices));
+      const kept = Object.entries(items[0].video[0]).filter(([key]) =>
+        key.startsWith('price')
+      );
+      assert.deepStrictEqual(Object.fromEntries(kept), expected);
+    });
+  }
+
   it('logs nothing with logger: false or ErrorLevel.SILENT', async (t) => {
     const warn = t.mock.method(console, 'warn', () => undefined);
     const content = cases.map(([, xml]) => xml).join('');

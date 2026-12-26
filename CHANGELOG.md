@@ -108,8 +108,15 @@
   same form. `https://www.example.com/ümlat a.xml` in an index is now
   `https://www.example.com/%C3%BCmlat%20a.xml`, and `https://example.com` is
   `https://example.com/`. The limit of 2,048 characters applies to the
-  escaped URL too. An index URL that grows past it is invalid: the stream skips
-  it with a warning, or fails at `ErrorLevel.THROW`.
+  escaped URL too. An index URL that grows past it is invalid:
+  `SitemapIndexStream` skips it with a warning, or fails at `ErrorLevel.THROW`.
+
+#### `SitemapAndIndexStream` fails if it can't list a sitemap
+
+- If `getSitemapStream` returns an invalid sitemap URL, the stream fails at
+  every `ErrorLevel`. At `ErrorLevel.WARN` (the default) and
+  `ErrorLevel.SILENT`, it used to write the sitemap and leave it out of the
+  index. A path without a `hostname` is one such URL.
 
 #### Alternate links can have `media` instead of a language
 
@@ -184,6 +191,9 @@
   and ignore any other, with a warning. They used to join the text of both. They
   also ignore a `news:news` or `xhtml:link` outside `<url>`, which used to move
   into the next page (#586).
+- `parseSitemap` and `XMLToSitemapItemStream` keep only the last `video:price` of
+  a video. They used to fill in what it left out, such as `type`, from an
+  earlier one, which gave a price that isn't in the sitemap.
 - `SitemapAndIndexStream`, `simpleSitemapAndIndex` and `sitemap --index` now
   start a new sitemap before the current one exceeds 50 MB (52,428,800
   uncompressed UTF-8 bytes), in addition to the URL `limit` (#327). Sitemaps

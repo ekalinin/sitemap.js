@@ -127,6 +127,15 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     return this.entryCount;
   }
 
+  protected beforeAttributes(tag: string): void {
+    if (tag === TagNames['video:price'] && this.seenVideoTags.has(tag)) {
+      delete this.currentVideo.price;
+      delete this.currentVideo['price:currency'];
+      delete this.currentVideo['price:type'];
+      delete this.currentVideo['price:resolution'];
+    }
+  }
+
   protected onOpenTag(
     tag: QualifiedTag,
     resolvedName = resolveTagName(tag)

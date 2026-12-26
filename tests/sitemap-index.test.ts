@@ -1038,6 +1038,44 @@ describe('sitemapAndIndex', () => {
       );
     }
 
+    const unlistable: [string, IndexItem | string][] = [
+      ['is a path', '/sitemap-0.xml'],
+      [
+        'passes 2,048 characters once escaped',
+        `https://example.com/${'日'.repeat(300)}.xml`,
+      ],
+      ['is missing', { url: '' }],
+    ];
+    for (const level of [ErrorLevel.WARN, ErrorLevel.SILENT]) {
+      for (const [problem, indexItem] of unlistable) {
+        it(
+          `fails at ErrorLevel.${level} when a sitemap URL ${problem}`,
+          { timeout: 2000 },
+          async () => {
+            let sm: SitemapStream | undefined;
+            const sms = new SitemapAndIndexStream({
+              level,
+              logger: false,
+              getSitemapStream: (): [
+                IndexItem | string,
+                SitemapStream,
+                WriteStream,
+              ] => {
+                sm = new SitemapStream();
+                return [indexItem, sm, sm.pipe(createWriteStream(devNull))];
+              },
+            });
+            sms.on('error', () => undefined);
+            sms.resume();
+            sms.end('https://1.example.com/a');
+
+            await assert.rejects(finished(sms), /URL/);
+            assert.equal(sm?.destroyed, true);
+          }
+        );
+      }
+    }
+
     for (const level of [ErrorLevel.WARN, ErrorLevel.SILENT]) {
       it(
         `lists the sitemap without its invalid lastmod at ErrorLevel.${level}`,
