@@ -55,6 +55,7 @@ describe('public API', () => {
       'IndexTagNames',
       'InvalidAttr',
       'InvalidAttrValue',
+      'InvalidFieldSize',
       'InvalidHostnameError',
       'InvalidLimitError',
       'InvalidLinkHreflang',

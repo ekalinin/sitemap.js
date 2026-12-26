@@ -5,8 +5,8 @@
  */
 
 import { TagNames, IndexTagNames, type StringObj } from './types.js';
-import { InvalidXMLAttributeNameError } from './errors.js';
 import { INVALID_XML_CHARS_REGEX } from './constants.js';
+import { validateAttributeName } from './validation.js';
 
 const amp = /&/g;
 const lt = /</g;
@@ -18,14 +18,6 @@ const quot = /"/g;
 const cr = /\r/g;
 const attrWhitespace = /[\t\n\r]/g;
 const charRef = (c: string): string => `&#x${c.charCodeAt(0).toString(16)};`;
-
-const validAttributeNameRegex = /^[a-zA-Z_:][\w:.-]*$/;
-
-function validateAttributeName(name: string): void {
-  if (!validAttributeNameRegex.test(name)) {
-    throw new InvalidXMLAttributeNameError(name);
-  }
-}
 
 export function text(txt: string): string {
   if (typeof txt !== 'string') {
