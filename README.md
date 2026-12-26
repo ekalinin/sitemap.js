@@ -7,6 +7,7 @@ makes creating [sitemap XML](http://www.sitemaps.org/) files easy. [What is a si
 
 - [Installation](#installation)
 - [Generate a sitemap](#generate-a-sitemap)
+  - [From the CLI](#cli-input-formats)
   - [From an array](#generate-a-sitemap-from-an-array)
   - [From Express](#serve-a-sitemap-from-express)
   - [More than 50,000 URLs](#write-more-than-50000-urls)

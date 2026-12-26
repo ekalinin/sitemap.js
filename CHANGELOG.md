@@ -54,6 +54,9 @@
 
 ### Bug fixes
 
+- `sitemap --help` describes `--single-line-json` correctly: it prints one JSON
+  array instead of one object per line. The README and `api.md` list the input
+  formats that the CLI and `lineSeparatedURLsToSitemapOptions` accept (#311).
 - `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
   `SitemapStream` writes for an item's `expires`. They used to drop it and
   report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream
