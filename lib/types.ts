@@ -320,10 +320,6 @@ export interface IndexItem {
 
 interface SitemapItemBase {
   lastmod?: string;
-  /**
-   * Google and Bing ignore this field.
-   */
-  changefreq?: EnumChangefreq;
   fullPrecisionPriority?: boolean;
   news?: NewsItem;
   expires?: string;
@@ -339,6 +335,10 @@ export interface SitemapItem extends SitemapItemBase {
   /**
    * Google and Bing ignore this field.
    */
+  changefreq?: EnumChangefreq;
+  /**
+   * Google and Bing ignore this field.
+   */
   priority?: number;
   img: Img[];
   video: VideoItem[];
@@ -349,6 +349,10 @@ export interface SitemapItem extends SitemapItemBase {
  * Options for individual sitemap entries prior to normalization
  */
 export interface SitemapItemLoose extends SitemapItemBase {
+  /**
+   * Google and Bing ignore this field.
+   */
+  changefreq?: `${EnumChangefreq}`;
   /**
    * A number between 0 and 1. A numeric string such as `'0.5'` is converted
    * to a number.
@@ -520,11 +524,7 @@ export interface NSArgs {
 }
 
 /** One page of a sitemap: a URL or path, or an object with its details. */
-export type SitemapEntry =
-  | string
-  | (Omit<SitemapItemLoose, 'changefreq'> & {
-      changefreq?: `${EnumChangefreq}`;
-    });
+export type SitemapEntry = string | SitemapItemLoose;
 
 /**
  * Anything that yields entries: an array, a generator, a database cursor, or a
