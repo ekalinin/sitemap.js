@@ -142,12 +142,7 @@ interface VideoItemBase {
    */
   'player_loc:autoplay'?: string;
   /**
-   * Whether the search engine can embed the video in search results. Allowed values are yes or no.
-   * Google ignores this field.
-   */
-  'player_loc:allow_embed'?: EnumYesNo;
-  /**
-   * The length of the video in seconds
+   * The length of the video in seconds, from 0 to 28800
    * @example 600
    */
   duration?: number;
@@ -259,6 +254,10 @@ export interface VideoItem extends VideoItemBase {
    */
   tag: string[];
   /**
+   * Whether the search engine can embed the video in search results. Allowed values are yes or no.
+   */
+  'player_loc:allow_embed'?: EnumYesNo;
+  /**
    * The rating of the video. Supported values are float numbers.
    * @example 2.5
    */
@@ -285,6 +284,11 @@ export interface VideoItemLoose extends VideoItemBase {
    * @example ['Baking']
    */
   tag?: string | string[];
+  /**
+   * Whether the search engine can embed the video in search results. Allowed
+   * values are yes or no, or a boolean.
+   */
+  'player_loc:allow_embed'?: EnumYesNo | boolean;
   /**
    * The rating of the video. Supported values are float numbers.
    * @example 2.5
@@ -322,6 +326,11 @@ interface SitemapItemBase {
   lastmod?: string;
   fullPrecisionPriority?: boolean;
   news?: NewsItem;
+  /**
+   * When the page expires, as any string that `new Date()` accepts. Parsed
+   * items have it in the form that the writer uses.
+   * @example '2019-01-01T00:00:00.000Z'
+   */
   expires?: string;
   androidLink?: string;
   ampLink?: string;

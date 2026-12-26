@@ -3,34 +3,63 @@ import {
   type TransformOptions,
   type TransformCallback,
 } from 'node:stream';
-import { InvalidAttr } from './errors.js';
 import {
   type SitemapItem,
   ErrorLevel,
   TagNames,
   type StringObj,
 } from './types.js';
-import { element, otag, ctag } from './sitemap-xml.js';
+import {
+  IMAGE_FIELDS,
+  NEWS_FIELDS,
+  PUBLICATION_FIELDS,
+  VIDEO_FIELDS,
+} from './item-fields.js';
+import { element, otag, ctag, text } from './sitemap-xml.js';
 import { formatSitemapDate, toError } from './utils.js';
 import { getLinkHreflang } from './validation.js';
 
-function attrBuilder(conf: StringObj, keys: string | string[]): StringObj {
-  if (typeof keys === 'string') {
-    keys = [keys];
-  }
-
-  const iv: StringObj = {};
-  return keys.reduce((attrs, key): StringObj => {
-    if (conf[key] !== undefined) {
-      const keyAr = key.split(':');
-      if (keyAr.length !== 2) {
-        throw new InvalidAttr(key);
+function pushFields(
+  parts: string[],
+  rows: typeof VIDEO_FIELDS,
+  values: StringObj
+): void {
+  for (const row of rows) {
+    const { tag, write, toText, attrs, writeOnlyAttrs } = row;
+    const value = values[row.key];
+    if (write === 'each') {
+      if (value && value.length > 0) {
+        for (const entry of value) {
+          parts.push(element(tag, entry));
+        }
       }
-      attrs[keyAr[1]] = conf[key];
+      continue;
     }
-
-    return attrs;
-  }, iv);
+    if (
+      !value &&
+      (write === 'ifTruthy' ||
+        (write === 'ifTruthyOrZero' && value !== 0) ||
+        (write === 'ifDefined' && value === undefined))
+    ) {
+      continue;
+    }
+    const content = toText ? toText(value) : value;
+    if (!attrs && !writeOnlyAttrs) {
+      parts.push(
+        typeof content === 'string'
+          ? row.open + text(content) + row.close
+          : element(tag, content)
+      );
+      continue;
+    }
+    const attributes: StringObj = { ...writeOnlyAttrs };
+    for (const attr of attrs ?? []) {
+      if (values[attr.key] !== undefined) {
+        attributes[attr.name] = values[attr.key];
+      }
+    }
+    parts.push(element(tag, attributes, content));
+  }
 }
 
 export function sitemapItemToXML(item: SitemapItem): string {
@@ -56,140 +85,7 @@ export function sitemapItemToXML(item: SitemapItem): string {
 
   item.video.forEach((video) => {
     parts.push(otag(TagNames['video:video']));
-
-    parts.push(element(TagNames['video:thumbnail_loc'], video.thumbnail_loc));
-    parts.push(element(TagNames['video:title'], video.title));
-    parts.push(element(TagNames['video:description'], video.description));
-
-    if (video.content_loc) {
-      parts.push(element(TagNames['video:content_loc'], video.content_loc));
-    }
-
-    if (video.player_loc) {
-      parts.push(
-        element(
-          TagNames['video:player_loc'],
-          attrBuilder(video, ['player_loc:autoplay', 'player_loc:allow_embed']),
-          video.player_loc
-        )
-      );
-    }
-
-    if (video.duration) {
-      parts.push(
-        element(TagNames['video:duration'], video.duration.toString())
-      );
-    }
-
-    if (video.expiration_date) {
-      parts.push(
-        element(TagNames['video:expiration_date'], video.expiration_date)
-      );
-    }
-
-    if (video.rating !== undefined) {
-      parts.push(element(TagNames['video:rating'], video.rating.toString()));
-    }
-
-    if (video.view_count !== undefined) {
-      parts.push(
-        element(TagNames['video:view_count'], String(video.view_count))
-      );
-    }
-
-    if (video.publication_date) {
-      parts.push(
-        element(TagNames['video:publication_date'], video.publication_date)
-      );
-    }
-
-    if (video.tag && video.tag.length > 0) {
-      for (const tag of video.tag) {
-        parts.push(element(TagNames['video:tag'], tag));
-      }
-    }
-
-    if (video.category) {
-      parts.push(element(TagNames['video:category'], video.category));
-    }
-
-    if (video.family_friendly) {
-      parts.push(
-        element(TagNames['video:family_friendly'], video.family_friendly)
-      );
-    }
-
-    if (video.restriction) {
-      parts.push(
-        element(
-          TagNames['video:restriction'],
-          attrBuilder(video, 'restriction:relationship'),
-          video.restriction
-        )
-      );
-    }
-
-    if (video.gallery_loc) {
-      parts.push(
-        element(
-          TagNames['video:gallery_loc'],
-          attrBuilder(video, 'gallery_loc:title'),
-          video.gallery_loc
-        )
-      );
-    }
-
-    if (video.price) {
-      parts.push(
-        element(
-          TagNames['video:price'],
-          attrBuilder(video, [
-            'price:resolution',
-            'price:currency',
-            'price:type',
-          ]),
-          video.price
-        )
-      );
-    }
-
-    if (video.requires_subscription) {
-      parts.push(
-        element(
-          TagNames['video:requires_subscription'],
-          video.requires_subscription
-        )
-      );
-    }
-
-    if (video.uploader) {
-      parts.push(
-        element(
-          TagNames['video:uploader'],
-          attrBuilder(video, 'uploader:info'),
-          video.uploader
-        )
-      );
-    }
-
-    if (video.platform) {
-      parts.push(
-        element(
-          TagNames['video:platform'],
-          attrBuilder(video, 'platform:relationship'),
-          video.platform
-        )
-      );
-    }
-
-    if (video.live) {
-      parts.push(element(TagNames['video:live'], video.live));
-    }
-
-    if (video.id) {
-      parts.push(element(TagNames['video:id'], { type: 'url' }, video.id));
-    }
-
+    pushFields(parts, VIDEO_FIELDS, video);
     parts.push(ctag(TagNames['video:video']));
   });
 
@@ -232,58 +128,15 @@ export function sitemapItemToXML(item: SitemapItem): string {
   if (item.news) {
     parts.push(otag(TagNames['news:news']));
     parts.push(otag(TagNames['news:publication']));
-    parts.push(element(TagNames['news:name'], item.news.publication.name));
-
-    parts.push(
-      element(TagNames['news:language'], item.news.publication.language)
-    );
+    pushFields(parts, PUBLICATION_FIELDS, item.news.publication);
     parts.push(ctag(TagNames['news:publication']));
-
-    if (item.news.access) {
-      parts.push(element(TagNames['news:access'], item.news.access));
-    }
-
-    if (item.news.genres) {
-      parts.push(element(TagNames['news:genres'], item.news.genres));
-    }
-
-    parts.push(
-      element(TagNames['news:publication_date'], item.news.publication_date)
-    );
-    parts.push(element(TagNames['news:title'], item.news.title));
-
-    if (item.news.keywords) {
-      parts.push(element(TagNames['news:keywords'], item.news.keywords));
-    }
-
-    if (item.news.stock_tickers) {
-      parts.push(
-        element(TagNames['news:stock_tickers'], item.news.stock_tickers)
-      );
-    }
+    pushFields(parts, NEWS_FIELDS, item.news);
     parts.push(ctag(TagNames['news:news']));
   }
 
   item.img.forEach((image): void => {
     parts.push(otag(TagNames['image:image']));
-    parts.push(element(TagNames['image:loc'], image.url));
-
-    if (image.caption) {
-      parts.push(element(TagNames['image:caption'], image.caption));
-    }
-
-    if (image.geoLocation) {
-      parts.push(element(TagNames['image:geo_location'], image.geoLocation));
-    }
-
-    if (image.title) {
-      parts.push(element(TagNames['image:title'], image.title));
-    }
-
-    if (image.license) {
-      parts.push(element(TagNames['image:license'], image.license));
-    }
-
+    pushFields(parts, IMAGE_FIELDS, image);
     parts.push(ctag(TagNames['image:image']));
   });
 

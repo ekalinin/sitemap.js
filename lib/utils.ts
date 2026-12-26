@@ -302,6 +302,9 @@ export function normalizeURL(
       (video): VideoItem => {
         const nv: VideoItem = {
           ...video,
+          'player_loc:allow_embed': boolToYESNO(
+            video['player_loc:allow_embed']
+          ),
           family_friendly: boolToYESNO(video.family_friendly),
           live: boolToYESNO(video.live),
           requires_subscription: boolToYESNO(video.requires_subscription),
