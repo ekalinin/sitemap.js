@@ -378,23 +378,25 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     callback: TransformCallback
   ): void {
     let next: OpenSitemap;
+    let entry: MeasuredEntry;
     try {
       next = this.createSitemap(encoding);
+      entry = measure(next, item);
+      this.reportOversized(next.bytes + entry.bytes);
     } catch (err) {
       callback(err as Error);
       return;
     }
-    const entry = measure(next, item);
-    const total = next.bytes + entry.bytes;
-    if (total > LIMITS.MAX_SITEMAP_BYTES) {
-      const message = `Sitemap entry produces a ${total}-byte sitemap, exceeding the ${LIMITS.MAX_SITEMAP_BYTES}-byte limit`;
-      if (this.level === ErrorLevel.THROW) {
-        callback(new RangeError(message));
-        return;
-      }
-      this['warn'](message);
-    }
     this.writeMeasured(next, entry, callback);
+  }
+
+  private reportOversized(bytes: number): void {
+    if (bytes <= LIMITS.MAX_SITEMAP_BYTES) return;
+    const message = `Sitemap entry produces a ${bytes}-byte sitemap, exceeding the ${LIMITS.MAX_SITEMAP_BYTES}-byte limit`;
+    if (this.level === ErrorLevel.THROW) {
+      throw new RangeError(message);
+    }
+    this['warn'](message);
   }
 
   private async closeCurrentSitemap(): Promise<void> {

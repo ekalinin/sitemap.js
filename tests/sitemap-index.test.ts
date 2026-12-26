@@ -32,6 +32,7 @@ import {
   Writable,
 } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { readFileSync, WriteStream } from 'node:fs';
 import { promisify } from 'node:util';
 import {
@@ -1347,7 +1348,9 @@ describe('sitemapAndIndex', () => {
     }
 
     async function writeEntriesToMemory(
-      entries: Iterable<SitemapItemLoose | string>,
+      entries:
+        | Iterable<SitemapItemLoose | string>
+        | AsyncIterable<SitemapItemLoose | string>,
       options: {
         limit?: number;
         level?: ErrorLevel;
@@ -1466,16 +1469,21 @@ describe('sitemapAndIndex', () => {
     );
 
     it('splits at the exact 52,428,800-byte boundary', async () => {
+      const makeSitemap = () =>
+        new SitemapStream({
+          xslUrl: 'https://example.com/漢.xsl',
+          lastmodDateOnly: true,
+        });
       const probe = (
         await streamToPromise(
-          Readable.from(['https://example.com/probe']).pipe(new SitemapStream())
+          Readable.from(['https://example.com/probe']).pipe(makeSitemap())
         )
       ).toString('utf8');
       const wrapperBytes =
         Buffer.byteLength(probe) -
         Buffer.byteLength('<url><loc>https://example.com/probe</loc></url>');
       const entryOverhead = Buffer.byteLength(
-        '<url><loc>https://example.com/1</loc><image:image><image:loc>https://example.com/a.jpg</image:loc><image:caption></image:caption></image:image></url>'
+        '<url><loc>https://example.com/1</loc><lastmod>2024-01-02</lastmod><image:image><image:loc>https://example.com/a.jpg</image:loc><image:caption></image:caption></image:image></url>'
       );
       const halfPayload = Math.floor(
         (LIMITS.MAX_SITEMAP_BYTES - wrapperBytes - 2 * entryOverhead) / 2
@@ -1488,6 +1496,7 @@ describe('sitemapAndIndex', () => {
 
       const makeItem = (n: number, captionLen: number): SitemapItemLoose => ({
         url: `https://example.com/${n}`,
+        lastmod: '2024-01-02T03:04:05.000Z',
         img: [
           {
             url: 'https://example.com/a.jpg',
@@ -1496,17 +1505,17 @@ describe('sitemapAndIndex', () => {
         ],
       });
 
-      const exactFit = await writeEntriesToMemory([
-        makeItem(1, halfPayload),
-        makeItem(2, exactSecondPayload),
-      ]);
+      const exactFit = await writeEntriesToMemory(
+        [makeItem(1, halfPayload), makeItem(2, exactSecondPayload)],
+        { makeSitemap }
+      );
       assert.strictEqual(exactFit.sitemaps.length, 1);
       assert.strictEqual(exactFit.sitemaps[0].length, LIMITS.MAX_SITEMAP_BYTES);
 
-      const oneByteOver = await writeEntriesToMemory([
-        makeItem(1, halfPayload),
-        makeItem(2, exactSecondPayload + 1),
-      ]);
+      const oneByteOver = await writeEntriesToMemory(
+        [makeItem(1, halfPayload), makeItem(2, exactSecondPayload + 1)],
+        { makeSitemap }
+      );
       assert.strictEqual(oneByteOver.sitemaps.length, 2);
       assert.ok(oneByteOver.sitemaps[0].length <= LIMITS.MAX_SITEMAP_BYTES);
       assert.ok(oneByteOver.sitemaps[1].length <= LIMITS.MAX_SITEMAP_BYTES);
@@ -2031,6 +2040,43 @@ describe('sitemapAndIndex', () => {
         }
       );
       assert.match(sitemaps[0].toString(), /<url xmlns:image="[^"]+"><loc>/);
+    });
+
+    for (const [change, expected] of [
+      [{ hostname: 'https://new.example' }, '<loc>https://new.example/a</loc>'],
+      [{ lastmodDateOnly: true }, '<lastmod>2024-01-02</lastmod>'],
+    ] as const) {
+      const option = Object.keys(change)[0];
+      it(`uses a ${option} that changes while entries wait in the sitemap`, async () => {
+        const sitemap = new SitemapStream({ hostname: 'https://old.example' });
+        sitemap.cork();
+        async function* entries(): AsyncGenerator<SitemapItemLoose> {
+          yield { url: '/a', lastmod: '2024-01-02T03:04:05.000Z' };
+          while (!sitemap.writableLength) await nextTurn();
+          Object.assign(sitemap, change);
+          sitemap.uncork();
+        }
+        const { sitemaps } = await writeEntriesToMemory(entries(), {
+          makeSitemap: () => sitemap,
+        });
+        assert.ok(sitemaps[0].toString().includes(expected));
+      });
+    }
+
+    it('fails when the logger throws on an oversized entry', async () => {
+      const caption = 'x'.repeat(LIMITS.MAX_SITEMAP_BYTES);
+      const img = [{ url: 'https://example.com/a.jpg', caption }];
+      await assert.rejects(
+        writeEntriesToMemory(
+          ['https://example.com/', { url: 'https://example.com/huge', img }],
+          {
+            logger: () => {
+              throw new Error('strict logger');
+            },
+          }
+        ),
+        /strict logger/
+      );
     });
 
     it('uses options that a sitemap sets in _construct', async () => {

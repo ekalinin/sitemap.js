@@ -70,8 +70,11 @@ export const closetag = '</urlset>';
 
 export class RenderedEntry {
   constructor(
+    readonly item: SitemapItemLoose,
     readonly smi: SitemapItem,
-    readonly xml: string
+    readonly xml: string,
+    readonly hostname: string | undefined,
+    readonly lastmodDateOnly: boolean
   ) {}
 }
 
@@ -214,9 +217,13 @@ export class SitemapStream extends Transform {
     return this.hasHeadOutput ? '' : this.headXML();
   }
 
-  private renderedXML({ smi, xml }: RenderedEntry): string {
-    this.checked(smi);
-    return this.headIfFirst() + this.declareMissingNamespaces(xml);
+  private renderedXML(entry: RenderedEntry): string {
+    const isCurrent =
+      entry.hostname === this.hostname &&
+      entry.lastmodDateOnly === this.lastmodDateOnly;
+    if (!isCurrent) return this.itemXML(entry.item);
+    this.checked(entry.smi);
+    return this.headIfFirst() + this.declareMissingNamespaces(entry.xml);
   }
 
   _transform(
@@ -294,11 +301,15 @@ export function renderAhead(
   item: SitemapItemLoose
 ): { chunk: RenderedEntry; bytes: number } | undefined {
   try {
-    const smi = normalizeURL(item, sitemap.hostname, sitemap.lastmodDateOnly);
+    const { hostname, lastmodDateOnly } = sitemap;
+    const smi = normalizeURL(item, hostname, lastmodDateOnly);
     const xml = sitemapItemToXML(smi);
     const undeclared = findUndeclaredPrefixes(sitemap.xmlns);
     const bytes = Buffer.byteLength(xml + missingDeclarations(xml, undeclared));
-    return { chunk: new RenderedEntry(smi, xml), bytes };
+    return {
+      chunk: new RenderedEntry(item, smi, xml, hostname, lastmodDateOnly),
+      bytes,
+    };
   } catch {
     return undefined;
   }
