@@ -125,11 +125,16 @@ describe('valid content that a SitemapItem cannot hold', () => {
     [
       'is empty',
       '<video:price currency="EUR">1.99</video:price><video:price type="purchase"/>',
+      { price: '1.99', 'price:currency': 'EUR' },
+    ],
+    [
+      'and the earlier one are empty',
+      '<video:price currency="EUR" type="rent"/><video:price type="purchase"/>',
       { price: '', 'price:type': 'purchase' },
     ],
   ];
   for (const [name, prices, expected] of lastPrices) {
-    it(`keeps nothing of an earlier video:price when the last one ${name}`, async () => {
+    it(`doesn't mix video:price elements when the last one ${name}`, async () => {
       const { items } = await parse(video(prices));
       const kept = Object.entries(items[0].video[0]).filter(([key]) =>
         key.startsWith('price')

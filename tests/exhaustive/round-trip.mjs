@@ -258,7 +258,7 @@ const VARIANTS = [
   {
     name: 'the index writer does not validate URLs',
     file: 'lib/sitemap-index-stream.js',
-    find: "validateURL(url, 'Sitemap index URL');",
+    find: "validateURL(resolved, 'Sitemap index URL');",
     replace: '',
     group: 'index',
     property: 'read-back',
@@ -266,8 +266,8 @@ const VARIANTS = [
   {
     name: 'the index writer does not escape URLs',
     file: 'lib/sitemap-index-stream.js',
-    find: 'url = escaped;',
-    replace: '',
+    find: 'return escaped;',
+    replace: 'return resolved;',
     group: 'index',
     property: 'read-back',
   },

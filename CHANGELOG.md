@@ -191,9 +191,10 @@
   and ignore any other, with a warning. They used to join the text of both. They
   also ignore a `news:news` or `xhtml:link` outside `<url>`, which used to move
   into the next page (#586).
-- `parseSitemap` and `XMLToSitemapItemStream` keep only the last `video:price` of
-  a video. They used to fill in what it left out, such as `type`, from an
-  earlier one, which gave a price that isn't in the sitemap.
+- `parseSitemap` and `XMLToSitemapItemStream` don't mix several `video:price`
+  elements of a video. They keep the last one that has a price, or the last one
+  if all are empty. They used to fill in what it left out, such as `type`, from
+  an earlier one, which gave a price that isn't in the sitemap.
 - `SitemapAndIndexStream`, `simpleSitemapAndIndex` and `sitemap --index` now
   start a new sitemap before the current one exceeds 50 MB (52,428,800
   uncompressed UTF-8 bytes), in addition to the URL `limit` (#327). Sitemaps
