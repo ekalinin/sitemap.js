@@ -22,6 +22,7 @@ import {
   getURLError,
 } from './validation.js';
 import { LIMITS } from './constants.js';
+import { formatSitemapDate } from './utils.js';
 import {
   IMAGE_FIELDS,
   NEWS_FIELDS,
@@ -207,17 +208,13 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         }
         break;
       case TagNames.expires:
-        {
-          // toJSON() returns null for a date such as 2024-13-45.
-          const expires = isValidISODate(text) && new Date(text).toJSON();
-          if (expires && isValidISODate(expires)) {
-            this.currentItem.expires = expires;
-          } else {
-            this.report(
-              'warn',
-              `Invalid expires date format "${text}" - expected ISO 8601 format`
-            );
-          }
+        if (isValidISODate(text) && !Number.isNaN(Date.parse(text))) {
+          this.currentItem.expires = formatSitemapDate(text);
+        } else {
+          this.report(
+            'warn',
+            `Invalid expires date format "${text}" - expected ISO 8601 format`
+          );
         }
         break;
       default: {
