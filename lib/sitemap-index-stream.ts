@@ -34,6 +34,11 @@ const closetag = '</sitemapindex>';
  */
 export interface SitemapIndexStreamOptions extends TransformOptions {
   /**
+   * Base URL for sitemap URLs that are paths. Must use http:// or https://
+   */
+  hostname?: string;
+
+  /**
    * Whether to output the lastmod date only (no time)
    *
    * @default false
@@ -69,6 +74,7 @@ const defaultStreamOpts: SitemapIndexStreamOptions = {};
  * before `finish` will be emitted. Failure to read the stream will result in hangs.
  */
 export class SitemapIndexStream extends Transform {
+  hostname?: string;
   lastmodDateOnly: boolean;
   level: ErrorLevel;
   xslUrl?: string;
@@ -82,9 +88,15 @@ export class SitemapIndexStream extends Transform {
    *
    * ⚠️ CAUTION: This object is `readable` and must be read (e.g. piped to a file or to /dev/null)
    * before `finish` will be emitted. Failure to read the stream will result in hangs.
+   *
+   * @throws {InvalidURLError} If `hostname` is not a valid http(s) URL
    */
   constructor(opts = defaultStreamOpts) {
     super({ ...opts, objectMode: true });
+    if (opts.hostname !== undefined) {
+      validateURL(opts.hostname, 'hostname');
+    }
+    this.hostname = opts.hostname;
     this.hasHeadOutput = false;
     this.lastmodDateOnly = opts.lastmodDateOnly || false;
     this.level = opts.level ?? ErrorLevel.WARN;
@@ -120,7 +132,7 @@ export class SitemapIndexStream extends Transform {
     }
 
     try {
-      const url = typeof item === 'string' ? item : item.url;
+      let url = typeof item === 'string' ? item : item.url;
       if (!url || typeof url !== 'string') {
         const error = new Error(
           'Invalid sitemap index item: URL must be a non-empty string'
@@ -133,6 +145,10 @@ export class SitemapIndexStream extends Transform {
         }
         callback();
         return;
+      }
+
+      if (this.hostname) {
+        url = URL.parse(url, this.hostname)?.toString() ?? url;
       }
 
       try {
@@ -237,6 +253,14 @@ type getSitemapStreamFunc = (
  * @extends {SitemapIndexStreamOptions}
  */
 export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions {
+  /**
+   * Base URL for sitemap URLs that are paths. Must use http:// or https://
+   *
+   * Applies only to the sitemap URLs in the index. For page URLs, set the
+   * `hostname` of each `SitemapStream` that `getSitemapStream` returns.
+   */
+  hostname?: string;
+
   /**
    * Max number of items in each sitemap XML file.
    *

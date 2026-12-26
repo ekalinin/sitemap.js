@@ -179,6 +179,7 @@ The parser enforces the sitemaps.org limits while it reads, so untrusted input c
 Use this to take a stream which may go over the max of 50000 items and split it into an index and sitemaps.
 SitemapAndIndexStream consumes a stream of urls and streams out index entries while writing individual urls to the streams you give it.
 Provide it with a function which when provided with a index returns a url where the sitemap will ultimately be hosted and a stream to write the current sitemap to. This function will be called everytime the next item in the stream would exceed the provided limit.
+If `getSitemapStream` returns the sitemap's URL as a path, set `hostname`, as for [SitemapIndexStream](#sitemapindexstream). It applies only to the sitemap URLs in the index. For page URLs, set the `hostname` of each `SitemapStream`.
 
 ```js
 import { createReadStream, createWriteStream } from 'fs';
@@ -323,6 +324,8 @@ May throw:
 ## SitemapIndexStream
 
 Writes a sitemap index when given a stream urls.
+
+If your sitemap URLs are paths, set `hostname`. With `hostname: 'https://example.com/sub/'`, `/a.xml` becomes `https://example.com/a.xml`, and `b.xml` becomes `https://example.com/sub/b.xml`. A full URL keeps its own host. Without `hostname`, a path is skipped with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
 
 ```js
 import { SitemapIndexStream } from 'sitemap';
