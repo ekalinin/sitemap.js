@@ -624,6 +624,42 @@ describe('cli', () => {
   );
 
   it(
+    'validates the index that --index writes, and rejects one without a loc',
+    { timeout: 60000, skip: skipWithoutXMLLint },
+    () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const env = {
+        ...process.env,
+        XML_CATALOG_FILES: writeSchemaCatalog(dir),
+      };
+      const run = (args: string[], input = '') =>
+        spawnSync(process.execPath, [path.resolve('./dist/cli.js'), ...args], {
+          cwd: dir,
+          env,
+          input,
+          encoding: 'utf8',
+        });
+      try {
+        const { stdout: index } = run(
+          ['--index', '--index-base-url', 'https://example.com/'],
+          'https://example.com/a'
+        );
+        fs.writeFileSync(path.join(dir, 'index.xml'), index);
+        const valid = run(['--validate', 'index.xml']);
+        assert.strictEqual(valid.stdout, 'valid\n');
+        assert.strictEqual(valid.status, 0);
+
+        const withoutLoc = index.replace(/<loc>.*?<\/loc>/, '');
+        const invalid = run(['--validate'], withoutLoc);
+        assert.match(invalid.stdout, /Expected is \( \{.*\}loc \)/);
+        assert.strictEqual(invalid.status, 1);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
     'exits with code 2 when a schema cannot be downloaded',
     { timeout: 60000, skip: skipWithoutXMLLint },
     async () => {
