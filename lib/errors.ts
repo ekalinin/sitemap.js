@@ -108,6 +108,7 @@ export class InvalidAttrValue extends Error {
   }
 }
 
+// Nothing throws InvalidAttr now. It stays because index.ts exports it.
 export class InvalidAttr extends Error {
   constructor(key: string) {
     super('"' + key + '" is malformed');
@@ -195,6 +196,18 @@ export class InvalidVideoYesNo extends Error {
     super(`${url}: video ${field} must be yes or no, was passed "${value}"`);
     this.name = 'InvalidVideoYesNo';
     Error.captureStackTrace(this, InvalidVideoYesNo);
+  }
+}
+
+/**
+ * A field has more text, or a list more entries, than the parsers keep.
+ * `size` includes the unit, such as `201 characters`.
+ */
+export class InvalidFieldSize extends Error {
+  constructor(url: string, field: string, size: string, max: number) {
+    super(`${url}: ${field} has ${size}, but the limit is ${max}`);
+    this.name = 'InvalidFieldSize';
+    Error.captureStackTrace(this, InvalidFieldSize);
   }
 }
 

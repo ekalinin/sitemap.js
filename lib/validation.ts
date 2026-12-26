@@ -10,8 +10,10 @@ import {
   InvalidLimitError,
   InvalidPublicBasePathError,
   InvalidXSLUrlError,
+  InvalidXMLAttributeNameError,
   ChangeFreqInvalidError,
   InvalidAttrValue,
+  InvalidFieldSize,
   InvalidNewsAccessValue,
   InvalidNewsFormat,
   InvalidVideoDescription,
@@ -39,6 +41,7 @@ import {
   EnumChangefreq,
   EnumYesNo,
   EnumAllowDeny,
+  TagNames,
 } from './types.js';
 import type {
   SitemapItem,
@@ -506,6 +509,40 @@ export function validateXSLUrl(xslUrl: string): void {
   }
 }
 
+/**
+ * Valid XML attribute name pattern. XML names must:
+ * - Start with a letter, underscore, or colon
+ * - Contain only letters, digits, hyphens, underscores, colons, or periods
+ *
+ * This is a simplified validation that accepts the most common attribute names.
+ * Note: In practice, this library only uses namespaced attributes like "video:title"
+ * which are guaranteed to be valid.
+ *
+ * @see https://www.w3.org/TR/xml/#NT-Name
+ */
+const validAttributeNameRegex = /^[a-zA-Z_:][\w:.-]*$/;
+
+/**
+ * Validates that an attribute name is a valid XML identifier.
+ *
+ * XML attribute names must start with a letter, underscore, or colon,
+ * and contain only alphanumeric characters, hyphens, underscores, colons, or periods.
+ *
+ * @param name - The attribute name to validate
+ * @throws {InvalidXMLAttributeNameError} If the attribute name is invalid
+ *
+ * @example
+ * validateAttributeName('href'); // OK
+ * validateAttributeName('xml:lang'); // OK
+ * validateAttributeName('data-value'); // OK
+ * validateAttributeName('<script>'); // Throws InvalidXMLAttributeNameError
+ */
+export function validateAttributeName(name: string): void {
+  if (!validAttributeNameRegex.test(name)) {
+    throw new InvalidXMLAttributeNameError(name);
+  }
+}
+
 const xmlReference = /&(?:amp|lt|gt|apos|quot|#(\d+)|#x([\da-fA-F]+));/g;
 
 function isXMLCodePoint(code: number): boolean {
@@ -623,20 +660,76 @@ export function validateCustomNamespaces(xmlns: NSArgs): void {
   validateNamespaceUse(xmlns, custom);
 }
 
+type Report = (error: Error) => void;
+
+const MAX_TEXT = LIMITS.MAX_PARSER_CHAR_DATA_LENGTH;
+const NEWS_LENGTHS = { title: LIMITS.MAX_NEWS_TITLE_LENGTH };
+const PUBLICATION_LENGTHS = { name: LIMITS.MAX_NEWS_NAME_LENGTH };
+
+/**
+ * Reports text that the parser would drop or cut. The parser trims text before
+ * it applies a lower `max`, but not before it applies `MAX_TEXT`.
+ */
+function checkLength(
+  tag: string,
+  text: unknown,
+  max: number,
+  url: string,
+  report: Report
+): void {
+  if (typeof text !== 'string' || text.length <= max) {
+    return;
+  }
+  const { length } = text.trim();
+  if (length > max) {
+    report(new InvalidFieldSize(url, tag, `${length} characters`, max));
+  } else if (text.length > MAX_TEXT) {
+    report(
+      new InvalidFieldSize(url, tag, `${text.length} characters`, MAX_TEXT)
+    );
+  }
+}
+
+/** Reports a list with entries that the parser would drop */
+function checkCount(
+  field: string,
+  list: unknown,
+  max: number,
+  url: string,
+  report: Report
+): void {
+  if (Array.isArray(list) && list.length > max) {
+    report(new InvalidFieldSize(url, field, `${list.length} entries`, max));
+  }
+}
+
+/**
+ * Internal helper to validate fields against their validators, and their
+ * length against `maxLengths`, or else `MAX_TEXT`
+ */
 function validate(
   subject: NewsItem | VideoItem | NewsItem['publication'],
+  tagPrefix: 'news' | 'video',
+  maxLengths: { [key: string]: number },
   url: string,
-  level: ErrorLevel,
-  errorHandler: ErrorHandler
+  report: Report
 ): void {
-  Object.keys(subject).forEach((key): void => {
+  for (const key of Object.keys(subject)) {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore
     const val = subject[key];
-    if (validators[key] && !validators[key].test(val)) {
-      errorHandler(new InvalidAttrValue(key, val, validators[key], url), level);
+    const validator = validators[key];
+    if (validator && !validator.test(val)) {
+      report(new InvalidAttrValue(key, val, validator, url));
     }
-  });
+    if (typeof val === 'string' && val.length > (maxLengths[key] ?? MAX_TEXT)) {
+      const tag = `${tagPrefix}:${key}`;
+      // Attributes have no limit, and other properties are not written
+      if (tag in TagNames) {
+        checkLength(tag, val, maxLengths[key] ?? MAX_TEXT, url, report);
+      }
+    }
+  }
 }
 
 const handleError: ErrorHandler = loggingErrorHandler(defaultLogger);
@@ -657,7 +750,8 @@ export function validateSMIOptions(
     return conf;
   }
 
-  const { url, changefreq, priority, news, video } = conf;
+  const { url, changefreq, priority, news, video, img, links } = conf;
+  const report = (error: Error): void => errorHandler(error, level);
 
   if (!url) {
     errorHandler(new NoURLError(), level);
@@ -705,8 +799,8 @@ export function validateSMIOptions(
       errorHandler(new InvalidNewsFormat(url), level);
     }
 
-    validate(news, url, level, errorHandler);
-    validate(news.publication, url, level, errorHandler);
+    validate(news, 'news', NEWS_LENGTHS, url, report);
+    validate(news.publication, 'news', PUBLICATION_LENGTHS, url, report);
   }
 
   if (video) {
@@ -829,9 +923,33 @@ export function validateSMIOptions(
         );
       }
 
-      validate(vid, url, level, errorHandler);
+      validate(vid, 'video', {}, url, report);
+      for (const tag of vid.tag) {
+        checkLength('video:tag', tag, MAX_TEXT, url, report);
+      }
     });
   }
+
+  if (Array.isArray(img)) {
+    const { MAX_IMAGE_CAPTION_LENGTH, MAX_IMAGE_TITLE_LENGTH } = LIMITS;
+    for (const { url: loc, caption, geoLocation, title, license } of img) {
+      checkLength('image:loc', loc, MAX_TEXT, url, report);
+      checkLength(
+        'image:caption',
+        caption,
+        MAX_IMAGE_CAPTION_LENGTH,
+        url,
+        report
+      );
+      checkLength('image:geo_location', geoLocation, MAX_TEXT, url, report);
+      checkLength('image:title', title, MAX_IMAGE_TITLE_LENGTH, url, report);
+      checkLength('image:license', license, MAX_TEXT, url, report);
+    }
+  }
+
+  checkCount('img', img, LIMITS.MAX_IMAGES_PER_URL, url, report);
+  checkCount('video', video, LIMITS.MAX_VIDEOS_PER_URL, url, report);
+  checkCount('links', links, LIMITS.MAX_LINKS_PER_URL, url, report);
 
   return conf;
 }
