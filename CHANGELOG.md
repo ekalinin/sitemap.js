@@ -66,6 +66,13 @@
   `parseSitemap`, used to read a raw CR back as LF and a raw tab or line break
   in an attribute as a space, so a caption or `gallery_loc:title` with line
   breaks came back changed.
+- `sitemap --prepend` exits with code 1 when the existing sitemap and the new
+  URLs together exceed 50,000 URLs, and its limit error points to `--index`.
+  It used to write a sitemap with more than 50,000 URLs and exit 0.
+- The `update-sitemap` example appends new URLs after the existing entries,
+  respects backpressure, and leaves the original file untouched when parsing,
+  size limits, or writing fail. The README now describes how to append to an
+  existing sitemap with the CLI and in code.
 - `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
   `SitemapStream` writes for an item's `expires`. They used to drop it and
   report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream

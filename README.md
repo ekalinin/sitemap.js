@@ -11,6 +11,7 @@ makes creating [sitemap XML](http://www.sitemaps.org/) files easy. [What is a si
   - [From an array](#generate-a-sitemap-from-an-array)
   - [From Express](#serve-a-sitemap-from-express)
   - [More than 50,000 URLs](#write-more-than-50000-urls)
+  - [Append to an existing sitemap](#append-to-an-existing-sitemap)
 - [Control each step with streams](#control-each-step-with-streams)
 - [Options you can pass](#options-you-can-pass)
 - [Examples](#examples)
@@ -120,6 +121,55 @@ console.log(`${count} URLs in ${files.length} files. Submit ${url}`);
 The address to submit is always `/sitemap.xml`, or `/sitemap.xml.gz` if you set `gzip: true`. If the entries fit in one file, that file is the sitemap. If there are more than 45,000, or more than 50 MB of XML, it is an index of `sitemap-0.xml`, `sitemap-1.xml`, and so on. `serveSitemap()` follows the same rule.
 
 When the promise resolves, every file is complete. If it rejects because an entry or the source failed, the files from your last successful run are unchanged.
+
+### Append to an existing sitemap
+
+Use the CLI's `--prepend` option to append URLs to an existing sitemap. Put the new URLs in a file, one per line:
+
+```sh
+npx sitemap --prepend ./sitemap.xml < ./new-urls.txt > ./sitemap.updated.xml
+```
+
+Don't redirect the output to the input file (`> ./sitemap.xml`): the shell empties the file before `sitemap` reads it. Write to a separate file and replace the original only after the command succeeds.
+
+To append in code, stream the existing entries first, then yield the new ones, and write the result to a new file:
+
+```js
+import { createReadStream, createWriteStream } from 'node:fs'
+import { compose } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import {
+  ErrorLevel,
+  LIMITS,
+  SitemapStream,
+  XMLToSitemapItemStream,
+} from 'sitemap'
+
+const newEntries = [{ url: 'https://example.com/new-page' }]
+
+async function* entries() {
+  let count = newEntries.length
+  for await (const entry of compose(
+    createReadStream('./sitemap.xml'),
+    new XMLToSitemapItemStream({ level: ErrorLevel.THROW })
+  )) {
+    count++
+    yield entry
+  }
+  if (count > LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
+    throw new Error('Too many URLs for one sitemap')
+  }
+  yield* newEntries
+}
+
+await pipeline(
+  entries(),
+  new SitemapStream(),
+  createWriteStream('./sitemap.updated.xml')
+)
+```
+
+A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 when the existing entries and the new URLs together exceed that limit. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so its input must list every URL, including the existing ones.
 
 ## Control each step with streams
 
