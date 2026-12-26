@@ -12,6 +12,7 @@ makes creating [sitemap XML](http://www.sitemaps.org/) files easy. [What is a si
   - [From Express](#serve-a-sitemap-from-express)
   - [More than 50,000 URLs](#write-more-than-50000-urls)
   - [Append to an existing sitemap](#append-to-an-existing-sitemap)
+  - [Add URLs to a set of sitemaps](#add-urls-to-a-set-of-sitemaps)
 - [Control each step with streams](#control-each-step-with-streams)
 - [Options you can pass](#options-you-can-pass)
 - [Examples](#examples)
@@ -170,6 +171,27 @@ await pipeline(
 ```
 
 A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 when the existing entries and the new URLs together exceed that limit. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so its input must list every URL, including the existing ones.
+
+### Add URLs to a set of sitemaps
+
+If you already have several sitemaps and an index, [examples/add-urls.js](./examples/add-urls.js) adds URLs without writing the whole set again. It fills the last sitemap, then starts new ones. On the first run, it creates the set.
+
+Set `hostname` at the top of the file. Then pass the folder, and a file with one new URL per line:
+
+```sh
+node add-urls.js ./public ./new-urls.txt
+```
+
+The example has these limits:
+
+- It adds URLs. It doesn't change or remove existing URLs, and it doesn't detect duplicates.
+- You must not run it in two processes at once on the same folder. The URLs that one process adds can be lost.
+- The files must be uncompressed and named `sitemap-0.xml`, `sitemap-1.xml`, and so on. `sitemap-index.xml` must list them in that order. `writeSitemap()` names its index `sitemap.xml`, so change `indexName` in the example to add to those files.
+- When it rewrites the last sitemap, it drops comments and the link to a stylesheet.
+
+If reading or writing fails, the existing files are unchanged. After every new file is written, the example moves them into place one at a time, with the index last. If a move fails, every existing URL is still listed, but two things may be left behind: some of the new URLs in the last sitemap, and new sitemaps that the index doesn't list. If you then run the example again with the same URLs, some of them may appear twice.
+
+For larger systems, see [streaming-sitemaps](https://github.com/shutterstock/streaming-sitemaps).
 
 ## Control each step with streams
 

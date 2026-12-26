@@ -128,6 +128,9 @@
   sitemap URLs in the index. Page URLs still use the `hostname` of each
   `SitemapStream`. An invalid `hostname` throws `InvalidURLError`. JavaScript
   callers could already pass one, and it was ignored.
+- The new `add-urls` example adds URLs to an existing set of sitemaps and their
+  index (#313). It rewrites only the last sitemap, and leaves the existing files
+  unchanged if reading or writing fails. The README lists its limits.
 
 ### Performance
 
