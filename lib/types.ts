@@ -209,7 +209,7 @@ interface VideoItemBase {
    */
   'price:currency'?: string;
   /**
-   * Specifies the purchase option. Supported values are rend and own.
+   * Specifies the purchase option. Supported values are rent and purchase.
    * Google ignores this field.
    * @example "rent"
    */
