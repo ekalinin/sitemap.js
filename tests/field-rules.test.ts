@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import {
+  EnumAllowDeny,
   ErrorLevel,
   LIMITS,
   SitemapStream,
@@ -252,5 +253,74 @@ describe('size limits', () => {
         transcript: long,
       } as Partial<VideoItemLoose>)
     );
+  });
+});
+
+describe('values that the schemas allow', () => {
+  it('count characters, not UTF-16 units', async () => {
+    const title = '😀'.repeat(LIMITS.MAX_VIDEO_TITLE_LENGTH);
+    const caption = '😀'.repeat(LIMITS.MAX_IMAGE_CAPTION_LENGTH);
+    const newsTitle = '😀'.repeat(LIMITS.MAX_NEWS_TITLE_LENGTH);
+    const item = {
+      ...withVideo({ title }),
+      img: { url, caption },
+      news: { ...news, title: newsTitle },
+    };
+    const { item: parsed, errors } = await parse(await write(item));
+    assert.deepStrictEqual(errors, []);
+    assert.strictEqual(parsed.video[0].title, title);
+    assert.strictEqual(parsed.img[0].caption, caption);
+    assert.strictEqual(parsed.news?.title, newsTitle);
+    await assert.rejects(write(withVideo({ title: `${title}😀` })), {
+      name: 'InvalidVideoTitle',
+      message: `${url}: video title is too long 101 vs 100 character limit`,
+    });
+  });
+
+  it('accept stock tickers in any script', async () => {
+    const stock_tickers = 'TYO:トヨタ, NASDAQ:AMAT';
+    const xml = await write({ url, news: { ...news, stock_tickers } });
+    assert.strictEqual(
+      (await parse(xml)).item.news?.stock_tickers,
+      stock_tickers
+    );
+
+    await assert.rejects(
+      write({ url, news: { ...news, stock_tickers: 'TYO:ト-ヨタ' } }),
+      { name: 'InvalidAttrValue' }
+    );
+  });
+
+  it('write and read an empty price, platform, and restriction', async () => {
+    const extra: Partial<VideoItemLoose> = {
+      price: '',
+      'price:type': 'rent',
+      platform: '',
+      'platform:relationship': EnumAllowDeny.ALLOW,
+      restriction: '',
+      'restriction:relationship': EnumAllowDeny.DENY,
+    };
+    const xml = await write(withVideo(extra));
+    assert.match(xml, /<video:price type="rent"><\/video:price>/);
+    assert.match(
+      xml,
+      /<video:platform relationship="allow"><\/video:platform>/
+    );
+
+    assert.match(
+      xml,
+      /<video:restriction relationship="deny"><\/video:restriction>/
+    );
+    const { item } = await parse(xml);
+    assert.deepStrictEqual(
+      Object.fromEntries(
+        Object.keys(extra).map((k) => [
+          k,
+          item.video[0][k as keyof typeof extra],
+        ])
+      ),
+      extra
+    );
+    assert.strictEqual(await write(item), xml);
   });
 });

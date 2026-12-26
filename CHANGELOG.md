@@ -162,6 +162,11 @@
 - Stream constructors no longer change the options object that they are given,
   so a frozen object works. Node.js stream options that the object inherits,
   such as `highWaterMark` from a prototype, are ignored.
+- `SitemapStream`, `validateSMIOptions` and the parsers count characters, not
+  UTF-16 units, for every text limit, so a video title of 100 emoji is allowed
+  (#582). `stock_tickers` accepts letters and digits of any script, as `\w`
+  does in the news schema. An empty `price`, `platform` or `restriction` with
+  its attributes is written, and the parsers read it back.
 
 ## 10.0.0 - 2026-10-19
 
