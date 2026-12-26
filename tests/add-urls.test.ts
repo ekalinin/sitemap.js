@@ -183,6 +183,16 @@ describe('add-urls example', () => {
         message: /must list every sitemap in order/,
       },
       {
+        when: 'the index does not list a sitemap in the folder',
+        prepare: () =>
+          fs.copyFileSync(
+            path.join(dir, lastSitemap),
+            path.join(dir, 'sitemap-4.xml')
+          ),
+        lines: pages(250, 600),
+        message: /must list every sitemap in order/,
+      },
+      {
         when: 'reading the new URLs fails after new sitemaps are written',
         lines: [...pages(250, 600), '{"url":'],
         message: /JSON/,
@@ -199,7 +209,7 @@ describe('add-urls example', () => {
       });
     }
 
-    it('when a finished file cannot be moved, and works on the next run', async () => {
+    it('when a finished file cannot be moved, and works after the new sitemap is deleted', async () => {
       await addUrls(pages(0, 250));
       const before = files();
       const obstacle = path.join(dir, 'sitemap-3.xml');
@@ -210,6 +220,7 @@ describe('add-urls example', () => {
       assert.strictEqual(locs(unlisted).length, 10);
       assert.deepStrictEqual(after, before);
 
+      fs.rmSync(path.join(dir, 'sitemap-4.xml'));
       await addUrls(pages(250, 410));
       assertSet(pages(0, 410), [100, 100, 100, 100, 10]);
     });

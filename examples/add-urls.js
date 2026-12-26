@@ -36,16 +36,20 @@ const parse = (name, Parser) =>
   ).toArray();
 
 async function readIndex() {
-  if (existsSync(join(dir, indexName))) {
-    const index = await parse(indexName, XMLToSitemapIndexStream);
-    if (index.length > 0 && index.every(({ url }, i) => url === urlOf(i))) {
-      return index;
-    }
-  } else if (
-    !existsSync(dir) ||
-    !readdirSync(dir).some((name) => /^sitemap-\d+\.xml$/.test(name))
+  const files = existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true }).filter((f) => !f.isDirectory())
+    : [];
+  const index = existsSync(join(dir, indexName))
+    ? await parse(indexName, XMLToSitemapIndexStream)
+    : [];
+  const names = index.map((_, i) => nameOf(i));
+  if (
+    index.every(({ url }, i) => url === urlOf(i)) &&
+    files.every(
+      ({ name }) => !/^sitemap-\d+\.xml$/i.test(name) || names.includes(name)
+    )
   ) {
-    return [];
+    return index;
   }
   throw new Error(
     `${indexName} must list every sitemap in order, starting with ${urlOf(0)}`
