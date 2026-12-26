@@ -13,7 +13,7 @@ import {
   IndexTagNames,
 } from './types.js';
 import { resolveLogger } from './logger.js';
-import { errorMessage } from './utils.js';
+import { errorMessage, formatSitemapDate, toError } from './utils.js';
 import { SitemapStream, stylesheetInclude } from './sitemap-stream.js';
 import { element, otag, ctag } from './sitemap-xml.js';
 import {
@@ -21,7 +21,6 @@ import {
   SITEMAP_NAMESPACE_URI,
 } from './constants.js';
 import { validateLimit, validateURL, validateXSLUrl } from './validation.js';
-import { toError } from './utils.js';
 
 export { IndexTagNames };
 
@@ -155,7 +154,7 @@ export class SitemapIndexStream extends Transform {
       let lastmod: string | undefined;
       if (typeof item !== 'string' && item.lastmod) {
         try {
-          lastmod = new Date(item.lastmod).toISOString();
+          lastmod = formatSitemapDate(item.lastmod);
           if (this.lastmodDateOnly) {
             lastmod = lastmod.slice(0, 10);
           }

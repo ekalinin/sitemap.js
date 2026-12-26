@@ -210,7 +210,7 @@ const VARIANTS = [
   {
     name: 'the parser does not read <expires>',
     file: 'lib/sitemap-parser.js',
-    find: 'this.currentItem.expires = expires;',
+    find: 'this.currentItem.expires = formatSitemapDate(text);',
     replace: '',
     group: 'values',
     property: 'read-back',
