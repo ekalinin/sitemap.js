@@ -156,8 +156,13 @@ const isRealDate = (date: string): boolean => {
   );
 };
 
+// Matches only dates that exist in every year, which saves the slower check
+const ORDINARY_DATE_REGEX =
+  /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|1\d|2[0-8])(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d))?$/;
+
 const isW3CDate = (date: string): boolean =>
-  W3C_DATE_REGEX.test(date) && isRealDate(date);
+  ORDINARY_DATE_REGEX.test(date) ||
+  (W3C_DATE_REGEX.test(date) && isRealDate(date));
 
 export function isValidISODate(date: string): boolean {
   return LIMITS.ISO_DATE_REGEX.test(date) || isW3CDate(date);

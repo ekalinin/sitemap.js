@@ -147,6 +147,18 @@ describe('validateSMIOptions', () => {
       [video({ expiration_date: 'yesterday' }), 'InvalidDate'],
       [video({ expiration_date: '2026-02-30' }), 'InvalidDate'],
       [news('yesterday'), 'InvalidDate'],
+      ...[
+        '2026-00-01',
+        '2026-13-01',
+        '2026-01-00',
+        '2026-04-31',
+        '2026-02-29',
+        '2026-12-01T25:00:00Z',
+        '2026-12-01T10:60:00Z',
+      ].map((date): [Partial<SitemapItem>, string] => [
+        news(date),
+        'InvalidDate',
+      ]),
       [news('2026-02-30'), 'InvalidDate'],
       [video({ platform: 'web' }), 'InvalidVideoPlatformRelationship'],
       [link('en_US'), 'InvalidLinkHreflang'],
@@ -186,6 +198,8 @@ describe('validateSMIOptions', () => {
       '2026-12',
       '2026-12-01',
       '2026-12-01T10:20Z',
+      '2024-02-29',
+      '2026-12-31T23:59:59.123+14:00',
       '9999-12-31T23:59:59-08:00',
     ];
     const cases = [
