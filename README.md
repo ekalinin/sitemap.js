@@ -174,7 +174,7 @@ A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 wh
 
 ### Add URLs to a set of sitemaps
 
-If you already have several sitemaps and an index, [examples/add-urls.js](./examples/add-urls.js) adds URLs without writing the whole set again. It fills the last sitemap, then starts new ones. On the first run, it creates the set.
+If you already have several sitemaps and an index, [examples/add-urls.js](./examples/add-urls.js) adds URLs without writing the whole set again. It fills the last sitemap, up to 45,000 URLs or 50 MB, then starts new ones. On the first run, it creates the set. To put fewer URLs in each sitemap, pass the number as the third argument.
 
 Set `hostname` at the top of the file. Then pass the folder, and a file with one new URL per line:
 
@@ -187,7 +187,6 @@ The example has these limits:
 - It adds URLs. It doesn't change or remove existing URLs, and it doesn't detect duplicates.
 - You must not run it in two processes at once on the same folder. The URLs that one process adds can be lost.
 - The files must be uncompressed and named `sitemap-0.xml`, `sitemap-1.xml`, and so on. `sitemap-index.xml` must list all of them in that order, or the example stops. `writeSitemap()` names its index `sitemap.xml`, so change `indexName` in the example to add to those files.
-- It counts URLs, not bytes. A sitemap can hold at most 50 MB (52,428,800 bytes), and the example doesn't check that. If your entries are long, pass a lower number of URLs per sitemap as the third argument.
 - When it rewrites the last sitemap and the index, it drops comments and the link to a stylesheet, and writes `<lastmod>` and `<expires>` in UTC. In the last sitemap, it also drops an invalid `<changefreq>`, `<mobile:mobile>`, the `title` and `type` of an `<xhtml:link>`, and an empty `<video:price>`, `<video:restriction>`, or `<video:platform>`. It keeps only the last of several `<video:price>` or `<video:id>` elements, and of several `<xhtml:link>` elements that are `amphtml`, or `alternate` without `hreflang` or `media`. It also changes the `type` of `<video:id>` to `url`, and rounds `<priority>` to one decimal place. It doesn't warn you.
 
 If reading or writing fails, the existing files are unchanged. If you stop the example, for example with Ctrl+C, it can leave a folder whose name starts with `.add-urls-`. Delete that folder before you publish the files.
