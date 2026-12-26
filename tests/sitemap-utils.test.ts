@@ -62,6 +62,7 @@ const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
 const rejectUpload = async (
   read: (req: Readable) => Readable
 ): Promise<number> => {
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises -- a rejection fails the test
   const server = createServer(async (req, res) => {
     for await (const item of read(req)) {
       assert.ok(item);

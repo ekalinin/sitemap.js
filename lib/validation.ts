@@ -160,6 +160,13 @@ export function getLinkHreflang(link: LinkItem): string | undefined {
   return typeof hreflang === 'string' && hreflang !== '' ? hreflang : undefined;
 }
 
+export function hasLanguageOrMedia(link: LinkItem): boolean {
+  return (
+    getLinkHreflang(link) !== undefined ||
+    (typeof link.media === 'string' && link.media !== '')
+  );
+}
+
 /**
  * Type guard to check if a string is a valid allow/deny value
  */
@@ -309,6 +316,22 @@ export function validatePath(path: string, paramName: string): void {
     throw new InvalidPathError(
       path,
       `${paramName} contains null byte character`
+    );
+  }
+}
+
+export function validateDestinationDir(destinationDir: string): void {
+  if (!destinationDir || typeof destinationDir !== 'string') {
+    throw new InvalidPathError(
+      destinationDir,
+      'destinationDir must be a non-empty string'
+    );
+  }
+
+  if (destinationDir.includes('\0')) {
+    throw new InvalidPathError(
+      destinationDir,
+      'destinationDir contains null byte character'
     );
   }
 }
@@ -743,7 +766,7 @@ export function validateSMIOptions(
 
   if (Array.isArray(conf.links)) {
     conf.links.forEach((link): void => {
-      if (getLinkHreflang(link) === undefined) {
+      if (!hasLanguageOrMedia(link)) {
         errorHandler(
           new InvalidLinkHreflang(url, link.url, link.lang || link.hreflang),
           level

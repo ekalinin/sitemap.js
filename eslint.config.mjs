@@ -1,5 +1,6 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import typescriptEslint from "@typescript-eslint/eslint-plugin";
+import nodePlugin from "eslint-plugin-n";
 import globals from "globals";
 import tsParser from "@typescript-eslint/parser";
 import path from "node:path";
@@ -124,7 +125,7 @@ export default defineConfig([globalIgnores([
 
     languageOptions: {
         globals: {
-            ...globals.node,
+            ...globals.nodeBuiltin,
         },
 
         parser: tsParser,
@@ -172,6 +173,28 @@ export default defineConfig([globalIgnores([
         }],
     },
 }, {
+    files: ["**/*.ts"],
+
+    languageOptions: {
+        parserOptions: {
+            projectService: true,
+            tsconfigRootDir: __dirname,
+        },
+    },
+
+    rules: {
+        "@typescript-eslint/no-floating-promises": ["error", {
+            allowForKnownSafeCalls: [{
+                from: "package",
+                package: "node:test",
+                name: ["describe", "it"],
+            }],
+        }],
+        "@typescript-eslint/no-misused-promises": "error",
+        "@typescript-eslint/only-throw-error": "error",
+        "@typescript-eslint/switch-exhaustiveness-check": "error",
+    },
+}, {
     files: ["lib/**/*.ts", "cli.ts"],
     plugins: { local },
 
@@ -187,10 +210,20 @@ export default defineConfig([globalIgnores([
         "no-restricted-syntax": ["error", ...syntaxRules(file)],
     },
 })), {
-    files: ["**/*.js"],
+    files: ["**/*.js", "**/*.mjs"],
+    plugins: { n: nodePlugin },
 
     rules: {
         "@typescript-eslint/explicit-function-return-type": "off",
         "@typescript-eslint/no-var-requires": "off",
+
+        "n/no-missing-import": ["error", {
+            allowModules: ["express"],
+            tryExtensions: [],
+        }],
+
+        "n/no-unsupported-features/node-builtins": ["error", {
+            ignores: ["import.meta.dirname"],
+        }],
     },
 }]);

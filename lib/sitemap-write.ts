@@ -11,6 +11,7 @@ import {
 } from './constants.js';
 import { SitemapIndexStream } from './sitemap-index-stream.js';
 import { closetag, SitemapStream } from './sitemap-stream.js';
+import { ErrorLevel } from './types.js';
 import type {
   RenderSitemapOptions,
   SitemapEntry,
@@ -49,13 +50,24 @@ class SitemapRenderer extends SitemapStream {
     validateEntry(entry);
     return this.itemXML(entry);
   }
+
+  warnOverNewsLimit(newsCount: number, sitemap: string): void {
+    const max = LIMITS.MAX_NEWS_PER_SITEMAP;
+    if (newsCount > max && this.level !== ErrorLevel.SILENT) {
+      this.logger(
+        'warn',
+        `${sitemap} has ${newsCount} news entries, and Google allows at most ${max} in one sitemap. To split them, pass limit: ${max} to writeSitemap() or serveSitemap()`
+      );
+    }
+  }
 }
 
 class SitemapSplitter {
   count = 0;
+  readonly newsCounts: number[] = [];
   private source: unknown;
   private iterator?: Iterator<SitemapEntry> | AsyncIterator<SitemapEntry>;
-  private pending?: string;
+  private pending?: { xml: string; hasNews: boolean };
   private opening?: Promise<void>;
   private closed = false;
 
@@ -100,22 +112,32 @@ class SitemapSplitter {
     const { done, value } = await iterator.next();
     if (done) {
       this.source = undefined;
+      this.pending = undefined;
+      return;
     }
-    this.pending = done ? undefined : this.renderer.render(await value);
+    const entry = await value;
+    const xml = this.renderer.render(entry);
+    const hasNews = typeof entry !== 'string' && Boolean(entry.news);
+    this.pending = { xml, hasNews };
   }
 
   async *nextSitemap(): AsyncGenerator<string, void, undefined> {
     await (this.opening ??= this.open());
+    const position = this.newsCounts.push(0) - 1;
     let chunk = this.renderer.head;
     let bytes = Buffer.byteLength(chunk) + closetag.length;
     for (let entries = 0; this.pending !== undefined; entries++) {
-      bytes += Buffer.byteLength(this.pending);
+      const { xml, hasNews } = this.pending;
+      bytes += Buffer.byteLength(xml);
       const full = entries === this.limit || bytes > LIMITS.MAX_SITEMAP_BYTES;
       if (full && entries > 0) {
         break;
       }
-      chunk += this.pending;
+      chunk += xml;
       this.count++;
+      if (hasNews) {
+        this.newsCounts[position]++;
+      }
       if (chunk.length >= GZIP_INPUT_CHUNK_LENGTH) {
         yield chunk;
         chunk = '';
@@ -169,6 +191,7 @@ export async function renderSitemap(
         `Only the first ${splitter.count} entries fit in one sitemap (at most 50,000 entries and 50 MB). Use writeSitemap() or serveSitemap(), which split automatically`
       );
     }
+    renderer.warnOverNewsLimit(splitter.newsCounts[0], 'The sitemap');
     return xml;
   } finally {
     splitter.close();
@@ -256,13 +279,20 @@ export async function writeSitemapFiles(
         join(staging, `sitemap${extension}`)
       );
     } else {
-      const index = new SitemapIndexStream();
+      const index = new SitemapIndexStream({
+        level: options.level,
+        logger: options.logger,
+      });
       for (const part of parts) {
         index.write(toURL(part));
       }
       index.end();
       await save(index, 'sitemap');
     }
+
+    splitter.newsCounts.forEach((newsCount, i) =>
+      renderer.warnOverNewsLimit(newsCount, toURL(parts[i] ?? 'sitemap'))
+    );
 
     signal?.throwIfAborted();
     const names = [...parts, 'sitemap'].map((name) => name + extension);
