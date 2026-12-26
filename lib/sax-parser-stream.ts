@@ -11,12 +11,18 @@ import { LIMITS, PREFIX_BY_NAMESPACE_URI } from './constants.js';
 import { createCharDataBuffer } from './utils.js';
 import { resolveLogger } from './logger.js';
 
-function resolveTagName({ name, uri, local }: QualifiedTag): string {
+function resolveTagName(tag: QualifiedTag): string {
+  const { name, uri, local } = tag;
   if (!uri) {
     return name;
   }
   const prefix = PREFIX_BY_NAMESPACE_URI.get(uri);
-  return prefix === undefined ? `{${uri}}${local}` : `${prefix}${local}`;
+  // sax drops the end of a name that has two colons, so <s:loc:x> has local "loc"
+  const isWholeName = name === (tag.prefix ? `${tag.prefix}:${local}` : local);
+  // Leave the URI out: a document writes it once, but this runs for every tag
+  return prefix === undefined || !isWholeName
+    ? `{unrecognized}${name}`
+    : `${prefix}${local}`;
 }
 
 export abstract class SaxParserStream<T> extends Transform {
