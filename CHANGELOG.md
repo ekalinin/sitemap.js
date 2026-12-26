@@ -97,6 +97,13 @@
   50 MB limit when fewer than `limit` URLs were written. An entry that cannot
   fit in any sitemap on its own is written to its own sitemap with a warning,
   or fails the stream at `ErrorLevel.THROW`.
+- `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
+  output back (#573). With `--single-line-json`, an empty sitemap now prints
+  `[]` instead of `]` (#574).
+- The CLI, `simpleSitemapAndIndex` and `lineSeparatedURLsToSitemapOptions` skip
+  blank lines, trim whitespace and accept a byte-order mark. A line that starts
+  with `[` or `"` is an error unless you set `isJSON`. `simpleSitemapAndIndex`
+  used to turn such lines into page URLs (#575).
 - `parseSitemap`, `parseSitemapIndex` and the parser streams read every W3C
   Datetime form (#554). They used to drop a year, a year and month, a time
   without seconds, and fractional seconds that aren't three digits, and report

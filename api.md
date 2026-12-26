@@ -433,13 +433,13 @@ If the index has more than `maxEntries` entries, `parseSitemapIndex` rejects and
 
 Takes a readable stream of text (for example, `fs.createReadStream(path)`) and emits one URL string or [`SitemapItemLoose` object](#sitemap-item-options) per line. LF and CRLF are both supported. This is also how `simpleSitemapAndIndex` reads a file passed as `sourceData`.
 
-The optional second argument controls how each line is read:
+The reader trims surrounding whitespace (including a byte-order mark) and skips blank lines. The optional second argument controls how each remaining line is read:
 
-- Omit `isJSON` to parse lines starting with `{` as JSON and pass other lines through as URL strings. Do not indent objects in this mode.
+- Omit `isJSON` to parse lines starting with `{` as JSON. Lines starting with `[` or `"` raise an error. Other lines pass through as URL strings.
 - `{ isJSON: true }` parses every line as JSON. Use one sitemap item object per line.
 - `{ isJSON: false }` treats every line as a URL string.
 
-Blank lines and whole JSON arrays are not valid sitemap entries. See [CLI input formats](./README.md#cli-input-formats) for an example and how to convert an array. The default output of `sitemap --parse` is directly reusable in the default mode.
+See [CLI input formats](./README.md#cli-input-formats) for an example and how to convert an array. The default output of `sitemap --parse` is directly reusable in the default mode.
 
 ## streamToPromise
 

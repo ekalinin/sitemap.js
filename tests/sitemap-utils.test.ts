@@ -960,6 +960,52 @@ describe('utils', () => {
       assert.deepStrictEqual(drain[1], osampleURLs[1]);
     });
 
+    it('respects explicit input modes after trimming and skipping blanks', async () => {
+      const input = () => Readable.from(['\ufeff {"url":"/a"} \n\n  \t\n']);
+      assert.deepEqual(
+        await lineSeparatedURLsToSitemapOptions(input(), {
+          isJSON: true,
+        }).toArray(),
+        [{ url: '/a' }]
+      );
+
+      assert.deepEqual(
+        await lineSeparatedURLsToSitemapOptions(input(), {
+          isJSON: false,
+        }).toArray(),
+        ['{"url":"/a"}']
+      );
+    });
+
+    it('accepts a JSON array line only when a mode is given', async () => {
+      const read = (isJSON?: boolean) =>
+        lineSeparatedURLsToSitemapOptions(Readable.from(['["/a"]']), {
+          isJSON,
+        }).toArray();
+      assert.deepEqual(await read(true), [['/a']]);
+      assert.deepEqual(await read(false), ['["/a"]']);
+      await assert.rejects(read(), {
+        message: 'Expected a URL or JSON object, got ["/a"]',
+      });
+    });
+
+    it('shortens a long JSON array in the error', async () => {
+      const array = JSON.stringify(Array(1000).fill({ url: '/a' }));
+      await assert.rejects(
+        lineSeparatedURLsToSitemapOptions(Readable.from([array])).toArray(),
+        {
+          message: `Expected a URL or JSON object, got ${array.slice(0, 100)}...`,
+        }
+      );
+    });
+
+    it('reports malformed JSON on the returned stream', async () => {
+      await assert.rejects(
+        lineSeparatedURLsToSitemapOptions(Readable.from(['  {bad}'])).toArray(),
+        SyntaxError
+      );
+    });
+
     it('fails with the error of a missing input file', async () => {
       await assert.rejects(
         lineSeparatedURLsToSitemapOptions(

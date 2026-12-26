@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   simpleSitemapAndIndex,
   streamToPromise,
+  parseSitemap,
+  ObjectStreamToJSON,
   DEFAULT_SITEMAP_ITEM_LIMIT,
   EnumChangefreq,
   LIMITS,
@@ -16,6 +18,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -186,6 +189,54 @@ describe('simpleSitemapAndIndex', () => {
     );
     assert.ok(xml.toString().includes('achievement'));
   });
+
+  it('reads a BOM, indented JSON and paths without adding blank entries', async () => {
+    const sourceData = resolve(targetFolder, 'input.txt');
+    const caption = 'one\u2028two\u2029three';
+    const json = new ObjectStreamToJSON({ lineSeparated: true });
+    json.end({ url: '/a', img: [{ url: '/img.jpg', caption }] });
+    writeFileSync(
+      sourceData,
+      '\ufeff' +
+        (await streamToPromise(json)) +
+        '\n\n  {"url":"/b"}\n /about \n'
+    );
+
+    await simpleSitemapAndIndex({
+      hostname: 'https://example.com',
+      sourceData,
+      destinationDir: targetFolder,
+      gzip: false,
+    });
+    const items = await parseSitemap(
+      createReadStream(resolve(targetFolder, 'sitemap-0.xml'))
+    );
+    assert.deepEqual(
+      items.map((item) => item.url),
+      [
+        'https://example.com/a',
+        'https://example.com/b',
+        'https://example.com/about',
+      ]
+    );
+    assert.equal(items[0].img[0].caption, caption);
+  });
+
+  for (const invalid of ['[1]', '"/path"']) {
+    it('rejects ' + invalid + ' instead of resolving it as a URL', async () => {
+      const sourceData = resolve(targetFolder, 'input.txt');
+      writeFileSync(sourceData, 'https://example.com/a\n\n  ' + invalid + '\n');
+      await assert.rejects(
+        simpleSitemapAndIndex({
+          hostname: 'https://example.com',
+          sourceData,
+          destinationDir: targetFolder,
+          gzip: false,
+        }),
+        (err: Error) => err.message.includes(invalid)
+      );
+    });
+  }
 
   it('rejects when the sourceData file is missing', async () => {
     await assert.rejects(
