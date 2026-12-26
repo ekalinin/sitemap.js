@@ -279,7 +279,10 @@ export async function writeSitemapFiles(
         join(staging, `sitemap${extension}`)
       );
     } else {
-      const index = new SitemapIndexStream();
+      const index = new SitemapIndexStream({
+        level: options.level,
+        logger: options.logger,
+      });
       for (const part of parts) {
         index.write(toURL(part));
       }

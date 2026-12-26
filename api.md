@@ -108,7 +108,7 @@ Each process keeps its copy in a folder in the system's temporary directory, and
 
 - **hostname** (required): Where the pages live. Entries that are paths are resolved against it.
 - **entries** (required): The pages, as URLs, paths or [item options](#sitemap-item-options). Pass an array, anything you can loop over with `for await`, or a function that returns either. An entry that isn't a URL and has no `url` rejects with a `TypeError`, whatever the `level`.
-- **level**: How to handle invalid entries. Default: `ErrorLevel.WARN`
+- **level**: How to handle invalid entries, and an index over 50 MB. Default: `ErrorLevel.WARN`
 - **logger**: Receives warnings, including one for each sitemap that has more than 1,000 entries with `news`. Pass `false` to silence them. Default: the console
 - **errorHandler**: Replaces the default handling of invalid entries.
 - **lastmodDateOnly**: Write `lastmod` without the time. Default: `false`
@@ -152,21 +152,25 @@ Takes a stream of xml and transforms it into a stream of SitemapOptions.
 Use this to parse existing sitemaps into config options compatible with this library
 
 ```javascript
-import { createReadStream, createWriteStream } from 'fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { XMLToSitemapItemStream, ObjectStreamToJSON, ErrorLevel } from 'sitemap';
 
-createReadStream('./some/sitemap.xml')
-// turn the xml into sitemap option item options
-.pipe(new XMLToSitemapItemStream({
-  // optional
-  level: ErrorLevel.WARN, // default is WARN pass SILENT to silence
-  logger: false, // default is console log, pass false as another way to silence or your own custom logger
-  maxEntries: 50000 // default; the most <url> entries to emit, Infinity turns the cap off
-}))
-// convert the object stream to JSON
-.pipe(new ObjectStreamToJSON())
-// write the library compatible options to disk
-.pipe(createWriteStream('./sitemapOptions.json'))
+await pipeline(
+  createReadStream('./some/sitemap.xml'),
+  // turn the xml into sitemap option item options
+  new XMLToSitemapItemStream({
+    // optional
+    level: ErrorLevel.WARN, // default is WARN pass SILENT to silence
+    logger: false, // default is console log, pass false as another way to silence or your own custom logger
+    maxEntries: 50000 // default; the most <url> entries to emit, Infinity turns the cap off
+  }),
+  // convert the object stream to JSON
+  new ObjectStreamToJSON(),
+  // write the library compatible options to disk
+  createWriteStream('./sitemapOptions.json')
+);
+// sitemapOptions.json is complete now
 ```
 
 The parser enforces the sitemaps.org limits while it reads, so untrusted input can't exhaust memory:
@@ -178,15 +182,16 @@ The parser enforces the sitemaps.org limits while it reads, so untrusted input c
 
 Use this to take a stream which may go over the sitemaps.org limits of 50,000 URLs or 50 MB (52,428,800 uncompressed UTF-8 bytes) and split it into an index and sitemaps.
 SitemapAndIndexStream consumes a stream of urls and streams out index entries while writing individual urls to the streams you give it.
-Provide it with a function which when provided with an index returns a url where the sitemap will ultimately be hosted and a stream to write the current sitemap to. This function will be called every time the next item in the stream would exceed either the provided `limit` or 52,428,800 uncompressed UTF-8 bytes (including the XML header, `<urlset>`, inline namespace declarations, and closing `</urlset>` tag), whichever comes first.
+Provide it with a function which when provided with an index returns the url where the sitemap will ultimately be hosted, a stream to write the current sitemap to, and the write stream of the sitemap's file. This function will be called every time the next item in the stream would exceed either the provided `limit` or 52,428,800 uncompressed UTF-8 bytes (including the XML header, `<urlset>`, inline namespace declarations, and closing `</urlset>` tag), whichever comes first.
 An entry that exceeds 52,428,800 bytes on its own is written to its own sitemap with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
 If `getSitemapStream` returns a stream that isn't a `SitemapStream`, or a subclass that overrides `itemXML`, `write`, `_write`, `_writev`, `_transform`, or `_construct`, the size of its entries is unknown, so that sitemap splits only at `limit`. The size also leaves out anything that you write to the sitemap yourself, or add in `headXML`, `_flush`, or `push`.
 If `getSitemapStream` returns the sitemap's URL as a path, set `hostname`, as for [SitemapIndexStream](#sitemapindexstream). It applies only to the sitemap URLs in the index. For page URLs, set the `hostname` of each `SitemapStream`.
 
 ```js
-import { createReadStream, createWriteStream } from 'fs';
-import { resolve } from 'path';
-import { createGzip } from 'zlib';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import {
   SitemapAndIndexStream,
   SitemapStream,
@@ -200,23 +205,26 @@ const sms = new SitemapAndIndexStream({
   // for it to write the sitemap urls to and the expected url where that sitemap will be hosted
   getSitemapStream: (i) => {
     const sitemapStream = new SitemapStream();
-    const path = `./sitemap-${i}.xml`;
+    const path = `./sitemap-${i}.xml.gz`;
 
-    const ws = sitemapStream
-      .pipe(createGzip()) // compress the output of the sitemap
-      .pipe(createWriteStream(resolve(path + '.gz'))); // write it to sitemap-NUMBER.xml
+    const ws = createWriteStream(resolve(path)); // write it to sitemap-NUMBER.xml.gz
+    // compress the output of the sitemap, and report a failure of any stream to sms
+    pipeline(sitemapStream, createGzip(), ws).catch((err) => sms.destroy(err));
 
     return [new URL(path, 'https://example.com/subdir/').toString(), sitemapStream, ws];
   },
 });
 
-lineSeparatedURLsToSitemapOptions(
-  createReadStream('./your-data.json.txt')
-)
-.pipe(sms)
-.pipe(createGzip())
-.pipe(createWriteStream(resolve('./sitemap-index.xml.gz')));
+await pipeline(
+  lineSeparatedURLsToSitemapOptions(createReadStream('./your-data.json.txt')),
+  sms,
+  createGzip(),
+  createWriteStream(resolve('./sitemap-index.xml.gz'))
+);
+// every sitemap and the index are complete now
 ```
+
+The files are safe to read or upload only after the pipeline resolves. `end()` returns before they are written. Always return the write stream of the file as the third value, not a gzip stream, because `SitemapAndIndexStream` waits for it before it starts the next sitemap or finishes the index. The README has [examples with and without gzip](./README.md#control-each-step-with-streams).
 
 ## simpleSitemapAndIndex
 
@@ -330,8 +338,18 @@ Writes a sitemap index when given a stream urls.
 
 If your sitemap URLs are paths, set `hostname`. With `hostname: 'https://example.com/sub/'`, `/a.xml` becomes `https://example.com/a.xml`, and `b.xml` becomes `https://example.com/sub/b.xml`. A full URL keeps its own host. Without `hostname`, a path is skipped with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
 
+An index can list 50,000 sitemaps and hold 50 MB (52,428,800 bytes). Over a limit, the stream logs one warning and keeps writing, or fails when `level` is `ErrorLevel.THROW`. `SitemapAndIndexStream` does the same for its index.
+
 ```js
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { SitemapIndexStream } from 'sitemap';
+
+const sitemaps = [
+  { url: 'https://example.com/' },
+  { url: 'https://example.com/2' },
+];
 
 /**
  * writes the following
@@ -344,11 +362,12 @@ import { SitemapIndexStream } from 'sitemap';
       <loc>https://example.com/2</loc>
    </sitemap>
  */
-const smis = new SitemapIndexStream({level: 'warn'})
-smis.write({url: 'https://example.com/'})
-smis.write({url: 'https://example.com/2'})
-smis.pipe(writestream)
-smis.end()
+await pipeline(
+  Readable.from(sitemaps),
+  new SitemapIndexStream({ level: 'warn' }),
+  createWriteStream('./sitemap-index.xml')
+);
+// sitemap-index.xml is complete now
 ```
 
 ## xmlLint
@@ -472,6 +491,8 @@ sitemap.end()
 streamToPromise(sitemap).then(buffer => console.log(buffer.toString())) // emits the full sitemap
 ```
 
+Call `write()` for each item only if you have a small number of items. For more, [use `pipeline()`](./README.md#control-each-step-with-streams).
+
 ## ObjectStreamToJSON
 
 A Transform that converts a stream of objects into a JSON Array or a line separated stringified JSON.
@@ -493,14 +514,23 @@ Readable.from([{a: 'b'}])
 Takes a stream of SitemapItemOptions and spits out xml for each
 
 ```js
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { SitemapItemStream } from 'sitemap';
 
-// writes <url><loc>https://example.com</loc><url><url><loc>https://example.com/2</loc><url>
-const smis = new SitemapItemStream({level: 'warn'})
-smis.pipe(writestream)
-smis.write({url: 'https://example.com', img: [], video: [], links: []})
-smis.write({url: 'https://example.com/2', img: [], video: [], links: []})
-smis.end()
+const items = [
+  { url: 'https://example.com', img: [], video: [], links: [] },
+  { url: 'https://example.com/2', img: [], video: [], links: [] },
+];
+
+// writes <url><loc>https://example.com</loc></url><url><loc>https://example.com/2</loc></url>
+await pipeline(
+  Readable.from(items),
+  new SitemapItemStream({ level: 'warn' }),
+  createWriteStream('./items.xml')
+);
+// items.xml is complete now
 ```
 
 ## Sitemap Item Options

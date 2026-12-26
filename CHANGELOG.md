@@ -36,6 +36,17 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+#### An index over 50,000 sitemaps or 50 MB is reported
+
+- `SitemapIndexStream` and `SitemapAndIndexStream` fail with a `RangeError` at
+  `ErrorLevel.THROW` if the index gets more than 50,000 sitemaps or 52,428,800
+  bytes, the limits of the sitemap protocol (#585). At `ErrorLevel.WARN`, the
+  default, they log one warning for each limit and write the same index as before.
+  They used to say nothing at any level.
+- `writeSitemap` and `serveSitemap` do the same for the size of their index,
+  according to their `level` and `logger`. `simpleSitemapAndIndex` and
+  `sitemap --index` log the warnings.
+
 #### The parsers match elements by namespace
 
 - `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
@@ -117,6 +128,9 @@
   sitemap URLs in the index. Page URLs still use the `hostname` of each
   `SitemapStream`. An invalid `hostname` throws `InvalidURLError`. JavaScript
   callers could already pass one, and it was ignored.
+- The new `add-urls` example adds URLs to an existing set of sitemaps and their
+  index (#313). It rewrites only the last sitemap, and leaves the existing files
+  unchanged if reading or writing fails. The README lists its limits.
 
 ### Performance
 
@@ -166,6 +180,14 @@
   respects backpressure, and leaves the original file untouched when parsing,
   size limits, or writing fail. The README now describes how to append to an
   existing sitemap with the CLI and in code.
+- The `express.example.js` example runs (#559). It used to fail at startup,
+  because it imported files that `stream-json` 3 doesn't have. It also used
+  `__dirname`, which ES modules don't define.
+- The README, `api.md` and the examples show how to wait until every sitemap file
+  is written: they await `pipeline()` from `node:stream/promises` (#362). Code
+  that followed the old examples could upload files that were missing or
+  incomplete. The new examples also respect backpressure, and stop with an error
+  if gzip or a file write fails.
 - `parseSitemap`, `parseSitemapIndex` and the parser streams match elements by
   namespace instead of by prefix (#533). A sitemap that used another prefix,
   such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image

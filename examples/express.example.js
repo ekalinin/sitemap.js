@@ -3,8 +3,8 @@ import fs from 'fs';
 import { resolve } from 'path';
 import { SitemapStream, streamToPromise } from 'sitemap';
 // external libs provided as example only
-import { parser } from 'stream-json/Parser';
-import { streamArray } from 'stream-json/streamers/StreamArray';
+import { parser } from 'stream-json/parser.js';
+import { streamArray } from 'stream-json/streamers/stream-array.js';
 import map from 'through2-map';
 import { createGzip } from 'zlib';
 
@@ -22,11 +22,11 @@ app.get('/sitemap.xml', function (req, res) {
     // this could just as easily be a db response
     const gzippedStream = fs
       .createReadStream(
-        resolve(__dirname, '..', 'tests', 'mocks', 'perf-data.json')
+        resolve(import.meta.dirname, '..', 'tests', 'mocks', 'perf-data.json')
       )
       // stream parse the json - this avoids having to pull the entire file into memory
-      .pipe(parser())
-      .pipe(streamArray())
+      .pipe(parser.asStream())
+      .pipe(streamArray.asStream())
       .pipe(map.obj((chunk) => chunk.value))
       .pipe(new SitemapStream({ hostname: 'https://example.com/' }))
       .pipe(createGzip());

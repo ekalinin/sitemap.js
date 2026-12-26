@@ -258,6 +258,7 @@ describe('sitemap stream', () => {
     const sitemap = new SitemapStream({
       level: ErrorLevel.THROW,
       errorHandler: () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- callers can throw any value
         throw null;
       },
     });
