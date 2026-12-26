@@ -347,7 +347,7 @@ smis.end()
 
 ## xmlLint
 
-Resolve or reject depending on whether the passed in xml is a valid sitemap.
+Resolve or reject depending on whether the passed in xml is a valid sitemap or sitemap index.
 This is just a wrapper around the xmlLint command line tool and thus requires
 xmlLint to be installed on the system. It also needs network access, because
 xmlLint downloads the Google and W3C schemas each time.
