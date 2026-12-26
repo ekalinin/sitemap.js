@@ -2293,6 +2293,19 @@ describe('sitemapAndIndex', () => {
       );
     });
 
+    it('splits a subclass that overrides _construct only at limit', async () => {
+      class LateSitemap extends SitemapStream {
+        _construct(callback: () => void): void {
+          callback();
+        }
+      }
+      const { sitemaps } = await writeEntriesToMemory(
+        [bigEntry(1), bigEntry(2)],
+        { makeSitemap: () => new LateSitemap() }
+      );
+      assert.strictEqual(sitemaps.length, 1);
+    });
+
     it('uses options that a sitemap sets in _construct', async () => {
       class LateHostname extends SitemapStream {
         _construct(callback: () => void): void {
