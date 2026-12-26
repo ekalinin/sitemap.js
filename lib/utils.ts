@@ -262,20 +262,20 @@ export function formatSitemapDate(value: string | Date): string {
   return date.toISOString();
 }
 
-const VIDEO_URL_FIELDS = [
-  'thumbnail_loc',
-  'content_loc',
-  'player_loc',
-  'gallery_loc',
-  'uploader:info',
-] as const;
+// Matches only URLs that `new URL()` returns unchanged, which saves parsing them.
+const NORMALIZED_URL =
+  /^https?:\/\/(?:[a-z\d]+(?:-[a-z\d]+)*\.)+[a-z]+(?:\/(?:[\w~-][\w~.-]*)?)+$/;
 
-function toURLIfPossible(value: string, hostname?: string): string {
-  if (!value) {
-    return value;
-  }
+/** Escapes a URL and completes it with `hostname`, as `new URL()` does. */
+export function escapeURL(url: string, hostname?: string): string {
+  return typeof url === 'string' && NORMALIZED_URL.test(url)
+    ? url
+    : new URL(url, hostname).toString();
+}
+
+function escapeIfURL(value: string, hostname?: string): string {
   try {
-    return new URL(value, hostname).toString();
+    return escapeURL(value, hostname);
   } catch {
     return value;
   }
@@ -319,23 +319,25 @@ export function normalizeURL(
     smi.priority = toPriority(priority);
   }
 
-  smi.url = new URL(url, hostname).toString();
+  // With a hostname, parse the URL every time, so that a bad hostname throws
+  smi.url =
+    hostname === undefined ? escapeURL(url) : new URL(url, hostname).toString();
 
-  if (smi.ampLink !== undefined) {
-    smi.ampLink = toURLIfPossible(smi.ampLink, hostname);
+  if (smi.ampLink) {
+    smi.ampLink = escapeIfURL(smi.ampLink, hostname);
   }
-  if (smi.androidLink !== undefined) {
-    smi.androidLink = toURLIfPossible(smi.androidLink, hostname);
+  if (smi.androidLink) {
+    smi.androidLink = escapeIfURL(smi.androidLink, hostname);
   }
 
   if (img) {
     smi.img = (Array.isArray(img) ? img : [img]).map((el): Img => {
       if (typeof el === 'string') {
-        return { url: new URL(el, hostname).toString() };
+        return { url: escapeURL(el, hostname) };
       }
-      const image = { ...el, url: new URL(el.url, hostname).toString() };
-      if (image.license !== undefined) {
-        image.license = toURLIfPossible(image.license, hostname);
+      const image = { ...el, url: escapeURL(el.url, hostname) };
+      if (image.license) {
+        image.license = escapeIfURL(image.license, hostname);
       }
       return image;
     });
@@ -344,7 +346,7 @@ export function normalizeURL(
   if (links) {
     smi.links = links.map((link: LinkItem) => ({
       ...link,
-      url: new URL(link.url, hostname).toString(),
+      url: escapeURL(link.url, hostname),
     }));
   }
 
@@ -363,11 +365,20 @@ export function normalizeURL(
           rating: undefined,
         };
 
-        for (const field of VIDEO_URL_FIELDS) {
-          const value = nv[field];
-          if (value !== undefined) {
-            nv[field] = toURLIfPossible(value, hostname);
-          }
+        if (nv.thumbnail_loc) {
+          nv.thumbnail_loc = escapeIfURL(nv.thumbnail_loc, hostname);
+        }
+        if (nv.content_loc) {
+          nv.content_loc = escapeIfURL(nv.content_loc, hostname);
+        }
+        if (nv.player_loc) {
+          nv.player_loc = escapeIfURL(nv.player_loc, hostname);
+        }
+        if (nv.gallery_loc) {
+          nv.gallery_loc = escapeIfURL(nv.gallery_loc, hostname);
+        }
+        if (nv['uploader:info']) {
+          nv['uploader:info'] = escapeIfURL(nv['uploader:info'], hostname);
         }
 
         if (video.tag !== undefined) {

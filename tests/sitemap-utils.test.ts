@@ -1226,6 +1226,60 @@ describe('utils', () => {
       );
     });
 
+    it('writes each URL the way new URL() does', () => {
+      const urls = [
+        'https://example.com',
+        'https://example.com/',
+        'http://a-b.example.com/a/b.c-d_e~f//g..h/',
+        'https://example.com/a/./b/../c',
+        'https://example.com/a/.',
+        'https://example.com/.b',
+        'https://example.com/%2e%2E/a',
+        'https://example.com/a b',
+        'https://example.com/a?b=c d#e f',
+        'https://example.com:443/a',
+        'https://EXAMPLE.com/A',
+        'HTTPS://example.com/a',
+        'https://user@example.com/a',
+        'https://127.1/a',
+        'https://1.0x7f/a',
+        'https://bücher.example/ü',
+        'https://xn--bcher-kva.example/a',
+        'https://example.com/a\n',
+        'https:/example.com/a',
+        'https://example.com\\a',
+      ];
+      for (const url of urls) {
+        const { href } = new URL(url);
+        const item = normalizeURL({
+          url,
+          img: url,
+          links: [{ lang: 'en', url }],
+          ampLink: url,
+        });
+        assert.deepEqual(
+          [item.url, item.img[0].url, item.links[0].url, item.ampLink],
+          [href, href, href, href]
+        );
+      }
+    });
+
+    it('converts a URL object to a string', () => {
+      const url = new URL('https://example.com/a') as unknown as string;
+      const item = normalizeURL({ url, img: { url } });
+      assert.equal(item.url, 'https://example.com/a');
+      assert.equal(item.img[0].url, 'https://example.com/a');
+    });
+
+    it('throws on a bad hostname, even for an absolute URL', () => {
+      for (const hostname of ['', 'example.com']) {
+        assert.throws(
+          () => normalizeURL({ url: 'https://example.com/a' }, hostname),
+          { code: 'ERR_INVALID_URL' }
+        );
+      }
+    });
+
     describe('URLs other than the page URL', () => {
       const item = (value?: string) => ({
         url: 'https://example.com/',
