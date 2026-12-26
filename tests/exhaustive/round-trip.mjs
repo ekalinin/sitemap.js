@@ -154,7 +154,7 @@ const VARIANTS = [
   {
     name: 'a <url> does not declare the namespaces that the head left out',
     file: 'lib/sitemap-stream.js',
-    find: 'if (!missing.length)',
+    find: 'if (!declarations)',
     replace: 'if (true)',
     group: 'options',
     property: 'well-formed',
@@ -210,7 +210,7 @@ const VARIANTS = [
   {
     name: 'the parser does not read <expires>',
     file: 'lib/sitemap-parser.js',
-    find: 'this.currentItem.expires = expires;',
+    find: 'this.currentItem.expires = formatSitemapDate(text);',
     replace: '',
     group: 'values',
     property: 'read-back',

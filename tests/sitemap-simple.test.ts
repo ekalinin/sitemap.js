@@ -6,18 +6,23 @@ import {
   parseSitemap,
   ObjectStreamToJSON,
   DEFAULT_SITEMAP_ITEM_LIMIT,
+  EnumChangefreq,
+  LIMITS,
+  type SitemapItemLoose,
 } from '../dist/index.js';
 import {
   existsSync,
   createReadStream,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
-import { createGunzip } from 'node:zlib';
+import { createGunzip, gunzipSync } from 'node:zlib';
 
 describe('simpleSitemapAndIndex', () => {
   let targetFolder: string;
@@ -471,4 +476,80 @@ describe('simpleSitemapAndIndex', () => {
     );
     assert.ok(xml.toString().includes('1.example.com'));
   });
+
+  it(
+    'splits 45,000 URLs with 10 localized links into <= 50 MiB uncompressed gzipped sitemaps',
+    { timeout: 30000 },
+    async () => {
+      const count = 45_000;
+      const locales = [
+        'az',
+        'de',
+        'es',
+        'it',
+        'hu',
+        'nb',
+        'pl',
+        'pt',
+        'ro',
+        'fi',
+      ];
+      function* entries(): Generator<SitemapItemLoose> {
+        for (let i = 0; i < count; i++) {
+          const path = `/sportsbook/sports/soccer/tournaments/category-${i}`;
+          yield {
+            url: `https://example.com/en${path}`,
+            changefreq: EnumChangefreq.WEEKLY,
+            priority: 0.5,
+            links: locales.map((lang) => ({
+              lang,
+              url: `https://example.com/${lang}${path}`,
+            })),
+          };
+        }
+      }
+
+      await simpleSitemapAndIndex({
+        hostname: 'https://example.com/',
+        sourceData: Readable.from(entries()),
+        destinationDir: targetFolder,
+        gzip: true,
+      });
+
+      const files = readdirSync(targetFolder)
+        .filter((name) => /^sitemap-\d+\.xml\.gz$/.test(name))
+        .sort();
+      assert.ok(files.length > 1, `expected >1 sitemap, got ${files.length}`);
+
+      const indexXml = gunzipSync(
+        readFileSync(resolve(targetFolder, 'sitemap-index.xml.gz'))
+      ).toString('utf8');
+      const seen = new Uint8Array(count);
+      let totalUrls = 0;
+
+      for (const file of files) {
+        assert.ok(
+          indexXml.includes(`<loc>https://example.com/${file}</loc>`),
+          `index missing ${file}`
+        );
+        const xmlBuf = gunzipSync(readFileSync(resolve(targetFolder, file)));
+        assert.ok(
+          xmlBuf.length <= LIMITS.MAX_SITEMAP_BYTES,
+          `${file} uncompressed is ${xmlBuf.length} bytes, exceeding ${LIMITS.MAX_SITEMAP_BYTES}`
+        );
+        for (const match of xmlBuf
+          .toString('utf8')
+          .matchAll(
+            /<loc>https:\/\/example\.com\/en\/sportsbook\/sports\/soccer\/tournaments\/category-(\d+)<\/loc>/g
+          )) {
+          const id = Number(match[1]);
+          assert.strictEqual(seen[id], 0, `duplicate URL id ${id}`);
+          seen[id] = 1;
+          totalUrls++;
+        }
+      }
+
+      assert.strictEqual(totalUrls, count);
+    }
+  );
 });

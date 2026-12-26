@@ -144,7 +144,7 @@ readable.pipe(sms).pipe(process.stdout)
 
 ### Logging
 
-Every stream (`SitemapStream`, `SitemapIndexStream`, `SitemapAndIndexStream`, `XMLToSitemapItemStream` and `XMLToSitemapIndexStream`) and `simpleSitemapAndIndex` accept a `logger` option of type `Logger`. The library sends the warnings it would otherwise print to that function instead of the console. `simpleSitemapAndIndex` passes it to the streams it creates; with `SitemapAndIndexStream` the option covers the index only, so pass `logger` to each `SitemapStream` you create in `getSitemapStream`. An explicit `errorHandler` on `SitemapStream` replaces the logger for validation warnings, and `validateSMIOptions()` called directly warns through the console unless given a handler. The function receives a level (`'warn'`, `'error'`, `'info'` or `'log'`) followed by the message parts. Pass `logger: false`, or set `level: ErrorLevel.SILENT`, to log nothing.
+Every stream (`SitemapStream`, `SitemapIndexStream`, `SitemapAndIndexStream`, `XMLToSitemapItemStream` and `XMLToSitemapIndexStream`) and `simpleSitemapAndIndex` accept a `logger` option of type `Logger`. The library sends the warnings it would otherwise print to that function instead of the console. `simpleSitemapAndIndex` passes it to the streams it creates; with `SitemapAndIndexStream` the option covers the index and oversized-entry warnings only, so pass `logger` to each `SitemapStream` you create in `getSitemapStream`. An explicit `errorHandler` on `SitemapStream` replaces the logger for validation warnings, and `validateSMIOptions()` called directly warns through the console unless given a handler. The function receives a level (`'warn'`, `'error'`, `'info'` or `'log'`) followed by the message parts. Pass `logger: false`, or set `level: ErrorLevel.SILENT`, to log nothing.
 
 ## XMLToSitemapItemStream
 
@@ -176,9 +176,11 @@ The parser enforces the sitemaps.org limits while it reads, so untrusted input c
 
 ## SitemapAndIndexStream
 
-Use this to take a stream which may go over the max of 50000 items and split it into an index and sitemaps.
+Use this to take a stream which may go over the sitemaps.org limits of 50,000 URLs or 50 MB (52,428,800 uncompressed UTF-8 bytes) and split it into an index and sitemaps.
 SitemapAndIndexStream consumes a stream of urls and streams out index entries while writing individual urls to the streams you give it.
-Provide it with a function which when provided with a index returns a url where the sitemap will ultimately be hosted and a stream to write the current sitemap to. This function will be called everytime the next item in the stream would exceed the provided limit.
+Provide it with a function which when provided with an index returns a url where the sitemap will ultimately be hosted and a stream to write the current sitemap to. This function will be called every time the next item in the stream would exceed either the provided `limit` or 52,428,800 uncompressed UTF-8 bytes (including the XML header, `<urlset>`, inline namespace declarations, and closing `</urlset>` tag), whichever comes first.
+An entry that exceeds 52,428,800 bytes on its own is written to its own sitemap with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
+If `getSitemapStream` returns a stream that isn't a `SitemapStream`, or a subclass that overrides `itemXML`, `write`, `_write`, `_writev`, `_transform`, or `_construct`, the size of its entries is unknown, so that sitemap splits only at `limit`. The size also leaves out anything that you write to the sitemap yourself, or add in `headXML`, `_flush`, or `push`.
 
 ```js
 import { createReadStream, createWriteStream } from 'fs';
@@ -256,7 +258,7 @@ await simpleSitemapAndIndex({
   - Array of `SitemapItemLoose` objects
   - String (path to a [line-separated file](#lineseparatedurlstositemapoptions) of URLs, JSON objects, or both; not a JSON array)
   - Readable stream
-- **limit** (optional): Maximum URLs per sitemap file. Must be between 1 and 50,000 per [sitemaps.org spec](https://www.sitemaps.org/protocol.html). Default: 45000
+- **limit** (optional): Maximum URLs per sitemap file. Must be between 1 and 50,000 per [sitemaps.org spec](https://www.sitemaps.org/protocol.html). A new file is also started before the uncompressed XML exceeds 50 MB (52,428,800 UTF-8 bytes), whichever comes first. Default: 45000
 - **gzip** (optional): Whether to gzip compress the output files. Default: true
 - **publicBasePath** (optional): Base path for sitemap URLs in the index. Must not contain path traversal sequences. Default: './'
 - **xslUrl** (optional): URL to an XSL stylesheet for XML display. Must be a valid `http://` or `https://` URL.
@@ -287,6 +289,7 @@ await simpleSitemapAndIndex({
 
 **Resource Limits:**
 - Limit validated to be an integer between 1 and 50,000 per sitemaps.org specification
+- Sitemap files are also split automatically before exceeding 50 MB (52,428,800 uncompressed UTF-8 bytes) per sitemaps.org specification
 - Prevents resource exhaustion attacks and ensures search engine compatibility
 
 **Data Validation:**
@@ -494,7 +497,7 @@ smis.end()
 |video|object[]|see [#VideoItem](#videoitem)|<https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190>|
 |links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077>|
 |news|object|see [#NewsItem](#newsitem)|<https://support.google.com/webmasters/answer/74288?hl=en&ref_topic=4581190>|
-|expires|string|'2019-01-01'|When the page expires. Any string that `new Date()` accepts. It is written, and returned by the parser, in the form `2019-01-01T00:00:00.000Z`|
+|expires|string|'2019-01-01'|When the page expires. Any string that `new Date()` accepts. It is written, and returned by the parser, in the form `2019-01-01T00:00:00.000Z`. A W3C date that UTC would move outside the years 0000 to 9999 keeps its original form|
 |ampLink|string|`http://ampproject.org/article.amp.html`||
 |cdata|boolean|true|wrap url in cdata xml escape|
 

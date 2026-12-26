@@ -5,7 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
-import { exec as execCb, execFileSync, spawnSync } from 'node:child_process';
+import {
+  exec as execCb,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from 'node:child_process';
+import { LIMITS } from '../dist/index.js';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
 import {
@@ -681,6 +687,114 @@ describe('cli', () => {
         { encoding: 'utf8' }
       );
       assert.strictEqual(stdout, 'valid\n');
+    }
+  );
+
+  it(
+    'splits 45,000 URLs with 10 localized links into <= 50 MiB uncompressed gzipped sitemaps via --index --gzip',
+    { timeout: 60000 },
+    async () => {
+      const count = 45_000;
+      const locales = [
+        'az',
+        'de',
+        'es',
+        'it',
+        'hu',
+        'nb',
+        'pl',
+        'pt',
+        'ro',
+        'fi',
+      ];
+      const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-size-'));
+      const cli = path.resolve('./dist/cli.js');
+      try {
+        const child = spawn(
+          process.execPath,
+          [
+            cli,
+            '--index',
+            '--gzip',
+            '--index-base-url',
+            'https://example.com/',
+          ],
+          { cwd, stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+        const stdoutChunks: Buffer[] = [];
+        const stderrChunks: Buffer[] = [];
+        child.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+        child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+
+        const exitPromise = new Promise<number | null>(
+          (resolveExit, reject) => {
+            child.on('error', reject);
+            child.on('close', resolveExit);
+          }
+        );
+
+        for (let i = 0; i < count; i++) {
+          const urlPath = `/sportsbook/sports/soccer/tournaments/category-${i}`;
+          const line =
+            JSON.stringify({
+              url: `https://example.com/en${urlPath}`,
+              changefreq: 'weekly',
+              priority: 0.5,
+              links: locales.map((lang) => ({
+                lang,
+                url: `https://example.com/${lang}${urlPath}`,
+              })),
+            }) + '\n';
+          if (!child.stdin.write(line)) {
+            await new Promise<void>((resolveDrain) =>
+              child.stdin.once('drain', resolveDrain)
+            );
+          }
+        }
+        child.stdin.end();
+
+        const code = await exitPromise;
+        const stderr = Buffer.concat(stderrChunks).toString('utf8');
+        assert.strictEqual(code, 0, `CLI exited with ${code}: ${stderr}`);
+
+        const indexXml = zlib
+          .gunzipSync(Buffer.concat(stdoutChunks))
+          .toString('utf8');
+        const files = fs
+          .readdirSync(cwd)
+          .filter((name) => /^sitemap-\d+\.xml\.gz$/.test(name))
+          .sort();
+        assert.ok(files.length > 1, `expected >1 sitemap, got ${files.length}`);
+
+        const seen = new Uint8Array(count);
+        let totalUrls = 0;
+
+        for (const file of files) {
+          assert.ok(
+            indexXml.includes(`<loc>https://example.com/${file}</loc>`),
+            `index missing ${file}`
+          );
+          const xmlBuf = zlib.gunzipSync(fs.readFileSync(path.join(cwd, file)));
+          assert.ok(
+            xmlBuf.length <= LIMITS.MAX_SITEMAP_BYTES,
+            `${file} uncompressed is ${xmlBuf.length} bytes, exceeding ${LIMITS.MAX_SITEMAP_BYTES}`
+          );
+          for (const match of xmlBuf
+            .toString('utf8')
+            .matchAll(
+              /<loc>https:\/\/example\.com\/en\/sportsbook\/sports\/soccer\/tournaments\/category-(\d+)<\/loc>/g
+            )) {
+            const id = Number(match[1]);
+            assert.strictEqual(seen[id], 0, `duplicate URL id ${id}`);
+            seen[id] = 1;
+            totalUrls++;
+          }
+        }
+
+        assert.strictEqual(totalUrls, count);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
     }
   );
 });

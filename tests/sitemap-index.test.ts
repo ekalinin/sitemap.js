@@ -1,24 +1,45 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { InvalidLimitError, SitemapStream } from '../dist/index.js';
+import {
+  ChangeFreqInvalidError,
+  EnumChangefreq,
+  InvalidLimitError,
+  LIMITS,
+  SitemapStream,
+  type SitemapStreamOptions,
+} from '../dist/index.js';
 import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
   createWriteStream,
   createReadStream,
+  statSync,
 } from 'node:fs';
 import {
   SitemapIndexStream,
   SitemapAndIndexStream,
 } from '../dist/lib/sitemap-index-stream.js';
 import { streamToPromise } from '../dist/lib/sitemap-stream.js';
-import { finished as finishedCallback, Writable } from 'node:stream';
+import {
+  type DuplexOptions,
+  finished as finishedCallback,
+  PassThrough,
+  Readable,
+  Writable,
+} from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { readFileSync, WriteStream } from 'node:fs';
 import { promisify } from 'node:util';
-import { ErrorLevel, type IndexItem } from '../dist/lib/types.js';
+import {
+  ErrorLevel,
+  type IndexItem,
+  type SitemapItemLoose,
+  type NSArgs,
+} from '../dist/lib/types.js';
 
 const finished = promisify(finishedCallback);
 type SitemapWrite = (item: string, cb: (err?: Error | null) => void) => void;
@@ -1294,6 +1315,949 @@ describe('sitemapAndIndex', () => {
     assert.ok(!indexText.includes(`${baseURL}sitemap-1`));
     assert.ok(indexText.includes(`</sitemapindex>`));
     assert.ok(!indexText.includes(`${baseURL}sitemap-2`));
+  });
+
+  describe('byte size limit', () => {
+    const LOCALES = [
+      'az',
+      'de',
+      'es',
+      'it',
+      'hu',
+      'nb',
+      'pl',
+      'pt',
+      'ro',
+      'fi',
+    ];
+
+    function* localizedEntries(count: number): Generator<SitemapItemLoose> {
+      for (let i = 0; i < count; i++) {
+        const path = `/sportsbook/sports/soccer/tournaments/category-${i}`;
+        yield {
+          url: `https://example.com/en${path}`,
+          changefreq: EnumChangefreq.WEEKLY,
+          priority: 0.5,
+          links: LOCALES.map((lang) => ({
+            lang,
+            url: `https://example.com/${lang}${path}`,
+          })),
+        };
+      }
+    }
+
+    async function writeEntriesToMemory(
+      entries: Iterable<SitemapItemLoose | string>,
+      options: {
+        limit?: number;
+        level?: ErrorLevel;
+        logger?: (level: string, ...args: unknown[]) => void;
+        makeSitemap?: (i: number) => SitemapStream;
+      } = {}
+    ): Promise<{
+      index: string;
+      sitemaps: Buffer[];
+      indices: number[];
+    }> {
+      const sitemaps: Buffer[] = [];
+      const indices: number[] = [];
+      const sms = new SitemapAndIndexStream({
+        limit: options.limit,
+        level: options.level,
+        logger: options.logger,
+        getSitemapStream: (i: number): [string, SitemapStream, WriteStream] => {
+          indices.push(i);
+          const sm = options.makeSitemap
+            ? options.makeSitemap(i)
+            : new SitemapStream();
+          const chunks: Buffer[] = [];
+          const ws = new Writable({
+            write(chunk, _enc, cb): void {
+              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+              cb();
+            },
+            final(cb): void {
+              sitemaps[i] = Buffer.concat(chunks);
+              cb();
+            },
+          }) as unknown as WriteStream;
+          sm.pipe(ws);
+          return [`https://example.com/sitemap-${i}.xml`, sm, ws];
+        },
+      });
+      const indexChunks: Buffer[] = [];
+      const indexSink = new Writable({
+        write(chunk, _enc, cb): void {
+          indexChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          cb();
+        },
+      });
+      await pipeline(Readable.from(entries), sms, indexSink);
+      return {
+        index: Buffer.concat(indexChunks).toString('utf8'),
+        sitemaps,
+        indices,
+      };
+    }
+
+    it(
+      'splits 45,000 URLs with 10 localized links into <= 50 MiB sitemaps with every URL once',
+      { timeout: 30000 },
+      async () => {
+        const count = 45_000;
+        const baseURL = 'https://example.com/sub/';
+        const requested: number[] = [];
+        const sms = new SitemapAndIndexStream({
+          getSitemapStream: (
+            i: number
+          ): [string, SitemapStream, WriteStream] => {
+            requested.push(i);
+            const sm = new SitemapStream();
+            const file = `sitemap-${i}.xml`;
+            const ws = createWriteStream(resolve(targetFolder, file));
+            sm.pipe(ws);
+            return [new URL(file, baseURL).toString(), sm, ws];
+          },
+        });
+        const indexPath = resolve(targetFolder, 'sitemap-index.xml');
+        await pipeline(
+          Readable.from(localizedEntries(count)),
+          sms,
+          createWriteStream(indexPath)
+        );
+
+        const files = readdirSync(targetFolder)
+          .filter((name) => /^sitemap-\d+\.xml$/.test(name))
+          .sort();
+        assert.ok(files.length > 1, `expected >1 sitemap, got ${files.length}`);
+        assert.deepStrictEqual(
+          requested,
+          Array.from({ length: files.length }, (_, i) => i)
+        );
+
+        const indexXml = readFileSync(indexPath, 'utf8');
+        const seen = new Uint8Array(count);
+        let totalUrls = 0;
+
+        for (const file of files) {
+          assert.ok(
+            indexXml.includes(`<loc>${baseURL}${file}</loc>`),
+            `index missing ${file}`
+          );
+          const fullPath = resolve(targetFolder, file);
+          const size = statSync(fullPath).size;
+          assert.ok(
+            size <= LIMITS.MAX_SITEMAP_BYTES,
+            `${file} is ${size} bytes, exceeding ${LIMITS.MAX_SITEMAP_BYTES}`
+          );
+          const content = readFileSync(fullPath, 'utf8');
+          for (const match of content.matchAll(
+            /<loc>https:\/\/example\.com\/en\/sportsbook\/sports\/soccer\/tournaments\/category-(\d+)<\/loc>/g
+          )) {
+            const id = Number(match[1]);
+            assert.strictEqual(seen[id], 0, `duplicate URL id ${id}`);
+            seen[id] = 1;
+            totalUrls++;
+          }
+        }
+
+        assert.strictEqual(totalUrls, count);
+      }
+    );
+
+    it('splits at the exact 52,428,800-byte boundary', async () => {
+      const probe = (
+        await streamToPromise(
+          Readable.from(['https://example.com/probe']).pipe(new SitemapStream())
+        )
+      ).toString('utf8');
+      const wrapperBytes =
+        Buffer.byteLength(probe) -
+        Buffer.byteLength('<url><loc>https://example.com/probe</loc></url>');
+      const entryOverhead = Buffer.byteLength(
+        '<url><loc>https://example.com/1</loc><image:image><image:loc>https://example.com/a.jpg</image:loc><image:caption></image:caption></image:image></url>'
+      );
+      const halfPayload = Math.floor(
+        (LIMITS.MAX_SITEMAP_BYTES - wrapperBytes - 2 * entryOverhead) / 2
+      );
+      const exactSecondPayload =
+        LIMITS.MAX_SITEMAP_BYTES -
+        wrapperBytes -
+        2 * entryOverhead -
+        halfPayload;
+
+      const makeItem = (n: number, captionLen: number): SitemapItemLoose => ({
+        url: `https://example.com/${n}`,
+        img: [
+          {
+            url: 'https://example.com/a.jpg',
+            caption: 'a'.repeat(captionLen),
+          },
+        ],
+      });
+
+      const exactFit = await writeEntriesToMemory([
+        makeItem(1, halfPayload),
+        makeItem(2, exactSecondPayload),
+      ]);
+      assert.strictEqual(exactFit.sitemaps.length, 1);
+      assert.strictEqual(exactFit.sitemaps[0].length, LIMITS.MAX_SITEMAP_BYTES);
+
+      const oneByteOver = await writeEntriesToMemory([
+        makeItem(1, halfPayload),
+        makeItem(2, exactSecondPayload + 1),
+      ]);
+      assert.strictEqual(oneByteOver.sitemaps.length, 2);
+      assert.ok(oneByteOver.sitemaps[0].length <= LIMITS.MAX_SITEMAP_BYTES);
+      assert.ok(oneByteOver.sitemaps[1].length <= LIMITS.MAX_SITEMAP_BYTES);
+      assert.deepStrictEqual(oneByteOver.indices, [0, 1]);
+    });
+
+    it('counts multibyte UTF-8 bytes accurately', async () => {
+      const multibyteCaption = '漢'.repeat(9_000_000);
+      const result = await writeEntriesToMemory([
+        {
+          url: 'https://example.com/1',
+          img: [
+            { url: 'https://example.com/1.jpg', caption: multibyteCaption },
+          ],
+        },
+        {
+          url: 'https://example.com/2',
+          img: [
+            { url: 'https://example.com/2.jpg', caption: multibyteCaption },
+          ],
+        },
+      ]);
+      assert.strictEqual(result.sitemaps.length, 2);
+      for (const buf of result.sitemaps) {
+        assert.ok(buf.length <= LIMITS.MAX_SITEMAP_BYTES);
+      }
+      assert.ok(result.sitemaps[0].toString('utf8').includes('example.com/1'));
+      assert.ok(result.sitemaps[1].toString('utf8').includes('example.com/2'));
+    });
+
+    it('includes inline namespace declarations when xmlns turns a namespace off', async () => {
+      const noNs = { news: false, xhtml: false, image: false, video: false };
+      const probe = (
+        await streamToPromise(
+          Readable.from([
+            {
+              url: 'https://example.com/1',
+              img: [{ url: 'https://example.com/a.jpg', caption: '' }],
+            },
+          ]).pipe(new SitemapStream({ xmlns: noNs }))
+        )
+      ).toString('utf8');
+      assert.ok(
+        probe.includes(
+          '<url xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'
+        )
+      );
+      const inlineAttrBytes = Buffer.byteLength(
+        ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"'
+      );
+      const emptyProbe = (
+        await streamToPromise(
+          Readable.from([]).pipe(new SitemapStream({ xmlns: noNs }))
+        )
+      ).toString('utf8');
+      const wrapperBytes = Buffer.byteLength(emptyProbe);
+      const entryOverheadWithInline = Buffer.byteLength(probe) - wrapperBytes;
+
+      const bytesOverLimit = 10;
+      const totalCaptionBudget =
+        LIMITS.MAX_SITEMAP_BYTES -
+        wrapperBytes -
+        2 * entryOverheadWithInline +
+        bytesOverLimit;
+      const half = Math.floor(totalCaptionBudget / 2);
+      assert.ok(
+        wrapperBytes +
+          2 * (entryOverheadWithInline - inlineAttrBytes) +
+          totalCaptionBudget <=
+          LIMITS.MAX_SITEMAP_BYTES
+      );
+
+      const result = await writeEntriesToMemory(
+        [
+          {
+            url: 'https://example.com/1',
+            img: [
+              { url: 'https://example.com/a.jpg', caption: 'a'.repeat(half) },
+            ],
+          },
+          {
+            url: 'https://example.com/2',
+            img: [
+              {
+                url: 'https://example.com/a.jpg',
+                caption: 'a'.repeat(totalCaptionBudget - half),
+              },
+            ],
+          },
+        ],
+        {
+          makeSitemap: () => new SitemapStream({ xmlns: noNs }),
+        }
+      );
+
+      assert.strictEqual(result.sitemaps.length, 2);
+      for (const buf of result.sitemaps) {
+        assert.ok(buf.length <= LIMITS.MAX_SITEMAP_BYTES);
+        assert.ok(
+          buf
+            .toString('utf8')
+            .includes(
+              '<url xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'
+            )
+        );
+      }
+    });
+
+    for (const level of [ErrorLevel.WARN, ErrorLevel.SILENT]) {
+      it(`writes an oversized entry to its own sitemap at ErrorLevel.${level}`, async () => {
+        const warnings: unknown[][] = [];
+        const oversized: SitemapItemLoose = {
+          url: 'https://example.com/huge',
+          img: [
+            {
+              url: 'https://example.com/huge.jpg',
+              caption: 'x'.repeat(LIMITS.MAX_SITEMAP_BYTES),
+            },
+          ],
+        };
+        const result = await writeEntriesToMemory(
+          [
+            'https://example.com/before',
+            oversized,
+            'https://example.com/after',
+          ],
+          {
+            level,
+            logger: (_lvl, ...msg) => warnings.push(msg),
+          }
+        );
+
+        assert.strictEqual(result.sitemaps.length, 3);
+        assert.deepStrictEqual(result.indices, [0, 1, 2]);
+        assert.ok(result.sitemaps[0].toString('utf8').includes('/before'));
+        assert.ok(!result.sitemaps[0].toString('utf8').includes('/huge'));
+        assert.ok(result.sitemaps[1].toString('utf8').includes('/huge'));
+        assert.ok(!result.sitemaps[1].toString('utf8').includes('/before'));
+        assert.ok(!result.sitemaps[1].toString('utf8').includes('/after'));
+        assert.ok(result.sitemaps[2].toString('utf8').includes('/after'));
+        assert.ok(result.index.includes('sitemap-0.xml'));
+        assert.ok(result.index.includes('sitemap-1.xml'));
+        assert.ok(result.index.includes('sitemap-2.xml'));
+        assert.strictEqual(warnings.length, level === ErrorLevel.WARN ? 1 : 0);
+      });
+    }
+
+    for (const position of ['first', 'after a normal entry'] as const) {
+      it(`fails at ErrorLevel.THROW on an oversized entry (${position})`, async () => {
+        const oversized: SitemapItemLoose = {
+          url: 'https://example.com/huge',
+          img: [
+            {
+              url: 'https://example.com/huge.jpg',
+              caption: 'x'.repeat(LIMITS.MAX_SITEMAP_BYTES),
+            },
+          ],
+        };
+        const entries: (SitemapItemLoose | string)[] =
+          position === 'first'
+            ? [oversized]
+            : ['https://example.com/before', oversized];
+
+        const sms = new SitemapAndIndexStream({
+          level: ErrorLevel.THROW,
+          getSitemapStream: (
+            i: number
+          ): [string, SitemapStream, WriteStream] => {
+            const sm = new SitemapStream();
+            const ws = createWriteStream(devNull);
+            sm.pipe(ws);
+            return [`https://example.com/sitemap-${i}.xml`, sm, ws];
+          },
+        });
+        const errors: Error[] = [];
+        sms.on('error', (err) => errors.push(err));
+        sms.resume();
+        for (const entry of entries) {
+          sms.write(entry);
+        }
+        sms.end();
+
+        await assert.rejects(finished(sms), (err: Error) => {
+          assert.ok(err instanceof RangeError);
+          assert.match(err.message, /52428800/);
+          return true;
+        });
+        assert.strictEqual(errors.length, 1);
+      });
+    }
+
+    it('reports an invalid item once, even when it triggers a byte-size rotation', async () => {
+      const errors: Error[] = [];
+      const bigCaption = 'a'.repeat(30_000_000);
+      const result = await writeEntriesToMemory(
+        [
+          {
+            url: 'https://example.com/first',
+            changefreq: 'invalid-first' as EnumChangefreq,
+            img: [{ url: 'https://example.com/1.jpg', caption: bigCaption }],
+          },
+          {
+            url: 'https://example.com/second',
+            changefreq: 'invalid-second' as EnumChangefreq,
+            img: [{ url: 'https://example.com/2.jpg', caption: bigCaption }],
+          },
+        ],
+        {
+          makeSitemap: () =>
+            new SitemapStream({
+              errorHandler: (err) => errors.push(err),
+            }),
+        }
+      );
+
+      assert.strictEqual(result.sitemaps.length, 2);
+      const frequencyErrors = errors.filter(
+        (err) => err instanceof ChangeFreqInvalidError
+      );
+      assert.strictEqual(frequencyErrors.length, 2);
+      assert.match(frequencyErrors[0].message, /invalid-first/);
+      assert.match(frequencyErrors[1].message, /invalid-second/);
+    });
+
+    it('increments sitemap index sequentially across mixed byte and count splits', async () => {
+      const bigCaption = 'a'.repeat(30_000_000);
+      const result = await writeEntriesToMemory(
+        [
+          {
+            url: 'https://example.com/1',
+            img: [{ url: 'https://example.com/1.jpg', caption: bigCaption }],
+          },
+          {
+            url: 'https://example.com/2',
+            img: [{ url: 'https://example.com/2.jpg', caption: bigCaption }],
+          },
+          'https://example.com/3',
+          'https://example.com/4',
+        ],
+        { limit: 2 }
+      );
+
+      assert.strictEqual(result.sitemaps.length, 3);
+      assert.deepStrictEqual(result.indices, [0, 1, 2]);
+      assert.ok(result.sitemaps[0].toString('utf8').includes('/1'));
+      assert.ok(result.sitemaps[1].toString('utf8').includes('/2'));
+      assert.ok(result.sitemaps[1].toString('utf8').includes('/3'));
+      assert.ok(result.sitemaps[2].toString('utf8').includes('/4'));
+    });
+
+    it('falls back to URL limit for custom SitemapStream subclasses and wrappers', async () => {
+      class CustomSitemapStream extends SitemapStream {
+        protected itemXML(item: SitemapItemLoose | string): string {
+          return super.itemXML(item).replace('</url>', '<!--custom--></url>');
+        }
+      }
+
+      const subclassResult = await writeEntriesToMemory(
+        [
+          'https://example.com/1',
+          'https://example.com/2',
+          'https://example.com/3',
+        ],
+        {
+          limit: 2,
+          makeSitemap: () => new CustomSitemapStream(),
+        }
+      );
+      assert.strictEqual(subclassResult.sitemaps.length, 2);
+      assert.deepStrictEqual(subclassResult.indices, [0, 1]);
+      assert.ok(
+        subclassResult.sitemaps[0].toString('utf8').includes('<!--custom-->')
+      );
+
+      const wrapperItems: unknown[][] = [];
+      const sms = new SitemapAndIndexStream({
+        limit: 2,
+        getSitemapStream: (i: number): [string, SitemapStream, WriteStream] => {
+          const collected: unknown[] = [];
+          wrapperItems.push(collected);
+          const wrapper = new PassThrough({ objectMode: true });
+          const ws = new Writable({
+            objectMode: true,
+            write(chunk, _enc, cb): void {
+              collected.push(chunk);
+              cb();
+            },
+          }) as unknown as WriteStream;
+          wrapper.pipe(ws);
+          return [
+            `https://example.com/sitemap-${i}.xml`,
+            wrapper as unknown as SitemapStream,
+            ws,
+          ];
+        },
+      });
+      await pipeline(
+        Readable.from([
+          'https://example.com/1',
+          'https://example.com/2',
+          'https://example.com/3',
+        ]),
+        sms,
+        new Writable({
+          write(_c, _e, cb): void {
+            cb();
+          },
+        })
+      );
+
+      assert.deepStrictEqual(wrapperItems, [
+        ['https://example.com/1', 'https://example.com/2'],
+        ['https://example.com/3'],
+      ]);
+    });
+
+    const bigEntry = (n: number): SitemapItemLoose => ({
+      url: `https://example.com/${n}`,
+      img: [
+        { url: 'https://example.com/a.jpg', caption: 'a'.repeat(30_000_000) },
+      ],
+    });
+
+    it('writes every entry when itemXML remembers what it has seen', async () => {
+      const seen = new Set<unknown>();
+      class UniqueSitemap extends SitemapStream {
+        protected itemXML(item: SitemapItemLoose | string): string {
+          const xml = super.itemXML(item);
+          const isNew = !seen.has(item);
+          seen.add(item);
+          return isNew ? xml : '';
+        }
+      }
+      const { sitemaps } = await writeEntriesToMemory(
+        [bigEntry(1), bigEntry(2)],
+        { makeSitemap: () => new UniqueSitemap({ level: ErrorLevel.SILENT }) }
+      );
+      const xml = Buffer.concat(sitemaps).toString();
+      assert.ok(xml.includes('/1</loc>') && xml.includes('/2</loc>'));
+    });
+
+    for (const method of ['_write', '_transform'] as const) {
+      it(`gives the original items to a subclass that overrides ${method}`, async () => {
+        const received: unknown[] = [];
+        class Recorder extends SitemapStream {}
+        Recorder.prototype[method] = function (
+          item: SitemapItemLoose,
+          encoding: string,
+          callback: () => void
+        ): void {
+          received.push(item);
+          SitemapStream.prototype[method].call(
+            this,
+            item,
+            encoding as BufferEncoding,
+            callback
+          );
+        };
+        const items = ['https://example.com/1', 'https://example.com/2'];
+        await writeEntriesToMemory(items, {
+          makeSitemap: () => new Recorder(),
+        });
+        assert.deepStrictEqual(received, items);
+      });
+    }
+
+    it('gives the original items to a sitemap with a writev option', async () => {
+      const received: unknown[] = [];
+      const options: DuplexOptions = {
+        writev: (chunks, callback) => {
+          received.push(...chunks.map(({ chunk }) => chunk));
+          callback();
+        },
+      };
+      const items = ['https://example.com/1', 'https://example.com/2'];
+      await writeEntriesToMemory(items, {
+        makeSitemap: () => {
+          const sitemap = new SitemapStream(options as SitemapStreamOptions);
+          sitemap.cork();
+          setImmediate(() => sitemap.uncork());
+          return sitemap;
+        },
+      });
+      assert.deepStrictEqual(received, items);
+    });
+
+    it('checks an entry with the options of the sitemap that it is written to', async () => {
+      const entries = [
+        bigEntry(1),
+        { ...bigEntry(2), changefreq: 'nope' as EnumChangefreq },
+      ];
+      const levels = [ErrorLevel.SILENT, ErrorLevel.THROW];
+      const write = (order: ErrorLevel[]): Promise<{ sitemaps: Buffer[] }> =>
+        writeEntriesToMemory(entries, {
+          makeSitemap: (i) =>
+            new SitemapStream({
+              level: order[i],
+              errorHandler: (err, level) => {
+                if (
+                  level === ErrorLevel.THROW &&
+                  err instanceof ChangeFreqInvalidError
+                ) {
+                  throw err;
+                }
+              },
+            }),
+        });
+      await assert.rejects(write(levels), ChangeFreqInvalidError);
+      assert.strictEqual((await write(levels.reverse())).sitemaps.length, 2);
+    });
+
+    it('emits an Error when errorHandler throws something else', async () => {
+      await assert.rejects(
+        writeEntriesToMemory(
+          [
+            {
+              url: 'https://example.com/',
+              changefreq: 'nope' as EnumChangefreq,
+            },
+          ],
+          {
+            makeSitemap: () =>
+              new SitemapStream({
+                errorHandler: () => {
+                  throw 'plain string';
+                },
+              }),
+          }
+        ),
+        new Error('plain string')
+      );
+    });
+
+    it('lets errorHandler change the level of its sitemap', async () => {
+      let reports = 0;
+      await writeEntriesToMemory(
+        [1, 2, 3].map((n) => ({
+          url: `https://example.com/${n}`,
+          changefreq: 'nope' as EnumChangefreq,
+        })),
+        {
+          makeSitemap: () => {
+            const sitemap: SitemapStream = new SitemapStream({
+              errorHandler: () => {
+                reports++;
+                sitemap.level = ErrorLevel.SILENT;
+              },
+            });
+            return sitemap;
+          },
+        }
+      );
+      assert.strictEqual(reports, 1);
+    });
+
+    it('writes the head first when the caller has corked its own entry', async () => {
+      const { sitemaps } = await writeEntriesToMemory(
+        ['https://example.com/a'],
+        {
+          makeSitemap: () => {
+            const sitemap = new SitemapStream();
+            sitemap.cork();
+            sitemap.write('https://example.com/home');
+            process.nextTick(() => sitemap.uncork());
+            return sitemap;
+          },
+        }
+      );
+      assert.match(
+        sitemaps[0].toString(),
+        /^<\?xml.*<urlset.*home<\/loc>.*\/a<\/loc>.*<\/urlset>$/
+      );
+    });
+
+    it('keeps the order when errorHandler writes to its own sitemap', async () => {
+      const { sitemaps } = await writeEntriesToMemory(
+        [
+          {
+            url: 'https://example.com/1',
+            changefreq: 'nope' as EnumChangefreq,
+          },
+        ],
+        {
+          makeSitemap: () => {
+            const sitemap: SitemapStream = new SitemapStream({
+              errorHandler: () => sitemap.write('https://example.com/extra'),
+            });
+            return sitemap;
+          },
+        }
+      );
+      assert.match(
+        sitemaps[0].toString(),
+        /^<\?xml.*<urlset.*\/1<\/loc>.*\/extra<\/loc>/
+      );
+    });
+
+    it('writes the header once when a subclass overrides headXML', async () => {
+      class PushedHead extends SitemapStream {
+        protected headXML(): string {
+          this.push(super.headXML());
+          return '';
+        }
+      }
+      const { sitemaps } = await writeEntriesToMemory(
+        ['https://example.com/1'],
+        { makeSitemap: () => new PushedHead() }
+      );
+      assert.strictEqual(sitemaps[0].toString().split('<urlset').length, 2);
+    });
+
+    it('declares namespaces that the header of an earlier entry leaves out', async () => {
+      const { sitemaps } = await writeEntriesToMemory(
+        [{ url: 'https://example.com/1', img: 'https://example.com/1.jpg' }],
+        {
+          makeSitemap: () => {
+            const sitemap = new SitemapStream({ xmlns: {} as NSArgs });
+            sitemap.write('https://example.com/home');
+            sitemap.xmlns = { image: true } as NSArgs;
+            return sitemap;
+          },
+        }
+      );
+      assert.match(sitemaps[0].toString(), /<url xmlns:image="[^"]+"><loc>/);
+    });
+
+    it('uses options that a sitemap sets in _construct', async () => {
+      class LateHostname extends SitemapStream {
+        _construct(callback: () => void): void {
+          setImmediate(() => {
+            this.hostname = 'https://example.com';
+            callback();
+          });
+        }
+      }
+      const { sitemaps } = await writeEntriesToMemory(['/a'], {
+        makeSitemap: () =>
+          new LateHostname({ hostname: 'https://old.example' }),
+      });
+      assert.match(sitemaps[0].toString(), /<loc>https:\/\/example.com\/a</);
+    });
+
+    it('closes the sitemap when its header is invalid', async () => {
+      const sitemap = new SitemapStream();
+      sitemap.xmlns = { custom: ['bad'] } as unknown as NSArgs;
+      await assert.rejects(
+        writeEntriesToMemory(['https://example.com/1'], {
+          makeSitemap: () => sitemap,
+        }),
+        /Invalid namespace format/
+      );
+      assert.ok(sitemap.destroyed);
+    });
+
+    it('calls getSitemapStream during the first write', () => {
+      let calls = 0;
+      const stream = new SitemapAndIndexStream({
+        getSitemapStream: () => {
+          calls++;
+          return [
+            'https://example.com/sitemap-0.xml',
+            new SitemapStream(),
+            new PassThrough() as unknown as WriteStream,
+          ];
+        },
+      });
+      stream.write('https://example.com/a');
+      assert.strictEqual(calls, 1);
+      stream.destroy();
+    });
+
+    for (const items of [
+      ['not a url', 'https://example.com/a'],
+      ['https://example.com/a', 'not a url'],
+    ]) {
+      it(`emits an error on the sitemap for ${items.join(', ')}`, async () => {
+        const sitemapErrors: string[] = [];
+        await assert.rejects(
+          writeEntriesToMemory(items, {
+            makeSitemap: () =>
+              new SitemapStream().on('error', (err) =>
+                sitemapErrors.push(err.message)
+              ),
+          }),
+          /Invalid URL/
+        );
+        assert.deepStrictEqual(sitemapErrors, ['Invalid URL']);
+      });
+    }
+
+    it('handles different sitemap options across a byte-size rotation without double warnings', async () => {
+      const errors: Error[] = [];
+      const bigCaption = 'a'.repeat(30_000_000);
+      const result = await writeEntriesToMemory(
+        [
+          {
+            url: '/first',
+            img: [{ url: '/1.jpg', caption: bigCaption }],
+          },
+          {
+            url: '/second',
+            changefreq: 'invalid-freq' as EnumChangefreq,
+            img: [{ url: '/2.jpg', caption: bigCaption }],
+          },
+        ],
+        {
+          makeSitemap: (i) =>
+            new SitemapStream({
+              hostname:
+                i === 0 ? 'https://one.example.com' : 'https://two.example.com',
+              xmlns:
+                i === 0
+                  ? { news: false, xhtml: false, image: false, video: false }
+                  : { news: true, xhtml: true, image: true, video: true },
+              errorHandler: (err) => errors.push(err),
+            }),
+        }
+      );
+
+      assert.strictEqual(result.sitemaps.length, 2);
+      assert.strictEqual(
+        errors.filter((err) => err instanceof ChangeFreqInvalidError).length,
+        1
+      );
+
+      assert.ok(
+        result.sitemaps[0]
+          .toString('utf8')
+          .includes('https://one.example.com/first')
+      );
+
+      assert.ok(
+        result.sitemaps[1]
+          .toString('utf8')
+          .includes('https://two.example.com/second')
+      );
+
+      assert.ok(
+        !result.sitemaps[1].toString('utf8').includes('<url xmlns:image=')
+      );
+    });
+
+    it('passes raw items when sitemap.write is wrapped and falls back to URL limit', async () => {
+      const seenUrls: string[] = [];
+      const result = await writeEntriesToMemory(
+        [
+          { url: 'https://example.com/1' },
+          { url: 'https://example.com/2' },
+          { url: 'https://example.com/3' },
+        ],
+        {
+          limit: 2,
+          makeSitemap: () => {
+            const sm = new SitemapStream();
+            const originalWrite = sm.write.bind(sm);
+            sm.write = ((item: SitemapItemLoose, ...rest: unknown[]) => {
+              seenUrls.push(typeof item === 'string' ? item : item.url);
+              return (originalWrite as (...args: unknown[]) => boolean)(
+                item,
+                ...rest
+              );
+            }) as typeof sm.write;
+            return sm;
+          },
+        }
+      );
+
+      assert.strictEqual(result.sitemaps.length, 2);
+      assert.deepStrictEqual(seenUrls, [
+        'https://example.com/1',
+        'https://example.com/2',
+        'https://example.com/3',
+      ]);
+    });
+
+    it('places consecutive oversized entries in separate sitemaps with one warning each', async () => {
+      const warnings: unknown[][] = [];
+      const makeOversized = (n: number): SitemapItemLoose => ({
+        url: `https://example.com/huge-${n}`,
+        img: [
+          {
+            url: `https://example.com/huge-${n}.jpg`,
+            caption: 'x'.repeat(LIMITS.MAX_SITEMAP_BYTES),
+          },
+        ],
+      });
+      const result = await writeEntriesToMemory(
+        [makeOversized(1), makeOversized(2)],
+        {
+          level: ErrorLevel.WARN,
+          logger: (_lvl, ...msg) => warnings.push(msg),
+        }
+      );
+
+      assert.strictEqual(result.sitemaps.length, 2);
+      assert.deepStrictEqual(result.indices, [0, 1]);
+      assert.strictEqual(warnings.length, 2);
+      assert.ok(result.sitemaps[0].toString('utf8').includes('/huge-1'));
+      assert.ok(!result.sitemaps[0].toString('utf8').includes('/huge-2'));
+      assert.ok(result.sitemaps[1].toString('utf8').includes('/huge-2'));
+    });
+
+    it(
+      'does not start another sitemap after being destroyed mid-byte-rotation',
+      { timeout: 2000 },
+      async () => {
+        let releaseFirstTarget = (): void => undefined;
+        const requested: number[] = [];
+        const bigCaption = 'a'.repeat(30_000_000);
+        const sms = new SitemapAndIndexStream({
+          getSitemapStream: (
+            i: number
+          ): [string, SitemapStream, WriteStream] => {
+            requested.push(i);
+            const sm = new SitemapStream();
+            const ws = new Writable({
+              write(_chunk, _encoding, callback): void {
+                callback();
+              },
+              final(callback): void {
+                if (i === 0) {
+                  releaseFirstTarget = () => callback();
+                } else {
+                  callback();
+                }
+              },
+            }) as unknown as WriteStream;
+            sm.pipe(ws);
+            return [`https://example.com/sitemap-${i}.xml`, sm, ws];
+          },
+        });
+        sms.on('error', () => undefined);
+        sms.resume();
+        sms.write({
+          url: 'https://example.com/1',
+          img: [{ url: 'https://example.com/1.jpg', caption: bigCaption }],
+        });
+
+        sms.write({
+          url: 'https://example.com/2',
+          img: [{ url: 'https://example.com/2.jpg', caption: bigCaption }],
+        });
+
+        await new Promise((resolve) => setImmediate(resolve));
+        sms.destroy();
+        releaseFirstTarget();
+        await new Promise((resolve) => setImmediate(resolve));
+
+        assert.deepStrictEqual(requested, [0]);
+      }
+    );
   });
 });
 

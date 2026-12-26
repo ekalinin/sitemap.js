@@ -90,6 +90,13 @@
 
 ### Bug fixes
 
+- `SitemapAndIndexStream`, `simpleSitemapAndIndex` and `sitemap --index` now
+  start a new sitemap before the current one exceeds 50 MB (52,428,800
+  uncompressed UTF-8 bytes), in addition to the URL `limit` (#327). Sitemaps
+  with many localized links, images or videos used to exceed the sitemaps.org
+  50 MB limit when fewer than `limit` URLs were written. An entry that cannot
+  fit in any sitemap on its own is written to its own sitemap with a warning,
+  or fails the stream at `ErrorLevel.THROW`.
 - `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
   output back (#573). With `--single-line-json`, an empty sitemap now prints
   `[]` instead of `]` (#574).
@@ -101,6 +108,11 @@
   Datetime form (#554). They used to drop a year, a year and month, a time
   without seconds, and fractional seconds that aren't three digits, and report
   each as an invalid date.
+- When converting a date to UTC would put the year outside 0000–9999, sitemap
+  and index writers keep the original valid timestamp and its offset (#576).
+  They previously wrote a signed six-digit year that the parsers rejected. If
+  the original isn't a W3C date, it's handled like any other invalid date.
+  `parseSitemap` keeps such a timestamp in `<expires>` too.
 - `sitemap --help` describes `--single-line-json` correctly: it prints one JSON
   array instead of one object per line. The README and `api.md` list the input
   formats that the CLI and `lineSeparatedURLsToSitemapOptions` accept (#311).
