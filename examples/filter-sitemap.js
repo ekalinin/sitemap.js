@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars -- the other filters are alternatives to filterByPattern */
 import { createReadStream, createWriteStream } from 'fs';
 import { Transform } from 'stream';
 import { XMLToSitemapItemStream, SitemapStream } from 'sitemap';
