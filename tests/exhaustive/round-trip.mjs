@@ -274,7 +274,7 @@ const VARIANTS = [
   {
     name: 'the writer does not escape URLs other than the page, image and link URLs',
     file: 'lib/utils.js',
-    find: 'return new URL(value, hostname).toString();',
+    find: 'return escapeURL(value, hostname);',
     replace: 'return value;',
     group: 'values',
     property: 'read-back',
