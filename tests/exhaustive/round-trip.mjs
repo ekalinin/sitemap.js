@@ -154,7 +154,7 @@ const VARIANTS = [
   {
     name: 'a <url> does not declare the namespaces that the head left out',
     file: 'lib/sitemap-stream.js',
-    find: 'if (!missing.length)',
+    find: 'if (!declarations)',
     replace: 'if (true)',
     group: 'options',
     property: 'well-formed',
