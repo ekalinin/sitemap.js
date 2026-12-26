@@ -57,6 +57,7 @@ import {
   LIMITS,
   MAX_CODE_POINT,
   NAMESPACE_PREFIXES,
+  W3C_DATE_REGEX,
 } from './constants.js';
 import { defaultLogger, loggingErrorHandler } from './logger.js';
 import { isAbsolute } from 'node:path';
@@ -135,8 +136,20 @@ export function isValidVideoViewCount(count: number): boolean {
   return isFinite(count) && count >= LIMITS.MIN_VIDEO_VIEW_COUNT;
 }
 
+const isRealDate = (date: string): boolean => {
+  const day = date.slice(0, 10);
+  // Date moves a day such as February 30 into the next month
+  return (
+    !Number.isNaN(Date.parse(date)) &&
+    new Date(day).toISOString().startsWith(day)
+  );
+};
+
 export function isValidISODate(date: string): boolean {
-  return LIMITS.ISO_DATE_REGEX.test(date);
+  return (
+    LIMITS.ISO_DATE_REGEX.test(date) ||
+    (W3C_DATE_REGEX.test(date) && isRealDate(date))
+  );
 }
 
 export function getLinkHreflang(link: LinkItem): string | undefined {

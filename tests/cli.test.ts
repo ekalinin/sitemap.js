@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
-import { exec as execCb, spawnSync } from 'node:child_process';
+import { exec as execCb, execFileSync, spawnSync } from 'node:child_process';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
 import { hasXMLLint } from './util.ts';
@@ -36,7 +36,7 @@ describe('cli', () => {
     const { stdout } = await exec('node ./dist/cli.js --help', {
       encoding: 'utf8',
     });
-    assert.ok(stdout.length > 1);
+    assert.match(stdout, /--single-line-json[^\n]+one JSON array/);
   });
 
   it('accepts -h as an alias for --help', async () => {
@@ -231,10 +231,74 @@ describe('cli', () => {
           ),
           (err: { code: number; stderr: string }) => {
             assert.strictEqual(err.code, 1);
-            assert.ok(err.stderr.includes('more than 50000 URLs'));
+            assert.ok(err.stderr.includes('big.xml has more than 50000 URLs'));
+            assert.ok(err.stderr.includes('--index, which ignores --prepend'));
             assert.ok(!err.stderr.includes('Unhandled'));
             return true;
           }
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'exits with code 1 when the --prepend file and new urls exceed 50,000 urls together',
+    { timeout: 30000, skip: isWindows },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const big = path.join(dir, 'big.xml');
+      fs.writeFileSync(
+        big,
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+          '<url><loc>https://example.com/</loc></url>'.repeat(49999) +
+          '</urlset>'
+      );
+      try {
+        await assert.rejects(
+          exec(
+            `printf "https://example.com/new-1/\\nhttps://example.com/new-2/\\n" | node ./dist/cli.js --prepend ${big}`,
+            { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+          ),
+          (err: { code: number; stderr: string }) => {
+            assert.strictEqual(err.code, 1);
+            assert.ok(
+              err.stderr.includes('together have more than 50000 URLs')
+            );
+            assert.ok(err.stderr.includes('--index, which ignores --prepend'));
+            assert.ok(!err.stderr.includes('Unhandled'));
+            return true;
+          }
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'allows the --prepend file and new urls to total exactly 50,000 urls',
+    { timeout: 30000, skip: isWindows },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const big = path.join(dir, 'big.xml');
+      fs.writeFileSync(
+        big,
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+          '<url><loc>https://example.com/</loc></url>'.repeat(49999) +
+          '</urlset>'
+      );
+      try {
+        const { stdout } = await exec(
+          `echo "https://example.com/new/" | node ./dist/cli.js --prepend ${big}`,
+          { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+        );
+        assert.strictEqual(stdout.split('<url>').length - 1, 50000);
+        assert.ok(
+          stdout.endsWith(
+            '<url><loc>https://example.com/new/</loc></url></urlset>'
+          )
         );
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -385,6 +449,35 @@ describe('cli', () => {
       { encoding: 'utf8' }
     );
     assert.strictEqual(stdout + '\n', jsonxml);
+  });
+
+  it('round-trips mixed URL and JSON lines through the default --parse output', () => {
+    const cli = (input: string, ...flags: string[]) =>
+      execFileSync(process.execPath, ['./dist/cli.js', ...flags], {
+        input,
+        encoding: 'utf8',
+      });
+    const xml = cli(
+      'https://example.com/\r\n{"url":"https://example.com/news","changefreq":"daily"}\r\n'
+    );
+    const lines = cli(xml, '--parse');
+    const items = lines
+      .trimEnd()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+
+    assert.deepEqual(
+      items.map(({ url, changefreq }) => [url, changefreq]),
+      [
+        ['https://example.com/', undefined],
+        ['https://example.com/news', 'daily'],
+      ]
+    );
+    assert.equal(cli(lines), xml);
+    assert.deepEqual(
+      JSON.parse(cli(xml, '--parse', '--single-line-json')),
+      items
+    );
   });
 
   it('parses xml piped in', async () => {

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { createReadStream, readFileSync } from 'node:fs';
-import { Readable, pipeline, type Writable } from 'node:stream';
+import { Readable, Transform, pipeline, type Writable } from 'node:stream';
 import { URL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { xmlLint } from './lib/xmllint.js';
-import { SITEMAP_NAMESPACE_URI } from './lib/constants.js';
+import { LIMITS, SITEMAP_NAMESPACE_URI } from './lib/constants.js';
 import { InvalidLimitError, XMLLintUnavailable } from './lib/errors.js';
 import {
   ObjectStreamToJSON,
@@ -132,11 +132,11 @@ Options:
   --index                Create an index and stream that out. Writes out sitemaps along the way.
   --index-base-url       Base url the sitemaps will be hosted eg. https://example.com/sitemaps/
   --limit=45000          Set a custom limit to the items per sitemap
-  --parse                Parse fed xml and spit out config
+  --parse                Read sitemap XML and print one JSON object per line
   --prepend=sitemap.xml  Prepend the streamed in sitemap configs to sitemap.xml
   --gzip                 Compress output. With --index, also gzips each sitemap
                          and names it sitemap-N.xml.gz
-  --single-line-json     When used with parse, it spits out each entry as json rather than the whole json.
+  --single-line-json     With --parse, print one JSON array instead of one object per line
 
 # examples
 
@@ -220,6 +220,8 @@ Use XMLLib to validate your sitemap (requires xmllib)
   }
   pipeToStdout(streams, { quietEPIPE: false });
 } else {
+  const SPLIT_ADVICE =
+    'To split them across sitemaps, pass both the existing and the new URLs to --index, which ignores --prepend';
   const sources: (() => AsyncIterable<unknown>)[] = [];
   const prepend = argv.prepend;
   if (prepend) {
@@ -228,7 +230,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
       parser.once('maxEntriesExceeded', (max: number) => {
         parser.destroy(
           new Error(
-            `--prepend file ${prepend} has more than ${max} URLs, the most a sitemap may hold`
+            `--prepend file ${prepend} has more than ${max} URLs, the most a sitemap may hold. ${SPLIT_ADVICE}`
           )
         );
       });
@@ -244,8 +246,32 @@ Use XMLLib to validate your sitemap (requires xmllib)
 
   const streams: [Readable, ...Writable[]] = [
     Readable.from(concatSources(...sources)),
-    new SitemapStream(),
   ];
+  if (prepend) {
+    let total = 0;
+    streams.push(
+      new Transform({
+        objectMode: true,
+        transform(
+          item: unknown,
+          _encoding: string,
+          callback: (error?: Error | null, data?: unknown) => void
+        ): void {
+          total++;
+          if (total > LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
+            callback(
+              new Error(
+                `--prepend file ${prepend} and the new URLs together have more than ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs, the most a sitemap may hold. ${SPLIT_ADVICE}`
+              )
+            );
+            return;
+          }
+          callback(null, item);
+        },
+      })
+    );
+  }
+  streams.push(new SitemapStream());
   if (argv.gzip) {
     streams.push(...createGzipStreams());
   }

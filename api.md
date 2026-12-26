@@ -254,7 +254,7 @@ await simpleSitemapAndIndex({
 - **sourceData** (required): URL source data. Can be:
   - Array of strings (URLs)
   - Array of `SitemapItemLoose` objects
-  - String (file path to line-separated URLs)
+  - String (path to a [line-separated file](#lineseparatedurlstositemapoptions) of URLs, JSON objects, or both; not a JSON array)
   - Readable stream
 - **limit** (optional): Maximum URLs per sitemap file. Must be between 1 and 50,000 per [sitemaps.org spec](https://www.sitemaps.org/protocol.html). Default: 45000
 - **gzip** (optional): Whether to gzip compress the output files. Default: true
@@ -420,7 +420,15 @@ If the index has more than `maxEntries` entries, `parseSitemapIndex` rejects and
 
 ## lineSeparatedURLsToSitemapOptions
 
-Takes a stream of urls or sitemapoptions likely from fs.createReadStream('./path') and returns an object stream of sitemap items.
+Takes a readable stream of text (for example, `fs.createReadStream(path)`) and emits one URL string or [`SitemapItemLoose` object](#sitemap-item-options) per line. LF and CRLF are both supported. This is also how `simpleSitemapAndIndex` reads a file passed as `sourceData`.
+
+The optional second argument controls how each line is read:
+
+- Omit `isJSON` to parse lines starting with `{` as JSON and pass other lines through as URL strings. Do not indent objects in this mode.
+- `{ isJSON: true }` parses every line as JSON. Use one sitemap item object per line.
+- `{ isJSON: false }` treats every line as a URL string.
+
+Blank lines and whole JSON arrays are not valid sitemap entries. See [CLI input formats](./README.md#cli-input-formats) for an example and how to convert an array. The default output of `sitemap --parse` is directly reusable in the default mode.
 
 ## streamToPromise
 
