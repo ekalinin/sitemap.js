@@ -158,6 +158,25 @@ describe('cli', () => {
   );
 
   it(
+    'exits with code 1 when no url in the --prepend file can be read',
+    { skip: isWindows },
+    async () => {
+      await assert.rejects(
+        exec(
+          'echo "https://example.com/new" | node ./dist/cli.js --prepend ./tests/mocks/wrong-namespace.xml',
+          { encoding: 'utf8' }
+        ),
+        (err: { code: number; stdout: string; stderr: string }) => {
+          assert.strictEqual(err.code, 1);
+          assert.ok(err.stderr.includes('No URLs could be read'));
+          assert.ok(!err.stdout.includes('</urlset>'));
+          return true;
+        }
+      );
+    }
+  );
+
+  it(
     'exits with code 1 when the --prepend file is missing',
     { skip: isWindows },
     async () => {

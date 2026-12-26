@@ -29,7 +29,11 @@ import {
   getURLError,
 } from './validation.js';
 import { LIMITS } from './constants.js';
-import { SaxParserStream, collectEntries } from './sax-parser-stream.js';
+import {
+  SaxParserStream,
+  collectEntries,
+  resolveTagName,
+} from './sax-parser-stream.js';
 
 function isValidTagName(tagName: string): tagName is TagNames {
   return tagName in TagNames;
@@ -110,11 +114,14 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     return this.entryCount;
   }
 
-  protected onOpenTag(tag: QualifiedTag): void {
-    if (tag.name.startsWith('news:') && !this.currentItem.news) {
+  protected onOpenTag(
+    tag: QualifiedTag,
+    resolvedName = resolveTagName(tag)
+  ): void {
+    if (resolvedName.startsWith('news:') && !this.currentItem.news) {
       this.currentItem.news = newsTemplate();
     }
-    if (tag.name === 'xhtml:link') {
+    if (resolvedName === 'xhtml:link') {
       const rel = getAttrValue(tag.attributes.rel);
       const href = getAttrValue(tag.attributes.href);
       const hreflang = getAttrValue(tag.attributes.hreflang);

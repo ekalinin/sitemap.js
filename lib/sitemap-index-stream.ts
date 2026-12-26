@@ -16,7 +16,10 @@ import { resolveLogger } from './logger.js';
 import { errorMessage } from './utils.js';
 import { SitemapStream, stylesheetInclude } from './sitemap-stream.js';
 import { element, otag, ctag } from './sitemap-xml.js';
-import { DEFAULT_SITEMAP_ITEM_LIMIT } from './constants.js';
+import {
+  DEFAULT_SITEMAP_ITEM_LIMIT,
+  SITEMAP_NAMESPACE_URI,
+} from './constants.js';
 import { validateLimit, validateURL, validateXSLUrl } from './validation.js';
 import { toError } from './utils.js';
 
@@ -24,8 +27,7 @@ export { IndexTagNames };
 
 const xmlDec = '<?xml version="1.0" encoding="UTF-8"?>';
 
-const sitemapIndexTagStart =
-  '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
+const sitemapIndexTagStart = `<sitemapindex xmlns="${SITEMAP_NAMESPACE_URI}">`;
 const closetag = '</sitemapindex>';
 
 /**

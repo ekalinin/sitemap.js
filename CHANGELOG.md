@@ -36,6 +36,17 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+#### The parsers match elements by namespace
+
+- `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
+  in a namespace that they don't recognize, and report it as an unhandled tag,
+  such as `{unrecognized}x:loc`.
+  They used to match it by its name or prefix. A sitemap with a wrong namespace
+  URI, such as one that starts with `https://` instead of `http://`, loses those
+  entries. A sitemap that declares no namespace parses as before.
+- `sitemap --prepend` exits with code 1 if it can't read any URL from the
+  existing file, such as one with a wrong namespace URI or a sitemap index.
+
 ### Features
 
 - `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
@@ -73,6 +84,10 @@
   respects backpressure, and leaves the original file untouched when parsing,
   size limits, or writing fail. The README now describes how to append to an
   existing sitemap with the CLI and in code.
+- `parseSitemap`, `parseSitemapIndex` and the parser streams match elements by
+  namespace instead of by prefix (#533). A sitemap that used another prefix,
+  such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image
+  namespace as its default, its `<loc>` replaced the page URL.
 - `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
   `SitemapStream` writes for an item's `expires`. They used to drop it and
   report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream

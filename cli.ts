@@ -5,7 +5,7 @@ import { URL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { xmlLint } from './lib/xmllint.js';
-import { LIMITS } from './lib/constants.js';
+import { LIMITS, SITEMAP_NAMESPACE_URI } from './lib/constants.js';
 import { InvalidLimitError, XMLLintUnavailable } from './lib/errors.js';
 import {
   ObjectStreamToJSON,
@@ -103,7 +103,7 @@ function pipeToStdout(
  * earlier ones have ended
  */
 async function* concatSources(
-  ...sources: (() => Readable)[]
+  ...sources: (() => AsyncIterable<unknown>)[]
 ): AsyncGenerator<unknown> {
   for (const source of sources) {
     yield* source();
@@ -222,10 +222,10 @@ Use XMLLib to validate your sitemap (requires xmllib)
 } else {
   const SPLIT_ADVICE =
     'To split them across sitemaps, pass both the existing and the new URLs to --index, which ignores --prepend';
-  const sources: (() => Readable)[] = [];
+  const sources: (() => AsyncIterable<unknown>)[] = [];
   const prepend = argv.prepend;
   if (prepend) {
-    sources.push(() => {
+    sources.push(async function* () {
       const parser = new XMLToSitemapItemStream();
       parser.once('maxEntriesExceeded', (max: number) => {
         parser.destroy(
@@ -234,7 +234,12 @@ Use XMLLib to validate your sitemap (requires xmllib)
           )
         );
       });
-      return pipeInto(parser, createReadStream(prepend));
+      yield* pipeInto(parser, createReadStream(prepend));
+      if (parser.entryCount === 0 && parser.errorCount > 0) {
+        throw new Error(
+          `No URLs could be read from --prepend file ${prepend}. Check that it is a sitemap with the namespace ${SITEMAP_NAMESPACE_URI}`
+        );
+      }
     });
   }
   sources.push(() => lineSeparatedURLsToSitemapOptions(pickStreamOrArg()));

@@ -9,10 +9,12 @@ import {
   XMLToSitemapItemStream,
   ObjectStreamToJSON,
 } from '../dist/lib/sitemap-parser.js';
+import { parseSitemapIndex } from '../dist/lib/sitemap-index-parser.js';
 import type { SitemapStreamOptions } from '../dist/lib/sitemap-stream.js';
 import { SitemapStream, streamToPromise } from '../dist/lib/sitemap-stream.js';
 import { ErrorLevel } from '../dist/lib/types.js';
 import type { SitemapItem } from '../dist/lib/types.js';
+import type { QualifiedTag } from 'sax';
 const pipeline = promisify(pipe);
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
 
@@ -388,6 +390,170 @@ describe('XMLToSitemapItemStream', () => {
       results[0].video[0].thumbnail_loc,
       'https://example.com/t.jpg'
     );
+  });
+
+  it('matches tags by XML namespace URI rather than prefix', async () => {
+    const customPrefixXml = `<ns0:urlset xmlns:ns0="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:ns1="http://www.google.com/schemas/sitemap-image/1.1" xmlns:xh="http://www.w3.org/1999/xhtml"><ns0:url><ns0:loc>https://example.com/a</ns0:loc><ns1:image><ns1:loc>https://example.com/i.png</ns1:loc></ns1:image><xh:link rel="alternate" hreflang="en" href="https://example.com/en" /></ns0:url></ns0:urlset>`;
+    const customPrefixResults = await parseSitemap(
+      Readable.from([customPrefixXml])
+    );
+    assert.deepStrictEqual(customPrefixResults, [
+      {
+        img: [{ url: 'https://example.com/i.png' }],
+        video: [],
+        links: [{ lang: 'en', url: 'https://example.com/en' }],
+        url: 'https://example.com/a',
+      },
+    ]);
+
+    const defaultNsChildXml = `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.com/a</loc><image xmlns="http://www.google.com/schemas/sitemap-image/1.1"><loc>https://example.com/i.png</loc></image></url></urlset>`;
+    const defaultNsParser = new XMLToSitemapItemStream({
+      level: ErrorLevel.THROW,
+    });
+    const defaultNsResults: SitemapItem[] = await Readable.from([
+      defaultNsChildXml,
+    ])
+      .compose(defaultNsParser)
+      .toArray();
+    assert.deepStrictEqual(defaultNsResults, [
+      {
+        img: [{ url: 'https://example.com/i.png' }],
+        video: [],
+        links: [],
+        url: 'https://example.com/a',
+      },
+    ]);
+
+    const indexXml = `<si:sitemapindex xmlns:si="http://www.sitemaps.org/schemas/sitemap/0.9"><si:sitemap><si:loc>https://example.com/sub.xml</si:loc></si:sitemap></si:sitemapindex>`;
+    const indexResults = await parseSitemapIndex(Readable.from([indexXml]));
+    assert.deepStrictEqual(indexResults, [
+      { url: 'https://example.com/sub.xml' },
+    ]);
+  });
+
+  it('matches every extension by namespace, with its attributes', async () => {
+    const xml = `<s:urlset xmlns:s="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:v="http://www.google.com/schemas/sitemap-video/1.1" xmlns:n="http://www.google.com/schemas/sitemap-news/0.9" xmlns:m="http://www.google.com/schemas/sitemap-mobile/1.0"><s:url><s:loc>https://example.com/a</s:loc><m:mobile/><v:video><v:title>T</v:title><v:restriction relationship="deny">US</v:restriction></v:video><n:news><n:publication><n:name>N</n:name><n:language>en</n:language></n:publication><n:title>H</n:title></n:news></s:url></s:urlset>`;
+    const parser = new XMLToSitemapItemStream({ level: ErrorLevel.THROW });
+    const items: SitemapItem[] = await Readable.from([xml])
+      .compose(parser)
+      .toArray();
+    assert.strictEqual(parser.error, null);
+    assert.deepStrictEqual(items, [
+      {
+        img: [],
+        video: [
+          {
+            tag: [],
+            thumbnail_loc: '',
+            title: 'T',
+            description: '',
+            restriction: 'US',
+            'restriction:relationship': 'deny',
+          },
+        ],
+        links: [],
+        url: 'https://example.com/a',
+        news: {
+          publication: { name: 'N', language: 'en' },
+          publication_date: '',
+          title: 'H',
+        },
+      },
+    ]);
+  });
+
+  for (const [description, xmlns, child, unhandled] of [
+    [
+      'a familiar local name',
+      '',
+      '<thing xmlns="urn:custom"><loc>https://example.com/WRONG</loc></thing>',
+      ['{unrecognized}thing', '{unrecognized}loc'],
+    ],
+    [
+      'a familiar prefix',
+      ' xmlns:image="urn:custom"',
+      '<image:image><image:loc>https://example.com/WRONG</image:loc></image:image>',
+      ['{unrecognized}image:image', '{unrecognized}image:loc'],
+    ],
+    [
+      'a news element',
+      ' xmlns:news="urn:custom"',
+      '<news:news><news:title>WRONG</news:title></news:news>',
+      ['{unrecognized}news:news', '{unrecognized}news:title'],
+    ],
+  ] as const) {
+    it(`ignores ${description} in an unrecognized namespace`, async () => {
+      const xml = `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${xmlns}><url><loc>https://example.com/a</loc>${child}</url></urlset>`;
+      const parser = new XMLToSitemapItemStream({ level: ErrorLevel.SILENT });
+      const items: SitemapItem[] = await Readable.from([xml])
+        .compose(parser)
+        .toArray();
+      assert.deepStrictEqual(items, [
+        { img: [], video: [], links: [], url: 'https://example.com/a' },
+      ]);
+      const messages = parser.errors.map((error) => error.message);
+      for (const tag of unhandled) {
+        assert.ok(messages.includes(`unhandled tag: ${tag}`), tag);
+      }
+    });
+  }
+
+  it('lets a subclass call super.onOpenTag() with only the tag', async () => {
+    class Subclass extends XMLToSitemapItemStream {
+      protected override onOpenTag(tag: QualifiedTag): void {
+        super.onOpenTag(tag);
+      }
+    }
+    const xml =
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:h="http://www.w3.org/1999/xhtml"><url><loc>https://example.com/a</loc><h:link rel="alternate" hreflang="en" href="https://example.com/en"/></url></urlset>';
+    const items: SitemapItem[] = await Readable.from([xml])
+      .compose(new Subclass({ level: ErrorLevel.THROW }))
+      .toArray();
+    assert.deepStrictEqual(items[0].links, [
+      { lang: 'en', url: 'https://example.com/en' },
+    ]);
+  });
+
+  it('ignores a recognized name that has a second colon', async () => {
+    const xml =
+      '<s:urlset xmlns:s="http://www.sitemaps.org/schemas/sitemap/0.9"><s:url><s:loc>https://example.com/a</s:loc><s:loc:x>https://example.com/WRONG</s:loc:x></s:url></s:urlset>';
+    const parser = new XMLToSitemapItemStream({ level: ErrorLevel.SILENT });
+    const items: SitemapItem[] = await Readable.from([xml])
+      .compose(parser)
+      .toArray();
+    assert.strictEqual(items[0].url, 'https://example.com/a');
+    assert.strictEqual(
+      parser.errors[0].message,
+      'unhandled tag: {unrecognized}s:loc:x'
+    );
+  });
+
+  it('does not repeat a long namespace URI for every tag', async () => {
+    const xml = `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:x="urn:${'a'.repeat(50000)}"><url><loc>https://example.com/a</loc>${'<x:a/>'.repeat(100)}</url></urlset>`;
+    let logged = 0;
+    const count = (...args: unknown[]): void => {
+      logged += args.join(' ').length;
+    };
+    const parser = new XMLToSitemapItemStream({
+      logger: count,
+    });
+    await Readable.from([xml]).compose(parser).toArray();
+    assert.strictEqual(parser.errorCount, 100);
+    assert.ok(logged < xml.length, `logged ${logged} characters`);
+  });
+
+  it('matches tags by name if the sitemap declares no namespace', async () => {
+    const xml =
+      '<urlset><url><loc>https://example.com/a</loc><priority>0.5</priority></url></urlset>';
+    assert.deepStrictEqual(await parseSitemap(Readable.from([xml])), [
+      {
+        img: [],
+        video: [],
+        links: [],
+        url: 'https://example.com/a',
+        priority: 0.5,
+      },
+    ]);
   });
 
   it('rejects loc values that fail URL parsing', async () => {
