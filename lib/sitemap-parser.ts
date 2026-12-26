@@ -75,7 +75,6 @@ const imageTemplate: Img = {
 };
 
 const linkTemplate: LinkItem = {
-  lang: '',
   url: '',
 };
 
@@ -132,6 +131,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
       const rel = getAttrValue(tag.attributes.rel);
       const href = getAttrValue(tag.attributes.href);
       const hreflang = getAttrValue(tag.attributes.hreflang);
+      const media = getAttrValue(tag.attributes.media);
 
       if (!rel || !href) {
         this.report(
@@ -142,9 +142,12 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         return;
       }
 
-      if (rel === 'alternate' && hreflang) {
-        this.currentLink.url = href;
-        this.currentLink.lang = hreflang;
+      if (rel === 'alternate' && (hreflang || media)) {
+        this.currentLink = {
+          ...(hreflang && { lang: hreflang }),
+          url: href,
+          ...(media && { media }),
+        };
       } else if (rel === 'alternate') {
         this.dontpushCurrentLink = true;
         this.currentItem.androidLink = href;

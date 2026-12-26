@@ -12,6 +12,7 @@ import {
 import { parseSitemapIndex } from '../dist/lib/sitemap-index-parser.js';
 import type { SitemapStreamOptions } from '../dist/lib/sitemap-stream.js';
 import { SitemapStream, streamToPromise } from '../dist/lib/sitemap-stream.js';
+import { renderSitemap } from '../dist/lib/sitemap-write.js';
 import { ErrorLevel } from '../dist/lib/types.js';
 import type { SitemapItem } from '../dist/lib/types.js';
 import type { QualifiedTag } from 'sax';
@@ -820,4 +821,46 @@ describe('XMLToSitemapItemStream xhtml:link', () => {
       assert.deepStrictEqual(items[0].links, []);
     });
   }
+});
+
+describe('alternate link with media', () => {
+  const media = 'only screen and (max-width: 640px)';
+  const mobile = `<xhtml:link rel="alternate" media="${media}" href="https://m.a.com/"/>`;
+  const android =
+    '<xhtml:link rel="alternate" href="android-app://com.example/a"/>';
+  const parse = async (links: string) => {
+    const logger = mock.fn();
+    const [item]: SitemapItem[] = await Readable.from([
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml"><url><loc>https://a.com/</loc>${links}</url></urlset>`,
+    ])
+      .pipe(new XMLToSitemapItemStream({ logger }))
+      .toArray();
+    assert.equal(logger.mock.callCount(), 0);
+    return item;
+  };
+
+  it('is returned in links, not as androidLink', async () => {
+    const plain = { img: [], video: [], url: 'https://a.com/' };
+    assert.deepEqual(await parse(mobile), {
+      ...plain,
+      links: [{ url: 'https://m.a.com/', media }],
+    });
+    const german = mobile.replace('media', 'hreflang="de" media');
+    assert.deepEqual(await parse(german), {
+      ...plain,
+      links: [{ lang: 'de', url: 'https://m.a.com/', media }],
+    });
+  });
+
+  it('is kept beside an androidLink after parsing and writing', async () => {
+    for (const links of [mobile + android, android + mobile]) {
+      const item = await parse(links);
+      const xml = await renderSitemap({
+        hostname: 'https://a.com',
+        entries: [item],
+      });
+      assert.ok(xml.includes(mobile), xml);
+      assert.ok(xml.includes(android), xml);
+    }
+  });
 });
