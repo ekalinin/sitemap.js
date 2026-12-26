@@ -149,12 +149,7 @@ await pipeline(
 )
 ```
 
-A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 when the existing entries and the new URLs together exceed that limit. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so pass it the existing entries too:
-
-```sh
-{ npx sitemap --parse ./sitemap.xml; echo; cat ./new-urls.txt; } > ./all-urls.txt
-npx sitemap --index --index-base-url https://example.com/ ./all-urls.txt > ./sitemap-index.xml
-```
+A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 when the existing entries and the new URLs together exceed that limit. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so its input must list every URL, including the existing ones.
 
 ## Control each step with streams
 

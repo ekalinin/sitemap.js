@@ -92,6 +92,11 @@ describe('update-sitemap example', () => {
       );
 
       assert.deepStrictEqual(fs.readdirSync(dir), ['sitemap.xml']);
+
+      fs.writeFileSync(sitemapPath, repeatedSitemap(49998));
+      await runExample(dir);
+      const full = fs.readFileSync(sitemapPath, 'utf8');
+      assert.strictEqual(full.split('<url>').length - 1, 50000);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -113,11 +118,19 @@ describe('update-sitemap example', () => {
     { timeout: 30000 },
     async () => {
       await assertFailureLeavesOriginal(
-        repeatedSitemap(50000),
+        repeatedSitemap(49999),
         '50000 URL limit'
       );
     }
   );
+
+  it('fails without changing the original when it has an invalid value', async () => {
+    await assertFailureLeavesOriginal(
+      urlsetStart +
+        '<url><loc>https://example.com/</loc><priority>7</priority></url></urlset>',
+      'Invalid priority'
+    );
+  });
 
   it('fails without changing the original when the XML is malformed', async () => {
     await assertFailureLeavesOriginal(

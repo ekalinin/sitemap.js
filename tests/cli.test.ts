@@ -212,7 +212,7 @@ describe('cli', () => {
           ),
           (err: { code: number; stderr: string }) => {
             assert.strictEqual(err.code, 1);
-            assert.ok(err.stderr.includes('more than 50000 URLs'));
+            assert.ok(err.stderr.includes('big.xml has more than 50000 URLs'));
             assert.ok(err.stderr.includes('--index, which ignores --prepend'));
             assert.ok(!err.stderr.includes('Unhandled'));
             return true;
@@ -233,7 +233,7 @@ describe('cli', () => {
       fs.writeFileSync(
         big,
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-          '<url><loc>https://example.com/</loc></url>'.repeat(50000) +
+          '<url><loc>https://example.com/</loc></url>'.repeat(49999) +
           '</urlset>'
       );
       try {
@@ -244,7 +244,9 @@ describe('cli', () => {
           ),
           (err: { code: number; stderr: string }) => {
             assert.strictEqual(err.code, 1);
-            assert.ok(err.stderr.includes('more than 50000 URLs'));
+            assert.ok(
+              err.stderr.includes('together have more than 50000 URLs')
+            );
             assert.ok(err.stderr.includes('--index, which ignores --prepend'));
             assert.ok(!err.stderr.includes('Unhandled'));
             return true;

@@ -1,6 +1,6 @@
 // Reads a sitemap, updates its entries, adds new ones, and writes it back
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, rename, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rename, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { compose, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -86,7 +86,8 @@ async function* updatedEntries() {
 }
 
 async function main() {
-  const tmpDir = await mkdtemp(join(dirname(smPath), '.sitemap-update-'));
+  const target = await realpath(smPath);
+  const tmpDir = await mkdtemp(join(dirname(target), '.sitemap-update-'));
   const tmpPath = join(tmpDir, 'sitemap.xml');
   try {
     await pipeline(
@@ -95,7 +96,7 @@ async function main() {
       createWriteStream(tmpPath)
     );
     // Replaces the original in one step, and only after the whole sitemap is written
-    await rename(tmpPath, smPath);
+    await rename(tmpPath, target);
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
   }
