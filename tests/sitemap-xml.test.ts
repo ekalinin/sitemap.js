@@ -35,6 +35,14 @@ describe('text function', () => {
       const output = text(input);
       assert.strictEqual(output, 'A &amp; B &lt; C &gt; D');
     });
+
+    it('should escape CR so XML readers do not turn it into LF', () => {
+      assert.strictEqual(text('a\r\nb\rc'), 'a&#xd;\nb&#xd;c');
+    });
+
+    it('should leave tabs and LF in text content alone', () => {
+      assert.strictEqual(text('a\tb\nc'), 'a\tb\nc');
+    });
   });
 
   describe('type validation', () => {
@@ -175,6 +183,11 @@ describe('otag function', () => {
     it('should escape all special characters in attribute values', () => {
       const result = otag(TagNames.loc, { test: '&<>"\'' });
       assert.strictEqual(result, '<loc test="&amp;&lt;&gt;&quot;&apos;">');
+    });
+
+    it('should escape tabs and line breaks so XML readers keep them', () => {
+      const result = otag(TagNames.loc, { test: 'a\tb\nc\r\nd' });
+      assert.strictEqual(result, '<loc test="a&#x9;b&#xa;c&#xd;&#xa;d">');
     });
   });
 

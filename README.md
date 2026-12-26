@@ -7,6 +7,7 @@ makes creating [sitemap XML](http://www.sitemaps.org/) files easy. [What is a si
 
 - [Installation](#installation)
 - [Generate a sitemap](#generate-a-sitemap)
+  - [From the CLI](#cli-input-formats)
   - [From an array](#generate-a-sitemap-from-an-array)
   - [From Express](#serve-a-sitemap-from-express)
   - [More than 50,000 URLs](#write-more-than-50000-urls)
@@ -44,6 +45,25 @@ All three need `hostname` and `entries`, and share the [same options](./api.md#s
 ```sh
 npx sitemap < listofurls.txt # `npx sitemap -h` for more examples and a list of options.
 ```
+
+### CLI input formats
+
+Pass a filename or pipe in one entry per line (LF or CRLF). An entry can be an
+absolute URL or a [sitemap item](./api.md#sitemap-item-options) as a JSON object.
+You can mix both in one file:
+
+```text
+https://example.com/
+{"url":"https://example.com/news","changefreq":"daily"}
+```
+
+Start each JSON object with `{` in the first column. Don't add blank lines or
+wrap the entries in a JSON array. If you already have an array, convert it to
+lines first, e.g. `jq -cr '.[]' entries.json | npx sitemap`.
+
+`npx sitemap --parse sitemap.xml` writes one JSON object per line, so you can
+feed its output back into the CLI. Add `--single-line-json` to get one JSON
+array instead.
 
 ### Generate a sitemap from an array
 

@@ -13,6 +13,11 @@ const lt = /</g;
 const gt = />/g;
 const apos = /'/g;
 const quot = /"/g;
+// XML readers turn a raw CR (or CRLF) into LF everywhere, and a raw tab, LF or
+// CR in an attribute value into a space. Character references survive both.
+const cr = /\r/g;
+const attrWhitespace = /[\t\n\r]/g;
+const charRef = (c: string): string => `&#x${c.charCodeAt(0).toString(16)};`;
 
 const validAttributeNameRegex = /^[a-zA-Z_:][\w:.-]*$/;
 
@@ -33,6 +38,7 @@ export function text(txt: string): string {
     .replace(amp, '&amp;')
     .replace(lt, '&lt;')
     .replace(gt, '&gt;')
+    .replace(cr, charRef)
     .replace(INVALID_XML_CHARS_REGEX, '');
 }
 
@@ -64,6 +70,7 @@ export function otag(
       .replace(gt, '&gt;')
       .replace(apos, '&apos;')
       .replace(quot, '&quot;')
+      .replace(attrWhitespace, charRef)
       .replace(INVALID_XML_CHARS_REGEX, '');
 
     attrstr += ` ${k}="${val}"`;

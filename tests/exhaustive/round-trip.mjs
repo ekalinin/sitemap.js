@@ -36,7 +36,7 @@ const KNOWN_FINDINGS = [
   },
   {
     name: 'the parser drops dates that the writer accepts',
-    key: /^read-back \| values \| (video|news)\.(expiration|publication)_date = "(2012|2012-07|2012-07-16T19:20(Z|\+08:00)|2012-07-16T19:20:30\.45?Z|yesterday)"$/,
+    key: /^read-back \| values \| (video|news)\.(expiration|publication)_date = "yesterday"$/,
   },
   {
     name: 'the parser drops or cuts values over a limit that the writer does not check',
@@ -50,15 +50,19 @@ const KNOWN_FINDINGS = [
     name: 'the writer accepts video numbers that the parser reads as another number',
     key: /^read-back \| values \| (video\.duration = 1\.5|video\.view_count = (1\.5|1e\+21))$/,
   },
-  {
-    name: 'line breaks and tabs are written raw, so every XML reader changes them',
-    key: /^read-back \| (text \| "\\r"|attribute \| "\\[tnr]"|index \| url containing "\\r")$/,
-  },
 ];
 
 // Each variant breaks one step. Add one for each new step that a mistake could
 // break.
 const VARIANTS = [
+  {
+    name: 'the parser drops years, months, times without seconds, and long fractions',
+    file: 'lib/validation.js',
+    find: 'W3C_DATE_REGEX.test(date)',
+    replace: 'false',
+    group: 'values',
+    property: 'read-back',
+  },
   {
     name: 'text() does not escape "&"',
     file: 'lib/sitemap-xml.js',
@@ -89,6 +93,22 @@ const VARIANTS = [
     find: 'const amp = /&/g;',
     replace: 'const amp = /&(?!lt;)/g;',
     group: 'text',
+    property: 'read-back',
+  },
+  {
+    name: 'text() writes a CR raw',
+    file: 'lib/sitemap-xml.js',
+    find: '.replace(cr, charRef)',
+    replace: '',
+    group: 'text',
+    property: 'read-back',
+  },
+  {
+    name: 'otag() writes tabs and line breaks raw',
+    file: 'lib/sitemap-xml.js',
+    find: '.replace(attrWhitespace, charRef)',
+    replace: '',
+    group: 'attribute',
     property: 'read-back',
   },
   {

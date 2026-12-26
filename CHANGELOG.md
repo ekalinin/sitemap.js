@@ -54,6 +54,18 @@
 
 ### Bug fixes
 
+- `parseSitemap`, `parseSitemapIndex` and the parser streams read every W3C
+  Datetime form (#554). They used to drop a year, a year and month, a time
+  without seconds, and fractional seconds that aren't three digits, and report
+  each as an invalid date.
+- `sitemap --help` describes `--single-line-json` correctly: it prints one JSON
+  array instead of one object per line. The README and `api.md` list the input
+  formats that the CLI and `lineSeparatedURLsToSitemapOptions` accept (#311).
+- `SitemapStream` and `SitemapIndexStream` write a CR in text, and a tab, LF or
+  CR in an attribute value, as a character reference. XML readers, including
+  `parseSitemap`, used to read a raw CR back as LF and a raw tab or line break
+  in an attribute as a space, so a caption or `gallery_loc:title` with line
+  breaks came back changed.
 - `sitemap --prepend` exits with code 1 when the existing sitemap and the new
   URLs together exceed 50,000 URLs, and its limit error points to `--index`.
   It used to write a sitemap with more than 50,000 URLs and exit 0.

@@ -10,6 +10,7 @@ import {
   ObjectStreamToJSON,
 } from '../dist/lib/sitemap-parser.js';
 import type { SitemapStreamOptions } from '../dist/lib/sitemap-stream.js';
+import { SitemapStream, streamToPromise } from '../dist/lib/sitemap-stream.js';
 import { ErrorLevel } from '../dist/lib/types.js';
 import type { SitemapItem } from '../dist/lib/types.js';
 const pipeline = promisify(pipe);
@@ -36,6 +37,28 @@ describe('parseSitemap', () => {
         )
       )
     );
+  });
+
+  it('reads back tabs and line breaks that SitemapStream wrote', async () => {
+    const sms = new SitemapStream();
+    sms.end({
+      url: 'https://example.com/',
+      img: [{ url: 'https://example.com/a.png', caption: 'one\r\ntwo\rthree' }],
+      video: [
+        {
+          thumbnail_loc: 'https://example.com/t.png',
+          title: 'title',
+          description: 'description',
+          gallery_loc: 'https://example.com/gallery',
+          'gallery_loc:title': 'one\ttwo\nthree',
+        },
+      ],
+    });
+    const [item] = await parseSitemap(
+      Readable.from([await streamToPromise(sms)])
+    );
+    assert.strictEqual(item.img[0].caption, 'one\r\ntwo\rthree');
+    assert.strictEqual(item.video[0]['gallery_loc:title'], 'one\ttwo\nthree');
   });
 });
 
