@@ -187,9 +187,12 @@ The example has these limits:
 - It adds URLs. It doesn't change or remove existing URLs, and it doesn't detect duplicates.
 - You must not run it in two processes at once on the same folder. The URLs that one process adds can be lost.
 - The files must be uncompressed and named `sitemap-0.xml`, `sitemap-1.xml`, and so on. `sitemap-index.xml` must list them in that order. `writeSitemap()` names its index `sitemap.xml`, so change `indexName` in the example to add to those files.
-- When it rewrites the last sitemap, it drops comments and the link to a stylesheet.
+- It counts URLs, not bytes. A sitemap can hold at most 50 MB (52,428,800 bytes), and the example doesn't check that. If your entries are long, pass a lower number of URLs per sitemap as the third argument.
+- When it rewrites the last sitemap and the index, it drops comments and the link to a stylesheet. In the last sitemap, it also drops an invalid `<changefreq>` and `<mobile:mobile>`, keeps only the last of several `<video:price>` elements, rounds `<priority>` to one decimal place, and writes dates in UTC. It doesn't warn you.
 
-If reading or writing fails, the existing files are unchanged. After every new file is written, the example moves them into place one at a time, with the index last. If a move fails, every existing URL is still listed, but two things may be left behind: some of the new URLs in the last sitemap, and new sitemaps that the index doesn't list. If you then run the example again with the same URLs, some of them may appear twice.
+If reading or writing fails, the existing files are unchanged. If you stop the example, for example with Ctrl+C, it can leave a folder whose name starts with `.add-urls-`. Delete that folder before you publish the files.
+
+After every new file is written, the example moves them into place one at a time, with the index last. If a move fails, every existing URL is still listed, but two things may be left behind: some of the new URLs in the last sitemap, and new sitemaps that the index doesn't list. If you then run the example again with the same URLs, some of them may appear twice. If the first run fails this way, delete the new sitemaps before you run it again.
 
 For larger systems, see [streaming-sitemaps](https://github.com/shutterstock/streaming-sitemaps).
 

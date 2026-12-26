@@ -1,6 +1,11 @@
 // Adds URLs to a set of sitemaps and their index. Of the existing sitemaps, it rewrites only the last one
 //   node add-urls.js <folder> <file with one new URL per line> [URLs per sitemap]
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  readdirSync,
+} from 'node:fs';
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compose, Readable, Writable } from 'node:stream';
@@ -23,7 +28,7 @@ const urlOf = (number) => new URL(nameOf(number), hostname).href;
 const [dir, newUrls] = process.argv.slice(2);
 const limit = Number(process.argv[4] ?? 45000);
 
-// ErrorLevel.THROW stops the run instead of dropping what the parser can't read
+// ErrorLevel.THROW stops the run for most content that the parser can't read. The README lists what it drops
 const parse = (name, Parser) =>
   compose(
     createReadStream(join(dir, name)),
@@ -36,7 +41,10 @@ async function readIndex() {
     if (index.length > 0 && index.every(({ url }, i) => url === urlOf(i))) {
       return index;
     }
-  } else if (!existsSync(join(dir, nameOf(0)))) {
+  } else if (
+    !existsSync(dir) ||
+    !readdirSync(dir).some((name) => /^sitemap-\d+\.xml$/.test(name))
+  ) {
     return [];
   }
   throw new Error(

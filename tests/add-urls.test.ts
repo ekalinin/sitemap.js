@@ -174,6 +174,15 @@ describe('add-urls example', () => {
         message: /must list every sitemap in order/,
       },
       {
+        when: 'only the index and the first sitemap are missing',
+        prepare: () => {
+          fs.rmSync(path.join(dir, 'sitemap-index.xml'));
+          fs.rmSync(path.join(dir, 'sitemap-0.xml'));
+        },
+        lines: pages(250, 600),
+        message: /must list every sitemap in order/,
+      },
+      {
         when: 'reading the new URLs fails after new sitemaps are written',
         lines: [...pages(250, 600), '{"url":'],
         message: /JSON/,
