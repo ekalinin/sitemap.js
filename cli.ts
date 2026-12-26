@@ -131,11 +131,11 @@ Options:
   --index                Create an index and stream that out. Writes out sitemaps along the way.
   --index-base-url       Base url the sitemaps will be hosted eg. https://example.com/sitemaps/
   --limit=45000          Set a custom limit to the items per sitemap
-  --parse                Parse fed xml and spit out config
+  --parse                Read sitemap XML and print one JSON object per line
   --prepend=sitemap.xml  Prepend the streamed in sitemap configs to sitemap.xml
   --gzip                 Compress output. With --index, also gzips each sitemap
                          and names it sitemap-N.xml.gz
-  --single-line-json     When used with parse, it spits out each entry as json rather than the whole json.
+  --single-line-json     With --parse, print one JSON array instead of one object per line
 
 # examples
 
