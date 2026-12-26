@@ -110,11 +110,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     return this.entryCount;
   }
 
-  protected onOpenTag(name: string, tag: QualifiedTag): void {
-    if (name.startsWith('news:') && !this.currentItem.news) {
+  protected onOpenTag(tag: QualifiedTag, resolvedName: string): void {
+    if (resolvedName.startsWith('news:') && !this.currentItem.news) {
       this.currentItem.news = newsTemplate();
     }
-    if (name === 'xhtml:link') {
+    if (resolvedName === 'xhtml:link') {
       const rel = getAttrValue(tag.attributes.rel);
       const href = getAttrValue(tag.attributes.href);
       const hreflang = getAttrValue(tag.attributes.hreflang);

@@ -377,6 +377,8 @@ parseSitemap(createReadStream('./example.xml')).then(
 
 The parser stops emitting items after 50,000 `<url>` entries, so `parseSitemap` never resolves with more than that. It stops reading the source at that point, destroys it, and resolves with the first 50,000 items. It rejects if the source stream fails or the XML is truncated.
 
+The parsers match elements by XML namespace, whatever prefix the document uses. They ignore an element in a namespace that they don't recognize, and report it as an unhandled tag.
+
 ## XMLToSitemapIndexStream
 
 Takes a stream of sitemap index xml and transforms it into a stream of `IndexItem` objects (`{ url, lastmod? }`). Accepts the same `level`, `logger` and `maxEntries` options, and exposes the same `errors`, `errorCount`, `error` and `entryCount` fields, as [XMLToSitemapItemStream](#xmltositemapitemstream).

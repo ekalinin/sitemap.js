@@ -110,11 +110,7 @@ export const NAMESPACE_PREFIXES = Object.keys(
   NAMESPACES
 ) as (keyof typeof NAMESPACES)[];
 
-/**
- * Namespaces that the parsers recognize, with the prefix that TagNames uses
- * for each. A document can bind any prefix to them.
- */
-export const TAG_NAME_PREFIXES: ReadonlyMap<string, string> = new Map([
+export const PREFIX_BY_NAMESPACE_URI: ReadonlyMap<string, string> = new Map([
   [SITEMAP_NAMESPACE_URI, ''],
   ['http://www.google.com/schemas/sitemap-mobile/1.0', 'mobile:'],
   ...NAMESPACE_PREFIXES.map((prefix): [string, string] => [

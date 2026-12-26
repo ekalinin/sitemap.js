@@ -60,6 +60,14 @@ const KNOWN_FINDINGS = [
 // break.
 const VARIANTS = [
   {
+    name: 'the parser matches elements by prefix, not by namespace',
+    file: 'lib/sax-parser-stream.js',
+    find: 'if (!uri) {',
+    replace: 'if (true) {',
+    group: 'chunks',
+    property: 'any-chunks',
+  },
+  {
     name: 'text() does not escape "&"',
     file: 'lib/sitemap-xml.js',
     find: "return txt\n        .replace(amp, '&amp;')",
@@ -1117,6 +1125,9 @@ const GROUPS = {
     const index = Buffer.from(
       `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>${PAGE}é?a&amp;😀</loc><lastmod>2012-07-16</lastmod></sitemap></sitemapindex>`
     );
+    const prefixed = Buffer.from(
+      `<s:urlset xmlns:s="http://www.sitemaps.org/schemas/sitemap/0.9"><s:url><s:loc>${PAGE}</s:loc><image xmlns="http://www.google.com/schemas/sitemap-image/1.1"><loc>${PAGE}i</loc></image><x:loc xmlns:x="urn:x">${PAGE}x</x:loc></s:url></s:urlset>`
+    );
     const plain = { img: [], video: [], links: [] };
     const documents = [
       [
@@ -1136,6 +1147,12 @@ const GROUPS = {
             img: [{ url: `${PAGE}é😀`, caption: 'a é\n <b> ]] 😀  c' }],
           },
         ],
+      ],
+      [
+        'a sitemap with other prefixes',
+        SITEMAP,
+        prefixed,
+        [{ ...plain, url: PAGE, img: [{ url: `${PAGE}i` }] }],
       ],
       [
         'a short sitemap',
