@@ -1,12 +1,12 @@
 import { SitemapAndIndexStream } from './sitemap-index-stream.js';
 import { SitemapStream } from './sitemap-stream.js';
 import {
+  createGzipStreams,
   errorMessage,
   lineSeparatedURLsToSitemapOptions,
   openSitemapFile,
 } from './utils.js';
 import { DEFAULT_SITEMAP_ITEM_LIMIT } from './constants.js';
-import { createGzip } from 'node:zlib';
 import { createWriteStream, createReadStream, promises } from 'node:fs';
 import { normalize, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -77,7 +77,6 @@ export interface SimpleSitemapAndIndexOptions {
  * A simpler interface for creating sitemaps and indexes.
  * Automatically handles splitting large datasets into multiple sitemap files.
  *
- * @param options - Configuration options
  * @returns A promise that resolves when all sitemaps and the index are written
  * @throws {InvalidHostnameError} If hostname or sitemapHostname is invalid
  * @throws {InvalidPathError} If destinationDir contains path traversal
@@ -88,7 +87,7 @@ export interface SimpleSitemapAndIndexOptions {
  */
 export const simpleSitemapAndIndex = async ({
   hostname,
-  sitemapHostname = hostname, // if different
+  sitemapHostname = hostname,
   sourceData,
   destinationDir,
   limit = DEFAULT_SITEMAP_ITEM_LIMIT,
@@ -97,7 +96,6 @@ export const simpleSitemapAndIndex = async ({
   xslUrl,
   logger,
 }: SimpleSitemapAndIndexOptions): Promise<void> => {
-  // Validate all inputs upfront
   validateURL(hostname, 'hostname');
   validateURL(sitemapHostname, 'sitemapHostname');
   validatePath(destinationDir, 'destinationDir');
@@ -107,7 +105,6 @@ export const simpleSitemapAndIndex = async ({
     validateXSLUrl(xslUrl);
   }
 
-  // Create destination directory with error context
   try {
     await promises.mkdir(destinationDir, { recursive: true });
   } catch (err) {
@@ -117,7 +114,6 @@ export const simpleSitemapAndIndex = async ({
     );
   }
 
-  // Normalize publicBasePath (don't mutate the parameter)
   const normalizedPublicBasePath = publicBasePath.endsWith('/')
     ? publicBasePath
     : publicBasePath + '/';
@@ -130,7 +126,6 @@ export const simpleSitemapAndIndex = async ({
         destinationDir,
         gzip,
         toURL: (fileName) => {
-          // Construct public path for the sitemap index
           const publicPath = normalize(
             `${normalizedPublicBasePath}./${fileName}`
           );
@@ -147,7 +142,6 @@ export const simpleSitemapAndIndex = async ({
         onError: (err) => sitemapAndIndexStream.destroy(err),
       }),
   });
-  // Handle different sourceData types with proper error handling
   let src: Readable;
   if (typeof sourceData === 'string') {
     try {
@@ -178,7 +172,7 @@ export const simpleSitemapAndIndex = async ({
       return await pipeline(
         src,
         sitemapAndIndexStream,
-        createGzip(),
+        ...createGzipStreams(),
         createWriteStream(writePath)
       );
     } else {

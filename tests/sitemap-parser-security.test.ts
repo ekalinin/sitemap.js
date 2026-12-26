@@ -1,6 +1,6 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable, Writable } from 'node:stream';
+import { PassThrough, Readable, Writable } from 'node:stream';
 import { promisify } from 'node:util';
 import { pipeline as pipe } from 'node:stream';
 import {
@@ -586,12 +586,10 @@ describe('sitemap-parser security tests', () => {
   });
 
   describe('sitemap entry limit', () => {
-    // Longer timeout for this test
     it(
       'should warn when exceeding 50k URL entries',
       { timeout: 60000 },
       async () => {
-        // Generate a sitemap with more than 50k URLs (just test a few over limit)
         const urls = Array(50010)
           .fill('<url><loc>http://example.com</loc></url>')
           .join('');
@@ -1511,7 +1509,6 @@ describe('XMLToSitemapItemStream entry cap', () => {
       `<url><loc>https://e.com/${i}</loc></url>`;
     function* chunks(): Generator<string> {
       yield '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
-      // Far more entries than the cap, in chunks of 1,000
       for (let c = 0; c < max / 1000 + 50; c++) {
         pulled++;
         let s = '';
@@ -1528,6 +1525,14 @@ describe('XMLToSitemapItemStream entry cap', () => {
     } finally {
       errorSpy.mock.restore();
     }
+  });
+
+  it('parseSitemap keeps the entries before the cap if the source closes at once', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const xml = new PassThrough();
+    xml.write(urlsetXml(LIMITS.MAX_SITEMAP_ITEM_LIMIT + 1));
+    const items = await parseSitemap(xml);
+    assert.strictEqual(items.length, LIMITS.MAX_SITEMAP_ITEM_LIMIT);
   });
 
   it('parseSitemap rejects when the source stream fails', async () => {

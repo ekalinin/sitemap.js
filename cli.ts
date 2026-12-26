@@ -2,7 +2,6 @@
 import { createReadStream, readFileSync } from 'node:fs';
 import { Readable, Transform, pipeline, type Writable } from 'node:stream';
 import { URL } from 'node:url';
-import { createGzip } from 'node:zlib';
 import { parseArgs } from 'node:util';
 
 import { xmlLint } from './lib/xmllint.js';
@@ -13,6 +12,7 @@ import {
   XMLToSitemapItemStream,
 } from './lib/sitemap-parser.js';
 import {
+  createGzipStreams,
   findUp,
   lineSeparatedURLsToSitemapOptions,
   openSitemapFile,
@@ -153,13 +153,17 @@ Use XMLLib to validate your sitemap (requires xmllib)
   npx sitemap --validate sitemap.xml
 `);
 } else if (argv.parse) {
+  const toJSON = new ObjectStreamToJSON({
+    lineSeparated: !argv['single-line-json'],
+  });
   const streams: [Readable, ...Writable[]] = [
     getStream(),
     new XMLToSitemapItemStream({ level: ErrorLevel.THROW }),
-    new ObjectStreamToJSON({ lineSeparated: !argv['single-line-json'] }),
+    toJSON,
   ];
   if (argv.gzip) {
-    streams.push(createGzip());
+    toJSON.setEncoding('utf8');
+    streams.push(...createGzipStreams());
   }
   pipeToStdout(streams, { quietEPIPE: true });
 } else if (argv.validate) {
@@ -167,21 +171,15 @@ Use XMLLib to validate your sitemap (requires xmllib)
     .then((): void => console.log('valid'))
     .catch(([error, stderr]: [Error | null, Buffer?]): void => {
       if (error instanceof XMLLintUnavailable || stderr === undefined) {
-        // No xmllint output to show (xmllint missing, or the schema could
-        // not be found), so report the error itself. Exit 2: validation
-        // could not run, as distinct from a file that failed it.
         console.error(error?.message);
         process.exitCode = 2;
         return;
       } else {
         console.log(stderr);
-        // Exit 1 so scripts and CI can detect an invalid sitemap
         process.exitCode = 1;
       }
     });
 } else if (argv.index) {
-  // Decimal digits only: Number() alone would also accept forms such as
-  // "1e3", "0x10" or " 250 ". Anything else becomes NaN, which fails below.
   const limit =
     argv.limit === undefined
       ? undefined
@@ -193,7 +191,6 @@ Use XMLLib to validate your sitemap (requires xmllib)
       validateLimit(limit);
     }
   } catch {
-    // Report the value as typed, rather than the NaN it parsed to
     console.error(`--limit: ${new InvalidLimitError(argv.limit).message}`);
     process.exit(2);
   }
@@ -206,7 +203,6 @@ Use XMLLib to validate your sitemap (requires xmllib)
   const sms = new SitemapAndIndexStream({
     limit,
     getSitemapStream: (i) =>
-      // Gzipped files are named .xml.gz, as simpleSitemapAndIndex names them
       openSitemapFile(i, new SitemapStream(), {
         destinationDir: '.',
         gzip: Boolean(argv.gzip),
@@ -220,22 +216,15 @@ Use XMLLib to validate your sitemap (requires xmllib)
     sms,
   ];
   if (argv.gzip) {
-    streams.push(createGzip());
+    streams.push(...createGzipStreams());
   }
-  // sitemap files are written as the index streams out, so a reader that
-  // stops early leaves them incomplete: report it
   pipeToStdout(streams, { quietEPIPE: false });
 } else {
   const sources: (() => Readable)[] = [];
   const prepend = argv.prepend;
   if (prepend) {
-    // Read the existing sitemap to the end before the new URLs, so its
-    // entries come first and one source ending can't end the sitemap early
     sources.push(() => {
       const parser = new XMLToSitemapItemStream();
-      // Past the cap the parser drops entries and only logs it, which would
-      // write a truncated sitemap and exit 0. Fail instead: the output can't
-      // hold more than a sitemap may.
       parser.once('maxEntriesExceeded', (max: number) => {
         parser.destroy(
           new Error(
@@ -277,7 +266,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
   }
   streams.push(new SitemapStream());
   if (argv.gzip) {
-    streams.push(createGzip());
+    streams.push(...createGzipStreams());
   }
   pipeToStdout(streams, { quietEPIPE: true });
 }

@@ -1,4 +1,5 @@
 import { URL } from 'node:url';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TransformOptions } from 'node:stream';
 /**
  * How frequently the page is likely to change. This value provides general
@@ -450,7 +451,6 @@ export enum IndexTagNames {
 }
 
 /**
- * Generic object with string keys and any values
  * Used for XML attribute building and other flexible data structures
  */
 export interface StringObj {
@@ -458,21 +458,11 @@ export interface StringObj {
   [index: string]: any;
 }
 
-/**
- * Receives the joined character data for an element, or a message when the
- * element's character data was dropped for exceeding the buffer cap.
- * Internal: index.ts does not re-export it.
- */
 export interface CharDataHandlers {
   onText: (tag: string, text: string) => void;
   onOverflow: (message: string) => void;
 }
 
-/**
- * Buffers a SAX parser's character data (text and CDATA) per element and
- * hands it to CharDataHandlers at each tag boundary.
- * Internal: index.ts does not re-export it.
- */
 export interface CharDataBuffer {
   openTag: (name: string) => void;
   append: (text: string) => void;
@@ -497,7 +487,6 @@ export interface SaxParserStreamOptions extends TransformOptions {
 }
 
 /** Options for `XMLToSitemapItemStream` */
-// Kept as a named interface for backward compatibility and declaration merging
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface XMLToSitemapItemStreamOptions extends SaxParserStreamOptions {}
 
@@ -505,37 +494,16 @@ export interface XMLToSitemapItemStreamOptions extends SaxParserStreamOptions {}
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface XMLToSitemapIndexItemStreamOptions extends SaxParserStreamOptions {}
 
-/**
- * What a parser subclass tells the shared `SaxParserStream` base. Internal:
- * index.ts does not re-export it.
- */
 export interface SaxParserStreamConfig {
-  /** Whether a tag belongs to the parsed format; others are reported */
   isKnownTag: (name: string) => boolean;
-  /** Error text for the first entry past the entry cap */
   overflowMessage: (maxEntries: number) => string;
 }
 
-/**
- * Options for `openSitemapFile`, which writes one sitemap of a
- * `SitemapAndIndexStream` to `sitemap-N.xml` (or `sitemap-N.xml.gz`).
- * Internal: shared by `simpleSitemapAndIndex` and the CLI; index.ts does not
- * re-export it.
- */
 export interface SitemapFileOptions {
-  /** Directory the sitemap file is written to */
   destinationDir: string;
-  /** Gzip the file and name it `.xml.gz` */
   gzip: boolean;
-  /** Builds the sitemap's public URL from its file name, such as `sitemap-0.xml.gz` */
   toURL: (fileName: string) => string;
-  /** Names where the URL came from in a validation error */
   urlParamName: string;
-  /**
-   * Called with any error from the sitemap-to-file pipeline. Usually destroys
-   * the `SitemapAndIndexStream`, which also covers failures after it has
-   * stopped watching this file.
-   */
   onError: (err: Error) => void;
 }
 
@@ -550,3 +518,92 @@ export interface NSArgs {
   image: boolean;
   custom?: string[];
 }
+
+/** One page of a sitemap: a URL or path, or an object with its details. */
+export type SitemapEntry =
+  | string
+  | (Omit<SitemapItemLoose, 'changefreq'> & {
+      changefreq?: `${EnumChangefreq}`;
+    });
+
+/**
+ * Anything that yields entries: an array, a generator, a database cursor, or a
+ * stream. `& object` rejects a plain string, such as a file path, which would
+ * otherwise type-check as an iterable of characters.
+ */
+export type SitemapEntries = (
+  Iterable<SitemapEntry> | AsyncIterable<SitemapEntry>
+) &
+  object;
+
+/** Entries that can be read more than once: an array, or a function. */
+export type RereadableEntries =
+  readonly SitemapEntry[] | (() => SitemapEntries | Promise<SitemapEntries>);
+
+/** Options shared by `renderSitemap`, `writeSitemap` and `serveSitemap` */
+export interface SitemapOptions {
+  /** Where the pages live. Entries that are paths are resolved against it. */
+  hostname: string;
+  /** How to handle invalid entries. @default ErrorLevel.WARN */
+  level?: ErrorLevel;
+  /** Receives warnings. Defaults to the console; pass `false` to silence. */
+  logger?: Logger | false;
+  /** Replaces the default handling of invalid entries */
+  errorHandler?: ErrorHandler;
+  /** Write `lastmod` without the time. @default false */
+  lastmodDateOnly?: boolean;
+  /** XML namespaces to declare. Defaults to all the built-in ones. */
+  xmlns?: NSArgs;
+  /** URL of an XSL stylesheet for the sitemaps. An index doesn't use it. */
+  xslUrl?: string;
+}
+
+export interface RenderSitemapOptions extends SitemapOptions {
+  entries: SitemapEntries | RereadableEntries;
+}
+
+/** Options of the functions that can split entries over several files */
+export interface SplitSitemapOptions extends SitemapOptions {
+  /** Most entries per file, from 1 to 50,000. @default 45000 */
+  limit?: number;
+  /**
+   * Public folder of the sitemap files, relative to `hostname`.
+   * @default './'
+   */
+  publicBasePath?: string;
+}
+
+export interface WriteSitemapOptions extends SplitSitemapOptions {
+  entries: SitemapEntries | RereadableEntries;
+  /** Folder to write to. Created if it doesn't exist. */
+  dir: string;
+  /** Write `.xml.gz` files. @default false */
+  gzip?: boolean;
+  /** Stops the run and leaves the existing files unchanged */
+  signal?: AbortSignal;
+}
+
+export interface WrittenSitemap {
+  /** The address to submit: the sitemap, or the index if there is one */
+  url: string;
+  /** Absolute paths of the files written, starting with the one at `url` */
+  files: string[];
+  /** Number of entries written */
+  count: number;
+}
+
+export interface ServeSitemapOptions extends SplitSitemapOptions {
+  /** Read again on every refresh, so a one-time iterable is not accepted */
+  entries: RereadableEntries;
+  /** Seconds until a copy is refreshed. @default 3600 */
+  maxAge?: number;
+  /** Most seconds that generating a copy can take. @default 600 */
+  timeout?: number;
+}
+
+/** A request handler for `http.createServer()`, Express or Connect */
+export type SitemapHandler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  next?: (err?: unknown) => void
+) => Promise<void>;

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
-import { exec as execCb } from 'node:child_process';
+import { exec as execCb, spawnSync } from 'node:child_process';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
 import { hasXMLLint } from './util.ts';
@@ -141,8 +141,6 @@ describe('cli', () => {
     'writes every prepended entry before the new urls',
     { timeout: 30000, skip: isWindows },
     async () => {
-      // perf-data.xml takes longer to parse than stdin takes to end, which
-      // used to end the sitemap after the first url
       const { stdout } = await exec(
         'echo "https://example.com/new/" | node ./dist/cli.js --prepend ./tests/mocks/perf-data.xml',
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
@@ -177,6 +175,22 @@ describe('cli', () => {
       );
     }
   );
+
+  it('reports a missing file after --prepend without crashing', async () => {
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [
+        './dist/cli.js',
+        '--prepend',
+        './tests/mocks/perf-data.xml',
+        'no-such-file.txt',
+      ],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+    );
+    assert.match(stderr, /^ENOENT: .*no-such-file\.txt'$/m);
+    assert.doesNotMatch(stderr, /Unhandled/);
+    assert.strictEqual(status, 1);
+  });
 
   it(
     'exits with code 1 when the --prepend file has more than 50,000 urls',
@@ -278,7 +292,6 @@ describe('cli', () => {
       code: 1,
     },
     { args: '--parse no-such-file.txt', code: 1 },
-    // 2, not 1: the file was never validated, so it isn't invalid
     { args: '--validate no-such-file.txt', code: 2, skip: skipWithoutXMLLint },
   ]) {
     it(`prints one line for a missing file: ${args}`, { skip }, async () => {
@@ -373,6 +386,41 @@ describe('cli', () => {
       }
     }
   );
+
+  for (const flags of ['', '--single-line-json']) {
+    it(
+      `gzips the same JSON that --parse prints ${flags}`.trimEnd(),
+      { timeout: 30000, skip: isWindows },
+      async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-gz-'));
+        try {
+          const urls = Array.from(
+            { length: 2000 },
+            (_, i) =>
+              `<url><loc>https://example.com/${i}</loc><image:image><image:loc>https://example.com/i.png</image:loc><image:title>é中😀</image:title></image:image></url>`
+          );
+          const file = path.join(dir, 'sitemap.xml');
+          fs.writeFileSync(
+            file,
+            `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${urls.join('')}</urlset>`
+          );
+          const parse = async (gzip: string): Promise<Buffer> => {
+            const { stdout } = await exec(
+              `node ./dist/cli.js --parse ${flags} ${gzip} ${file}`,
+              { encoding: 'buffer', maxBuffer: 10 * 1024 * 1024 }
+            );
+            return stdout;
+          };
+          const plain = await parse('');
+          const zipped = await parse('--gzip');
+          assert.ok(plain.toString().includes('é中😀'));
+          assert.ok(zlib.gunzipSync(zipped).equals(plain));
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      }
+    );
+  }
 
   it('accepts json line separated urls', async () => {
     const { stdout } = await exec(

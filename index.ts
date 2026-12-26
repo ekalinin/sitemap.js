@@ -19,8 +19,6 @@ export {
   SitemapStream,
   type SitemapStreamOptions,
 } from './lib/sitemap-stream.js';
-// Listed explicitly, like the types below, so a new error class is public
-// only once it is added here
 export {
   NoURLError,
   NoConfigError,
@@ -57,9 +55,6 @@ export {
   InvalidXSLUrlError,
   InvalidXMLAttributeNameError,
 } from './lib/errors.js';
-// Listed explicitly rather than `export *`, so types.ts can hold internal types
-// (such as SitemapFileOptions) without making them public API. IndexTagNames
-// and the parser options are exported with their modules below.
 export {
   EnumChangefreq,
   EnumYesNo,
@@ -80,7 +75,19 @@ export {
   type Logger,
   type StringObj,
   type SaxParserStreamOptions,
+  type SitemapEntry,
+  type SitemapEntries,
+  type RereadableEntries,
+  type SitemapOptions,
+  type SplitSitemapOptions,
+  type RenderSitemapOptions,
+  type WriteSitemapOptions,
+  type WrittenSitemap,
+  type ServeSitemapOptions,
+  type SitemapHandler,
 } from './lib/types.js';
+export { renderSitemap, writeSitemap } from './lib/sitemap-write.js';
+export { serveSitemap } from './lib/sitemap-serve.js';
 export {
   lineSeparatedURLsToSitemapOptions,
   mergeStreams,

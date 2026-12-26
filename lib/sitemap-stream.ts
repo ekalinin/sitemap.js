@@ -92,7 +92,6 @@ const defaultStreamOpts: SitemapStreamOptions = {
  * of either [SitemapItemOptions](#sitemap-item-options) or url strings into a
  * Sitemap. The readable stream it transforms **must** be in object mode.
  *
- * @param {SitemapStreamOptions} opts - Configuration options
  * @param {string} [opts.hostname] - Base URL for relative paths. Must use http:// or https:// protocol
  * @param {ErrorLevel} [opts.level=ErrorLevel.WARN] - Error handling level (SILENT, WARN, or THROW)
  * @param {boolean} [opts.lastmodDateOnly=false] - Format lastmod as date only (YYYY-MM-DD)
@@ -145,12 +144,10 @@ export class SitemapStream extends Transform {
   constructor(opts = defaultStreamOpts) {
     super({ ...opts, objectMode: true });
 
-    // Validate hostname if provided
     if (opts.hostname !== undefined) {
       validateURL(opts.hostname, 'hostname');
     }
 
-    // Validate xslUrl if provided
     if (opts.xslUrl !== undefined) {
       validateXSLUrl(opts.xslUrl);
     }
@@ -158,11 +155,7 @@ export class SitemapStream extends Transform {
     this.hasHeadOutput = false;
     this.hostname = opts.hostname;
     this.level = opts.level || ErrorLevel.WARN;
-    // Resolve without the level: `level` is a public field that callers may
-    // change after construction. validateSMIOptions receives the current
-    // level on every item and skips logging at SILENT.
     this.logger = resolveLogger(ErrorLevel.WARN, opts.logger);
-    // Read this.logger at call time so reassigning it later takes effect
     this.errorHandler =
       opts.errorHandler ??
       loggingErrorHandler((level, ...message) =>
@@ -170,15 +163,13 @@ export class SitemapStream extends Transform {
       );
     this.lastmodDateOnly = opts.lastmodDateOnly || false;
     this.xmlns = opts.xmlns || defaultXMLNS;
-    // Fail at construction, like an invalid hostname, rather than on the
-    // first write
     if (this.xmlns.custom) {
       validateCustomNamespaces(this.xmlns);
     }
     this.xslUrl = opts.xslUrl;
   }
 
-  private headXML(): string {
+  protected headXML(): string {
     this.hasHeadOutput = true;
     const { xmlns } = this;
     const head = getURLSetNs(xmlns, this.xslUrl);
@@ -198,26 +189,31 @@ export class SitemapStream extends Transform {
     return `<url${declarations}${urlXML.slice('<url'.length)}`;
   }
 
+  /**
+   * The XML of one entry, after the head if `headXML` hasn't been called yet.
+   * @throws If the entry can't be normalized or serialized, or is invalid at
+   * `ErrorLevel.THROW`
+   */
+  protected itemXML(item: SitemapItemLoose | string): string {
+    const xml = sitemapItemToXML(
+      validateSMIOptions(
+        normalizeURL(item, this.hostname, this.lastmodDateOnly),
+        this.level,
+        this.errorHandler
+      )
+    );
+    const head = this.hasHeadOutput ? '' : this.headXML();
+    return head + this.declareMissingNamespaces(xml);
+  }
+
   _transform(
     item: SitemapItemLoose,
     encoding: string,
     callback: TransformCallback
   ): void {
-    // Report every failure (an invalid item at ErrorLevel.THROW, an item
-    // normalizeURL rejects, one that can't be serialized) as a stream error.
-    // Thrown here, it would escape write(), and crash the process when the
-    // stream is piped.
     let xml: string;
     try {
-      xml = sitemapItemToXML(
-        validateSMIOptions(
-          normalizeURL(item, this.hostname, this.lastmodDateOnly),
-          this.level,
-          this.errorHandler
-        )
-      );
-      const head = this.hasHeadOutput ? '' : this.headXML();
-      xml = head + this.declareMissingNamespaces(xml);
+      xml = this.itemXML(item);
     } catch (err) {
       callback(toError(err));
       return;
@@ -226,8 +222,6 @@ export class SitemapStream extends Transform {
   }
 
   _flush(cb: TransformCallback): void {
-    // With no items, still emit a well-formed (empty) urlset, as
-    // SitemapIndexStream does for an empty index
     if (!this.hasHeadOutput) {
       this.push(this.headXML());
     }
@@ -243,7 +237,6 @@ export class SitemapStream extends Transform {
  *
  * ⚠️ CAUTION: This function should not generally be used in production / when writing to files as it holds a copy of the entire file contents in memory until finished.
  *
- * @param {Readable} stream - The readable stream to convert to a promise.
  * @returns {Promise<Buffer>} A promise that resolves with the concatenated data from the stream as a Buffer, or rejects with an error if one occurred while reading from the stream. If the stream is empty, the promise is rejected with an EmptyStream error.
  * @throws {EmptyStream} If the stream is empty.
  */

@@ -508,7 +508,6 @@ describe('Sitemap Index Security', () => {
       assert.strictEqual(items.length, 2);
       assert.strictEqual(stream.entryCount, 5);
       assert.match(stream.error?.message ?? '', /exceeds maximum of 2 entries/);
-      // logs once at the boundary, not once per dropped entry
       const capLogs = logger.mock.calls.filter(
         (c) => c.arguments[0] === 'error'
       );

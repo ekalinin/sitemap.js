@@ -36,6 +36,22 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+### Features
+
+- `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
+  string, as files, or as a route on an Express or Node.js server. They take any
+  iterable of entries, split at 45,000 entries or 50 MB, and write an index when
+  one is needed. If the entries fail partway, existing files stay unchanged. The
+  stream classes and `simpleSitemapAndIndex` work as before.
+
+### Performance
+
+- `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
+  instead of 868 ms for 100,000 URLs on an Apple M5 Pro. They now join the XML
+  into chunks of about 64 KB before compressing it. The XML is the same.
+- `sitemap --parse --gzip` does the same with its JSON: 84 ms instead of 605 ms
+  for 45,000 URLs.
+
 ### Bug fixes
 
 - `sitemap --prepend` exits with code 1 when the existing sitemap and the new
@@ -45,6 +61,11 @@
   respects backpressure, and leaves the original file untouched when parsing,
   size limits, or writing fail. The README now describes how to append to an
   existing sitemap with the CLI and in code.
+- `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
+  `SitemapStream` writes for an item's `expires`. They used to drop it and
+  report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream
+  failed on the library's own output. An `<expires>` that is not an ISO 8601
+  date is reported like an invalid `<lastmod>`.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.
@@ -376,7 +397,7 @@ base class, so they report errors and cap entries the same way.
   in every tag. Previously only the 8 tags from issue #445 (`loc`, `image:loc`,
   `video:title`, `video:description`, `news:name`, `news:title`,
   `image:caption`, `image:title`) accepted CDATA; content in any other tag was
-  logged as unhandled. See `docs/adr/0001-cdata-is-character-data.md`.
+  logged as unhandled.
 - `xmlLint()` no longer probes for the binary with `which`, which is not a
   command on Windows and made validation report `XMLLintUnavailable` there even
   when xmllint was installed. A missing binary is now detected via `ENOENT` from
