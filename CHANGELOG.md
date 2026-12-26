@@ -91,7 +91,8 @@
 - `SitemapIndexStream` and `SitemapAndIndexStream` write each sitemap URL in the
   same form. `https://www.example.com/ümlat a.xml` in an index is now
   `https://www.example.com/%C3%BCmlat%20a.xml`, and `https://example.com` is
-  `https://example.com/`.
+  `https://example.com/`. The limit of 2,048 characters now applies to the
+  escaped URL too, so an index URL that grows past it is reported as invalid.
 
 #### Alternate links can have `media` instead of a language
 

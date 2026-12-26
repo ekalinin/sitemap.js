@@ -266,8 +266,8 @@ const VARIANTS = [
   {
     name: 'the index writer does not escape URLs',
     file: 'lib/sitemap-index-stream.js',
-    find: 'new URL(url).toString()',
-    replace: 'url',
+    find: 'url = escaped;',
+    replace: '',
     group: 'index',
     property: 'read-back',
   },

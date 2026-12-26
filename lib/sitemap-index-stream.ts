@@ -188,6 +188,11 @@ export class SitemapIndexStream extends Transform {
 
       try {
         validateURL(url, 'Sitemap index URL');
+        const escaped = new URL(url).toString();
+        if (escaped !== url) {
+          validateURL(escaped, 'Sitemap index URL');
+          url = escaped;
+        }
       } catch (error) {
         const validationMsg =
           error instanceof Error ? error.message : String(error);
@@ -224,7 +229,7 @@ export class SitemapIndexStream extends Transform {
 
       const entry = [
         otag(IndexTagNames.sitemap),
-        element(IndexTagNames.loc, new URL(url).toString()),
+        element(IndexTagNames.loc, url),
         ...(lastmod ? [element(IndexTagNames.lastmod, lastmod)] : []),
         ctag(IndexTagNames.sitemap),
       ];

@@ -62,6 +62,24 @@ describe('sitemapIndex', () => {
       );
     });
 
+    it('checks the length of a URL after it escapes it', async () => {
+      const start = 'https://www.example.com/';
+      const longest = start + '日'.repeat(224) + 'a'.repeat(8);
+      assert.equal(new URL(longest).href.length, 2048);
+
+      const write = async (url: string) => {
+        const smis = new SitemapIndexStream({ level: ErrorLevel.THROW });
+        smis.end(url);
+        return (await streamToPromise(smis)).toString();
+      };
+
+      assert.ok((await write(longest)).includes(new URL(longest).href));
+      await assert.rejects(
+        write(longest + 'a'),
+        /Sitemap index URL exceeds maximum length of 2048 characters/
+      );
+    });
+
     it('escapes URLs once', async () => {
       const smis = new SitemapIndexStream({ level: ErrorLevel.THROW });
       smis.write('https://www.example.com/ümlat a.xml');
