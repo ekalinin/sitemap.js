@@ -63,7 +63,7 @@ try {
 Takes the [shared options](#shared-options), and:
 
 - **dir** (required): Folder to write to, absolute or relative. `writeSitemap` creates it if it doesn't exist. Don't pass a path from untrusted input.
-- **limit**: Most entries per file, from 1 to 50,000. Default: 45000. A file also ends before it passes 50 MB.
+- **limit**: Most entries per file, from 1 to 50,000. Default: 45000. A file also ends before it passes 50 MB. For a news sitemap, set `limit: 1000`, because Google allows at most [1,000 `news:news` tags](https://developers.google.com/search/docs/crawling-indexing/sitemaps/news-sitemap#news-sitemap-best-practices) in one sitemap.
 - **publicBasePath**: Public folder of the files, relative to `hostname`. Default: `'./'`
 - **gzip**: Write `.xml.gz` files. Default: `false`
 - **signal**: An `AbortSignal` that stops the run.
@@ -109,7 +109,7 @@ Each process keeps its copy in a folder in the system's temporary directory, and
 - **hostname** (required): Where the pages live. Entries that are paths are resolved against it.
 - **entries** (required): The pages, as URLs, paths or [item options](#sitemap-item-options). Pass an array, anything you can loop over with `for await`, or a function that returns either. An entry that isn't a URL and has no `url` rejects with a `TypeError`, whatever the `level`.
 - **level**: How to handle invalid entries. Default: `ErrorLevel.WARN`
-- **logger**: Receives warnings. Pass `false` to silence them. Default: the console
+- **logger**: Receives warnings, including one for each sitemap that has more than 1,000 entries with `news`. Pass `false` to silence them. Default: the console
 - **errorHandler**: Replaces the default handling of invalid entries.
 - **lastmodDateOnly**: Write `lastmod` without the time. Default: `false`
 - **xmlns**: XML namespaces to declare, as in [SitemapStream](#sitemapstream).
