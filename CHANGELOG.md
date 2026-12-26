@@ -36,6 +36,17 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+#### An index over 50,000 sitemaps or 50 MB is reported
+
+- `SitemapIndexStream` and `SitemapAndIndexStream` fail with a `RangeError` at
+  `ErrorLevel.THROW` if the index gets more than 50,000 sitemaps or 52,428,800
+  bytes, the limits of the sitemap protocol (#585). At `ErrorLevel.WARN`, the
+  default, they log one warning for each limit and write the same index as before.
+  They used to say nothing at any level.
+- `writeSitemap` and `serveSitemap` do the same for the size of their index,
+  according to their `level` and `logger`. `simpleSitemapAndIndex` and
+  `sitemap --index` log the warnings.
+
 #### The parsers match elements by namespace
 
 - `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
@@ -81,8 +92,35 @@
   `https://www.example.com/%C3%BCmlat%20a.xml`, and `https://example.com` is
   `https://example.com/`.
 
+#### Alternate links can have `media` instead of a language
+
+- In the `LinkItem` type, `lang` is optional (#127). TypeScript code that reads
+  `lang` from a link, such as one that `parseSitemap` returned, now has to handle
+  `undefined`.
+- `parseSitemap` and `XMLToSitemapItemStream` return a `rel="alternate"` link that
+  has `media` but no `hreflang` in `links`. They used to return it as
+  `androidLink`, without `media`.
+- `SitemapStream` writes the `media` of a link. It used to ignore it, so it now
+  fails if a link has a language and a `media` that isn't a string. It also
+  fails if a link has `media` and a `lang` that isn't a string, where it used to
+  drop the link with a warning.
+
+#### `simpleSitemapAndIndex` writes to any `destinationDir`
+
+- `destinationDir` can be an absolute path, contain `..`, or name a folder such
+  as `v1..2` (#478). Each of these used to throw `InvalidPathError`.
+- **If your app passes untrusted input to `destinationDir`, validate it first.**
+  The library no longer rejects absolute or `..` paths, so such input can now
+  write sitemap files to any folder that the process can write to. `api.md`
+  shows how to check a path against a base folder.
+- An empty value, a value that isn't a string, and a null byte still throw
+  `InvalidPathError`. `validatePath()` and `publicBasePath` work as before.
+
 ### Features
 
+- An item in `links` can have `media`, such as
+  `'only screen and (max-width: 640px)'`, to point to a separate mobile page
+  (#127). It can replace `lang`, or go with it. The parsers return it.
 - `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
   string, as files, or as a route on an Express or Node.js server. They take any
   iterable of entries, split at 45,000 entries or 50 MB, and write an index when
@@ -92,6 +130,20 @@
   well as an `EnumChangefreq` member (#379). TypeScript still rejects a value
   that the sitemap schema doesn't define. `SitemapItem`, which `parseSitemap`
   returns, still uses the enum.
+- `renderSitemap`, `writeSitemap` and `serveSitemap` log a warning for each
+  sitemap that has more than 1,000 entries with `news`, the most that Google
+  allows (#587). To split a news sitemap at that size, pass `limit: 1000`.
+
+- `SitemapIndexStream` and `SitemapAndIndexStream` accept a `hostname` option
+  (#396). They complete a sitemap URL that is a path, such as `/sitemap-0.xml`,
+  with it. They used to skip such a URL with a warning, or fail at
+  `ErrorLevel.THROW`. In `SitemapAndIndexStream`, the option applies only to the
+  sitemap URLs in the index. Page URLs still use the `hostname` of each
+  `SitemapStream`. An invalid `hostname` throws `InvalidURLError`. JavaScript
+  callers could already pass one, and it was ignored.
+- The new `add-urls` example adds URLs to an existing set of sitemaps and their
+  index (#313). It rewrites only the last sitemap, and leaves the existing files
+  unchanged if reading or writing fails. The README lists its limits.
 
 ### Performance
 
@@ -103,6 +155,13 @@
 
 ### Bug fixes
 
+- `SitemapAndIndexStream`, `simpleSitemapAndIndex` and `sitemap --index` now
+  start a new sitemap before the current one exceeds 50 MB (52,428,800
+  uncompressed UTF-8 bytes), in addition to the URL `limit` (#327). Sitemaps
+  with many localized links, images or videos used to exceed the sitemaps.org
+  50 MB limit when fewer than `limit` URLs were written. An entry that cannot
+  fit in any sitemap on its own is written to its own sitemap with a warning,
+  or fails the stream at `ErrorLevel.THROW`.
 - `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
   output back (#573). With `--single-line-json`, an empty sitemap now prints
   `[]` instead of `]` (#574).
@@ -114,6 +173,11 @@
   Datetime form (#554). They used to drop a year, a year and month, a time
   without seconds, and fractional seconds that aren't three digits, and report
   each as an invalid date.
+- When converting a date to UTC would put the year outside 0000–9999, sitemap
+  and index writers keep the original valid timestamp and its offset (#576).
+  They previously wrote a signed six-digit year that the parsers rejected. If
+  the original isn't a W3C date, it's handled like any other invalid date.
+  `parseSitemap` keeps such a timestamp in `<expires>` too.
 - `sitemap --help` describes `--single-line-json` correctly: it prints one JSON
   array instead of one object per line. The README and `api.md` list the input
   formats that the CLI and `lineSeparatedURLsToSitemapOptions` accept (#311).
@@ -129,6 +193,14 @@
   respects backpressure, and leaves the original file untouched when parsing,
   size limits, or writing fail. The README now describes how to append to an
   existing sitemap with the CLI and in code.
+- The `express.example.js` example runs (#559). It used to fail at startup,
+  because it imported files that `stream-json` 3 doesn't have. It also used
+  `__dirname`, which ES modules don't define.
+- The README, `api.md` and the examples show how to wait until every sitemap file
+  is written: they await `pipeline()` from `node:stream/promises` (#362). Code
+  that followed the old examples could upload files that were missing or
+  incomplete. The new examples also respect backpressure, and stop with an error
+  if gzip or a file write fails.
 - `parseSitemap`, `parseSitemapIndex` and the parser streams match elements by
   namespace instead of by prefix (#533). A sitemap that used another prefix,
   such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image
@@ -174,6 +246,8 @@
   is valid without it still passes. Other failures, such as a missing `xml.xsd`,
   a web page in place of a schema, or a dropped connection, stop every sitemap
   from passing.
+- `sitemap --validate` and `xmlLint` accept a valid sitemap index (#581). They
+  used to reject every index with `No matching global declaration available`.
 - `sitemap --validate` and `xmlLint` work if the path of the installed package
   contains `#`, `?` or a percent escape such as `%41`. They used to reject every
   sitemap.

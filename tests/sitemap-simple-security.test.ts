@@ -1,7 +1,19 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { simpleSitemapAndIndex, EnumChangefreq } from '../dist/index.js';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  simpleSitemapAndIndex,
+  EnumChangefreq,
+  InvalidPathError,
+} from '../dist/index.js';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 describe('simpleSitemapAndIndex - Security Tests', () => {
@@ -90,37 +102,52 @@ describe('simpleSitemapAndIndex - Security Tests', () => {
   });
 
   describe('destinationDir validation', () => {
-    it('throws on absolute destinationDir path', async () => {
-      await assert.rejects(
-        simpleSitemapAndIndex({
-          hostname: 'https://example.com',
-          destinationDir: '/tmp/sitemaps',
-          sourceData: ['https://1.example.com/a'],
-        }),
-        { message: /must be a relative path/ }
-      );
-    });
+    for (const [kind, toDestination, expected] of [
+      ['an absolute path', (top: string) => join(top, 'public'), 'public'],
+      ['a parent-relative path', () => '../public', 'public'],
+      ['a .. segment', () => './old/../new', 'app/new'],
+      ['a name that contains two dots', () => 'v1..2', 'app/v1..2'],
+    ] as const) {
+      it(`writes the sitemaps and the index to ${kind}`, async () => {
+        const top = mkdtempSync(join(tmpdir(), 'sitemap-dest-'));
+        const cwd = process.cwd();
+        mkdirSync(join(top, 'app'));
+        process.chdir(join(top, 'app'));
+        try {
+          await simpleSitemapAndIndex({
+            hostname: 'https://example.com',
+            destinationDir: toDestination(top),
+            sourceData: ['/a', '/b'],
+            limit: 1,
+            gzip: false,
+          });
 
-    it('throws on path traversal with ../', async () => {
-      await assert.rejects(
-        simpleSitemapAndIndex({
-          hostname: 'https://example.com',
-          destinationDir: '../../../etc/passwd',
-          sourceData: ['https://1.example.com/a'],
-        }),
-        { message: /contains path traversal sequence/ }
-      );
-    });
+          assert.deepStrictEqual(readdirSync(join(top, expected)).sort(), [
+            'sitemap-0.xml',
+            'sitemap-1.xml',
+            'sitemap-index.xml',
+          ]);
+          assert.ok(!existsSync('old'), 'creates only the destination');
+        } finally {
+          process.chdir(cwd);
+          rmSync(top, { recursive: true, force: true });
+        }
+      });
+    }
 
-    it('throws on path traversal with .. in middle', async () => {
-      await assert.rejects(
-        simpleSitemapAndIndex({
-          hostname: 'https://example.com',
-          destinationDir: './foo/../../../etc',
-          sourceData: ['https://1.example.com/a'],
-        }),
-        { message: /contains path traversal sequence/ }
-      );
+    it('rejects an empty or non-string path, or one with a null byte', async () => {
+      const absolute = join(tmpdir(), 'test\0evil');
+      for (const path of ['', undefined, null, 42, ['a'], absolute, '..\0']) {
+        await assert.rejects(
+          simpleSitemapAndIndex({
+            hostname: 'https://example.com',
+            destinationDir: path as string,
+            sourceData: ['https://1.example.com/a'],
+          }),
+          InvalidPathError,
+          JSON.stringify(path)
+        );
+      }
     });
 
     it('throws on null byte in path', async () => {
