@@ -78,6 +78,7 @@ export abstract class SaxParserStream<T> extends Transform {
       const name = resolveTagName(tag);
       openTags.push(name);
       charData.openTag(name);
+      this.beforeAttributes(name);
 
       // Not onattribute, which sax calls before it reports the tag's namespace
       for (const attr of Object.values(tag.attributes)) {
@@ -105,6 +106,8 @@ export abstract class SaxParserStream<T> extends Transform {
     return this.errors[0] ?? null;
   }
 
+  /** Called for each opening tag, before `onAttribute` and `onOpenTag` */
+  protected beforeAttributes(tag: string): void {}
   protected onOpenTag(tag: QualifiedTag, resolvedName?: string): void {}
   protected abstract onCharData(tag: string, text: string): void;
   protected abstract onAttribute(tag: string, attr: QualifiedAttribute): void;

@@ -209,7 +209,7 @@ interface VideoItemBase {
    */
   'price:currency'?: string;
   /**
-   * Specifies the purchase option. Supported values are rend and own.
+   * Specifies the purchase option. Supported values are rent and purchase.
    * Google ignores this field.
    * @example "rent"
    */
@@ -628,3 +628,9 @@ export type SitemapHandler = (
   res: ServerResponse,
   next?: (err?: unknown) => void
 ) => Promise<void>;
+
+/**
+ * The last text counted for each field, so that a parser doesn't recount a long
+ * text for every small piece that is added to it
+ */
+export type TextCounts = Map<string, { text: string; characters: number }>;

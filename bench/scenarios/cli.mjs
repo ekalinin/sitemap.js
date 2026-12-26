@@ -7,7 +7,7 @@ import { waitForExit } from '../lib/child.mjs';
 import { setupScenario } from '../lib/scenario.mjs';
 import { countingSink } from '../lib/sinks.mjs';
 
-const { cli, size } = await setupScenario();
+const { cli, size } = await setupScenario({ defaultSize: 50_000 });
 
 function* lines() {
   for (const url of urlItems(size)) yield `${url}\n`;

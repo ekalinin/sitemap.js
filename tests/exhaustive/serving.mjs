@@ -261,7 +261,6 @@ const locs = (xml) => [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
 
 class World {
   constructor(lib, config) {
-    world = this;
     escaped = [];
     this.config = config;
     this.disk = new Disk();
@@ -761,7 +760,7 @@ async function explore(lib, config, found, { merge = true, stopWhen } = {}) {
   while (work.length) {
     const prefix = work.pop();
     const trace = [];
-    const run = new World(lib, config);
+    const run = (world = new World(lib, config));
     runs++;
     let state;
     let action;

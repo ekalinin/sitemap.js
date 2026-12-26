@@ -137,7 +137,7 @@ const VARIANTS = [
   {
     name: 'a <url> does not declare the namespaces that the head left out',
     file: 'lib/sitemap-stream.js',
-    find: 'if (!missing.length)',
+    find: 'if (!declarations)',
     replace: 'if (true)',
     group: 'options',
     property: 'well-formed',
@@ -241,9 +241,25 @@ const VARIANTS = [
   {
     name: 'the index writer does not validate URLs',
     file: 'lib/sitemap-index-stream.js',
-    find: "validateURL(url, 'Sitemap index URL');",
+    find: "validateURL(resolved, 'Sitemap index URL');",
     replace: '',
     group: 'index',
+    property: 'read-back',
+  },
+  {
+    name: 'the index writer does not escape URLs',
+    file: 'lib/sitemap-index-stream.js',
+    find: 'return escaped;',
+    replace: 'return resolved;',
+    group: 'index',
+    property: 'read-back',
+  },
+  {
+    name: 'the writer does not escape URLs other than the page, image and link URLs',
+    file: 'lib/utils.js',
+    find: 'return escapeURL(value, hostname);',
+    replace: 'return value;',
+    group: 'values',
     property: 'read-back',
   },
 ];
@@ -281,7 +297,7 @@ const INDEX = {
     ),
   read: (lib, chunks) => lib.parseSitemapIndex(Readable.from(chunks)),
   expected: ({ url, lastmod }) => ({
-    url: textValue(url),
+    url: href(url),
     lastmod: lastmod && new Date(lastmod).toISOString(),
   }),
 };
@@ -302,18 +318,27 @@ const charsTheWriterStrips =
 const attrValue = (s) => s.replace(charsTheWriterStrips, '');
 const textValue = (s) => attrValue(s).trim();
 const isAttr = (key) => key.includes(':');
+const href = (url) => new URL(url).toString();
+const hrefIfPossible = (value) => (URL.canParse(value) ? href(value) : value);
+const VIDEO_URLS = [
+  'thumbnail_loc',
+  'content_loc',
+  'player_loc',
+  'gallery_loc',
+  'uploader:info',
+];
 
 function expectedItem(item) {
-  const href = (url) => new URL(url).toString();
   const iso = (date) => date && new Date(date).toISOString();
   const strings = (source, urls = []) => {
     const out = {};
     for (const [key, value] of Object.entries(source)) {
       if (typeof value === 'boolean') out[key] = value ? 'yes' : 'no';
       else if (typeof value !== 'string') out[key] = value;
-      else if (urls.includes(key)) out[key] = href(value);
-      else if (isAttr(key)) out[key] = attrValue(value);
-      else out[key] = textValue(value) || undefined;
+      else {
+        const text = urls.includes(key) ? hrefIfPossible(value) : value;
+        out[key] = isAttr(key) ? attrValue(text) : textValue(text) || undefined;
+      }
     }
     return out;
   };
@@ -323,20 +348,21 @@ function expectedItem(item) {
     url: href(item.url),
     lastmod: iso(item.lastmod),
     expires: iso(item.expires),
-    androidLink: item.androidLink && attrValue(item.androidLink),
-    ampLink: item.ampLink && attrValue(item.ampLink),
+    androidLink:
+      item.androidLink && attrValue(hrefIfPossible(item.androidLink)),
+    ampLink: item.ampLink && attrValue(hrefIfPossible(item.ampLink)),
     priority:
       priority === undefined || fullPrecisionPriority
         ? priority
         : Number(priority.toFixed(1)),
-    img: (item.img ?? []).map((img) => strings(img, ['url'])),
+    img: (item.img ?? []).map((img) => strings(img, ['url', 'license'])),
     links: (item.links ?? []).map(({ lang, hreflang, media, url }) => ({
       lang: (lang || hreflang) && attrValue(lang || hreflang),
       media: media && attrValue(media),
       url: href(url),
     })),
     video: (item.video ?? []).map((video) => ({
-      ...strings(video),
+      ...strings(video, VIDEO_URLS),
       tag: (video.tag ?? []).map(textValue).filter(Boolean),
     })),
     news: news && {
@@ -470,13 +496,13 @@ const FIELDS = [
     element: 'item',
     field: 'androidLink',
     typical: 'android-app://com.example/https/a',
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'item',
     field: 'ampLink',
     typical: `${PAGE}amp`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   { element: 'img', field: 'url', typical: `${PAGE}j.jpg`, values: URLS },
   { element: 'img', field: 'caption', typical: 'caption', values: [HOSTILE] },
@@ -491,13 +517,13 @@ const FIELDS = [
     element: 'img',
     field: 'license',
     typical: `${PAGE}license`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
     field: 'thumbnail_loc',
     typical: `${PAGE}u.jpg`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
@@ -515,13 +541,13 @@ const FIELDS = [
     element: 'video',
     field: 'content_loc',
     typical: `${PAGE}v.mp4`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
     field: 'player_loc',
     typical: `${PAGE}player`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
@@ -592,7 +618,7 @@ const FIELDS = [
     element: 'video',
     field: 'gallery_loc',
     typical: `${PAGE}gallery`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
@@ -639,7 +665,7 @@ const FIELDS = [
     element: 'video',
     field: 'uploader:info',
     typical: `${PAGE}users/g`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
     beside: { uploader: 'u' },
   },
   {

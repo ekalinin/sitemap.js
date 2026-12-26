@@ -62,6 +62,16 @@ export class InvalidVideoFormat extends Error {
   }
 }
 
+export class MissingVideoLocation extends Error {
+  constructor(url: string, title: string) {
+    super(
+      `${url}: video "${title}" has neither content_loc nor player_loc. Google requires one of the two.`
+    );
+    this.name = 'MissingVideoLocation';
+    Error.captureStackTrace(this, MissingVideoLocation);
+  }
+}
+
 export class InvalidVideoDuration extends Error {
   constructor(url: string, duration: any) {
     super(

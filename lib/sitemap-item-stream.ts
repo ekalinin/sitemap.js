@@ -17,7 +17,21 @@ import {
 } from './item-fields.js';
 import { element, otag, ctag, text } from './sitemap-xml.js';
 import { formatSitemapDate, toError } from './utils.js';
-import { hasLanguageOrMedia } from './validation.js';
+import { hasLanguageOrMedia, validators } from './validation.js';
+
+function hasOnlyValidAttrs(
+  { attrs = [] }: (typeof VIDEO_FIELDS)[number],
+  values: StringObj
+): boolean {
+  const set = attrs.filter(({ key }) => values[key] !== undefined);
+  return (
+    set.length > 0 &&
+    set.every(({ key }) => {
+      const value: unknown = values[key];
+      return typeof value === 'string' && validators[key].test(value);
+    })
+  );
+}
 
 function pushFields(
   parts: string[],
@@ -39,6 +53,8 @@ function pushFields(
       !value &&
       (write === 'ifTruthy' ||
         (write === 'ifTruthyOrZero' && value !== 0) ||
+        (write === 'ifTruthyOrHasAttr' &&
+          (value !== '' || !hasOnlyValidAttrs(row, values))) ||
         (write === 'ifDefined' && value === undefined))
     ) {
       continue;

@@ -25,7 +25,7 @@ const SCENARIOS = {
   'parse-index': { size: 200_000 },
   'round-trip': { size: 2 * CORPUS_SIZE },
   'simple-gzip': { size: 100_000 },
-  cli: { size: 100_000, timed: false },
+  cli: { size: 50_000, timed: false },
 };
 
 const METRICS = [

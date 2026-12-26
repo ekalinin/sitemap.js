@@ -6,6 +6,7 @@ import {
   ErrorLevel,
   EnumChangefreq,
   SitemapStream,
+  type SitemapStreamOptions,
 } from '../dist/index.js';
 import * as testUtil from './util.ts';
 import {
@@ -62,6 +63,7 @@ const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
 const rejectUpload = async (
   read: (req: Readable) => Readable
 ): Promise<number> => {
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises -- a rejection fails the test
   const server = createServer(async (req, res) => {
     for await (const item of read(req)) {
       assert.ok(item);
@@ -401,6 +403,71 @@ describe('utils', () => {
         },
         { message: /must be an integer of seconds/ }
       );
+    });
+
+    describe('a video without content_loc and player_loc', () => {
+      const item = (fields = {}) => ({
+        url: 'https://example.com/',
+        video: [
+          {
+            title: 'title',
+            description: 'description',
+            thumbnail_loc: 'https://example.com/t.jpg',
+            ...fields,
+          },
+        ],
+      });
+      const warnings = async (options: SitemapStreamOptions, fields = {}) => {
+        const logged: unknown[][] = [];
+        const stream = new SitemapStream({
+          logger: (...message) => logged.push(message),
+          ...options,
+        });
+        stream.end(item(fields));
+        const xml = (await streamToPromise(stream)).toString();
+        assert.ok(xml.includes('<video:title>title</video:title>'));
+        return logged;
+      };
+
+      it('is a warning at WARN and at THROW', async () => {
+        for (const level of [ErrorLevel.WARN, ErrorLevel.THROW]) {
+          const logged = await warnings({ level });
+          assert.strictEqual(logged.length, 1);
+          assert.deepStrictEqual(logged[0].slice(0, 2), [
+            'warn',
+            'MissingVideoLocation',
+          ]);
+        }
+      });
+
+      it('is not reported if one of them is set', async () => {
+        const url = 'https://example.com/v';
+        assert.deepStrictEqual(await warnings({}, { content_loc: url }), []);
+        assert.deepStrictEqual(await warnings({}, { player_loc: url }), []);
+      });
+
+      it('is not reported at SILENT or with logger: false', async (t) => {
+        const warn = t.mock.method(console, 'warn');
+        assert.deepStrictEqual(
+          await warnings({ level: ErrorLevel.SILENT }),
+          []
+        );
+        await warnings({ logger: false });
+        assert.strictEqual(warn.mock.callCount(), 0);
+      });
+
+      it('reaches a custom errorHandler with ErrorLevel.WARN', () => {
+        const calls: [string, ErrorLevel][] = [];
+        validateSMIOptions(
+          normalizeURL(item()),
+          ErrorLevel.THROW,
+          (error, level) => calls.push([error.name, level])
+        );
+
+        assert.deepStrictEqual(calls, [
+          ['MissingVideoLocation', ErrorLevel.WARN],
+        ]);
+      });
     });
 
     it('rejects non-finite video duration, rating and view_count', () => {
@@ -1223,6 +1290,162 @@ describe('utils', () => {
         normalizeURL(url, 'http://example.ru').links[0].url,
         'http://example.com/lang'
       );
+    });
+
+    it('writes each URL the way new URL() does', () => {
+      const urls = [
+        'https://example.com',
+        'https://example.com/',
+        'http://a-b.example.com/a/b.c-d_e~f//g..h/',
+        'https://example.com/a/./b/../c',
+        'https://example.com/a/.',
+        'https://example.com/.b',
+        'https://example.com/%2e%2E/a',
+        'https://example.com/a b',
+        'https://example.com/a?b=c d#e f',
+        'https://example.com:443/a',
+        'https://EXAMPLE.com/A',
+        'HTTPS://example.com/a',
+        'https://user@example.com/a',
+        'https://127.1/a',
+        'https://1.0x7f/a',
+        'https://bücher.example/ü',
+        'https://xn--bcher-kva.example/a',
+        'https://example.com/a\n',
+        'https:/example.com/a',
+        'https://example.com\\a',
+      ];
+      for (const url of urls) {
+        const { href } = new URL(url);
+        const item = normalizeURL({
+          url,
+          img: url,
+          links: [{ lang: 'en', url }],
+          ampLink: url,
+        });
+        assert.deepEqual(
+          [item.url, item.img[0].url, item.links[0].url, item.ampLink],
+          [href, href, href, href]
+        );
+      }
+    });
+
+    it('converts a URL object to a string', () => {
+      const url = new URL('https://example.com/a') as unknown as string;
+      const item = normalizeURL({ url, img: { url } });
+      assert.equal(item.url, 'https://example.com/a');
+      assert.equal(item.img[0].url, 'https://example.com/a');
+    });
+
+    it('throws on a bad hostname, even for an absolute URL', () => {
+      for (const hostname of ['', 'example.com']) {
+        assert.throws(
+          () => normalizeURL({ url: 'https://example.com/a' }, hostname),
+          { code: 'ERR_INVALID_URL' }
+        );
+      }
+    });
+
+    describe('URLs other than the page URL', () => {
+      const item = (value?: string) => ({
+        url: 'https://example.com/',
+        ampLink: value,
+        androidLink: value,
+        img: [{ url: 'https://example.com/i.jpg', license: value }],
+        video: [
+          {
+            title: 'title',
+            description: 'description',
+            thumbnail_loc: value as string,
+            content_loc: value,
+            player_loc: value,
+            gallery_loc: value,
+            'uploader:info': value,
+          },
+        ],
+      });
+      const urls = (value?: string, hostname?: string) => {
+        const { ampLink, androidLink, img, video } = normalizeURL(
+          item(value),
+          hostname
+        );
+        return {
+          ampLink,
+          androidLink,
+          license: img[0].license,
+          thumbnail_loc: video[0].thumbnail_loc,
+          content_loc: video[0].content_loc,
+          player_loc: video[0].player_loc,
+          gallery_loc: video[0].gallery_loc,
+          'uploader:info': video[0]['uploader:info'],
+        };
+      };
+      const all = (value?: string) => ({
+        ampLink: value,
+        androidLink: value,
+        license: value,
+        thumbnail_loc: value,
+        content_loc: value,
+        player_loc: value,
+        gallery_loc: value,
+        'uploader:info': value,
+      });
+
+      it('are completed with the hostname and escaped', () => {
+        assert.deepStrictEqual(
+          urls('/ü a', 'https://example.com'),
+          all('https://example.com/%C3%BC%20a')
+        );
+      });
+
+      it('are escaped without a hostname', () => {
+        assert.deepStrictEqual(
+          urls('https://cdn.example.com/ü a'),
+          all('https://cdn.example.com/%C3%BC%20a')
+        );
+      });
+
+      it('are not escaped twice', () => {
+        const url = 'https://cdn.example.com/%C3%BC%20a?b=%26';
+        assert.deepStrictEqual(urls(url, 'https://example.com'), all(url));
+      });
+
+      it('are unchanged if they are not absolute and there is no hostname', () => {
+        assert.deepStrictEqual(urls('/ü a'), all('/ü a'));
+      });
+
+      it('are unchanged if they cannot be read as a URL', () => {
+        assert.deepStrictEqual(
+          urls('https://[x', 'https://example.com'),
+          all('https://[x')
+        );
+      });
+
+      it('keep the scheme of an app link', () => {
+        const url = 'android-app://com.example/https/example.com/a';
+        assert.deepStrictEqual(urls(url, 'https://example.com'), all(url));
+      });
+
+      it('stay missing or empty', () => {
+        assert.deepStrictEqual(
+          urls(undefined, 'https://example.com'),
+          all(undefined)
+        );
+        assert.deepStrictEqual(urls('', 'https://example.com'), all(''));
+
+        const normal = normalizeURL(
+          {
+            url: '/',
+            img: [{ url: '/i.jpg' }],
+            video: { thumbnail_loc: '/t.jpg', title: 'a', description: 'b' },
+          },
+          'https://example.com'
+        );
+        assert.ok(!('ampLink' in normal));
+        assert.ok(!('androidLink' in normal));
+        assert.ok(!('license' in normal.img[0]));
+        assert.ok(!('content_loc' in normal.video[0]));
+      });
     });
 
     describe('video', () => {

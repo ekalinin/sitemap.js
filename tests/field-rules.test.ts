@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import {
+  EnumAllowDeny,
   ErrorLevel,
   LIMITS,
   SitemapStream,
@@ -52,6 +53,12 @@ async function parse(
 
 const urlWith = (inner: string): string =>
   `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url}</loc>${inner}</url></urlset>`;
+
+const withNamespaces = (inner: string): string =>
+  urlWith(inner).replace(
+    '<urlset',
+    '<urlset xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"'
+  );
 
 describe('video duration', () => {
   it('keeps 0, the shortest duration that the validator accepts', async () => {
@@ -248,6 +255,234 @@ describe('size limits', () => {
         'uploader:info': long,
         transcript: long,
       } as Partial<VideoItemLoose>)
+    );
+  });
+});
+
+describe('values that the schemas allow', () => {
+  it('count characters, not UTF-16 units', async () => {
+    const title = '😀'.repeat(LIMITS.MAX_VIDEO_TITLE_LENGTH);
+    const caption = '😀'.repeat(LIMITS.MAX_IMAGE_CAPTION_LENGTH);
+    const newsTitle = '😀'.repeat(LIMITS.MAX_NEWS_TITLE_LENGTH);
+    const item = {
+      ...withVideo({ title }),
+      img: { url, caption },
+      news: { ...news, title: newsTitle },
+    };
+    const { item: parsed, errors } = await parse(await write(item));
+    assert.deepStrictEqual(errors, []);
+    assert.strictEqual(parsed.video[0].title, title);
+    assert.strictEqual(parsed.img[0].caption, caption);
+    assert.strictEqual(parsed.news?.title, newsTitle);
+    await assert.rejects(write(withVideo({ title: `${title}😀` })), {
+      name: 'InvalidVideoTitle',
+      message: `${url}: video title is too long 101 vs 100 character limit`,
+    });
+  });
+
+  it('accept stock tickers in any script', async () => {
+    const stock_tickers = 'TYO:トヨタ, NASDAQ:AMAT';
+    const xml = await write({ url, news: { ...news, stock_tickers } });
+    assert.strictEqual(
+      (await parse(xml)).item.news?.stock_tickers,
+      stock_tickers
+    );
+
+    await assert.rejects(
+      write({ url, news: { ...news, stock_tickers: 'TYO:ト-ヨタ' } }),
+      { name: 'InvalidAttrValue' }
+    );
+
+    await assert.rejects(
+      write({ url, news: { ...news, stock_tickers: 'A_B:C' } }),
+      { name: 'InvalidAttrValue' }
+    );
+  });
+
+  it('write and read an empty price, platform, and restriction', async () => {
+    const extra: Partial<VideoItemLoose> = {
+      price: '',
+      'price:type': 'rent',
+      platform: '',
+      'platform:relationship': EnumAllowDeny.ALLOW,
+      restriction: '',
+      'restriction:relationship': EnumAllowDeny.DENY,
+    };
+    const xml = await write(withVideo(extra));
+    assert.match(xml, /<video:price type="rent"><\/video:price>/);
+    assert.match(
+      xml,
+      /<video:platform relationship="allow"><\/video:platform>/
+    );
+
+    assert.match(
+      xml,
+      /<video:restriction relationship="deny"><\/video:restriction>/
+    );
+    const { item } = await parse(xml);
+    assert.deepStrictEqual(
+      Object.fromEntries(
+        Object.keys(extra).map((k) => [
+          k,
+          item.video[0][k as keyof typeof extra],
+        ])
+      ),
+      extra
+    );
+    assert.strictEqual(await write(item), xml);
+  });
+
+  it('leave out an empty price, platform, or restriction with an invalid attribute', async () => {
+    for (const extra of [
+      { price: '', 'price:type': 'own' },
+      { price: '', 'price:currency': 'usd' },
+      { price: '', 'price:resolution': '4K' },
+      { price: '', 'price:type': 'rent', 'price:currency': 'usd' },
+      { platform: '', 'platform:relationship': 'maybe' },
+      { restriction: '', 'restriction:relationship': 'maybe' },
+    ]) {
+      const item = withVideo(extra as unknown as Partial<VideoItemLoose>);
+      assert.doesNotMatch(
+        await write(item, ErrorLevel.WARN),
+        /<video:(price|platform|restriction)/,
+        JSON.stringify(extra)
+      );
+    }
+  });
+
+  it('leave out an empty price, platform, or restriction without attributes', async () => {
+    const empty = { price: '', platform: '', restriction: '' };
+    assert.doesNotMatch(
+      await write(withVideo(empty), ErrorLevel.WARN),
+      /<video:(price|platform|restriction)/
+    );
+
+    const { item } = await parse(
+      withNamespaces(
+        `<video:video><video:thumbnail_loc>${url}</video:thumbnail_loc><video:title>t</video:title><video:description>d</video:description><video:price/><video:platform/><video:restriction/></video:video>`
+      )
+    );
+    assert.doesNotMatch(
+      await write(item),
+      /<video:(price|platform|restriction)/
+    );
+  });
+
+  it('keep the text of a price if an empty one follows', async () => {
+    const { item } = await parse(
+      withNamespaces(
+        '<video:video><video:price currency="USD">1.99</video:price><video:price type="rent"/></video:video>'
+      )
+    );
+    assert.strictEqual(item.video[0].price, '1.99');
+  });
+
+  it('do not stop the stream for values of another type', async () => {
+    for (const extra of [
+      { price: null },
+      { price: null, 'price:type': 'rent' },
+      { price: 0 },
+      { price: '', 'price:type': 'rent', 'price:currency': null },
+      { price: '', 'price:type': 'rent', 'price:currency': 7 },
+      { platform: '', 'platform:relationship': null },
+      { platform: '', 'platform:relationship': true },
+      { restriction: '', 'restriction:relationship': {} },
+      { platform: null },
+      { restriction: null },
+      { category: null },
+      { category: 7 },
+      { title: 7 },
+      { description: 7 },
+    ]) {
+      const item = withVideo(extra as unknown as Partial<VideoItemLoose>);
+      assert.match(
+        await write(item, ErrorLevel.WARN),
+        /<\/video:video>/,
+        JSON.stringify(extra)
+      );
+    }
+  });
+
+  it('cut a caption between characters', async () => {
+    const { item } = await parse(
+      withNamespaces(
+        `<image:image><image:loc>${url}</image:loc><image:caption>${'😀'.repeat(600)}</image:caption></image:image>`
+      ),
+      ErrorLevel.SILENT
+    );
+    assert.strictEqual(
+      item.img[0].caption,
+      '😀'.repeat(LIMITS.MAX_IMAGE_CAPTION_LENGTH)
+    );
+  });
+
+  it('count the characters of text in several pieces', async () => {
+    const max = LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH;
+    const description = (pieces: string[]) =>
+      `<video:description>${pieces.join('<video:live/>')}</video:description>`;
+    const { item, errors } = await parse(
+      withNamespaces(
+        [
+          ['😀'.repeat(max - 2), '😀', '😀', 'b', '😀'],
+          ['😀'.repeat(max - 1), 'c', 'd'],
+        ]
+          .map((pieces) => `<video:video>${description(pieces)}</video:video>`)
+          .join('')
+      ),
+      ErrorLevel.WARN
+    );
+    assert.deepStrictEqual(
+      item.video.map((video) => video.description),
+      ['😀'.repeat(max), `${'😀'.repeat(max - 1)}c`]
+    );
+    assert.strictEqual(errors.length, 3);
+  });
+
+  it('count each title in several pieces by itself', async () => {
+    const titles = [
+      ['😀'.repeat(40), '😀'.repeat(60)],
+      ['😀'.repeat(50), 'x'.repeat(51)],
+      ['a'.repeat(100), 'b'],
+    ];
+    const { item, errors } = await parse(
+      withNamespaces(
+        titles
+          .map(
+            (pieces) =>
+              `<video:video><video:title>${pieces.join('<video:live/>')}</video:title></video:video>`
+          )
+          .join('')
+      ),
+      ErrorLevel.WARN
+    );
+    assert.deepStrictEqual(
+      item.video.map((video) => video.title),
+      ['😀'.repeat(100), '😀'.repeat(50), 'a'.repeat(100)]
+    );
+    assert.strictEqual(errors.length, 2);
+  });
+
+  it('count the characters of a description and a category', async () => {
+    const fields = [
+      ['description', LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH],
+      ['category', LIMITS.MAX_VIDEO_CATEGORY_LENGTH],
+    ] as const;
+    for (const [field, max] of fields) {
+      await write(withVideo({ [field]: '😀'.repeat(max) }));
+      await assert.rejects(
+        write(withVideo({ [field]: '😀'.repeat(max + 1) })),
+        new RegExp(` ${max + 1}\\b`)
+      );
+    }
+  });
+
+  it('do not allow more than five stock tickers', async () => {
+    const tickers = (count: number) =>
+      Array(count).fill('TYO:トヨタ').join(', ');
+    await write({ url, news: { ...news, stock_tickers: tickers(5) } });
+    await assert.rejects(
+      write({ url, news: { ...news, stock_tickers: tickers(6) } }),
+      { name: 'InvalidAttrValue' }
     );
   });
 });

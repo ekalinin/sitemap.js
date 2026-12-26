@@ -144,7 +144,7 @@ readable.pipe(sms).pipe(process.stdout)
 
 ### Logging
 
-Every stream (`SitemapStream`, `SitemapIndexStream`, `SitemapAndIndexStream`, `XMLToSitemapItemStream` and `XMLToSitemapIndexStream`) and `simpleSitemapAndIndex` accept a `logger` option of type `Logger`. The library sends the warnings it would otherwise print to that function instead of the console. `simpleSitemapAndIndex` passes it to the streams it creates; with `SitemapAndIndexStream` the option covers the index only, so pass `logger` to each `SitemapStream` you create in `getSitemapStream`. An explicit `errorHandler` on `SitemapStream` replaces the logger for validation warnings, and `validateSMIOptions()` called directly warns through the console unless given a handler. The function receives a level (`'warn'`, `'error'`, `'info'` or `'log'`) followed by the message parts. Pass `logger: false`, or set `level: ErrorLevel.SILENT`, to log nothing.
+Every stream (`SitemapStream`, `SitemapIndexStream`, `SitemapAndIndexStream`, `XMLToSitemapItemStream` and `XMLToSitemapIndexStream`) and `simpleSitemapAndIndex` accept a `logger` option of type `Logger`. The library sends the warnings it would otherwise print to that function instead of the console. `simpleSitemapAndIndex` passes it to the streams it creates; with `SitemapAndIndexStream` the option covers the index and oversized-entry warnings only, so pass `logger` to each `SitemapStream` you create in `getSitemapStream`. An explicit `errorHandler` on `SitemapStream` replaces the logger for validation warnings, and `validateSMIOptions()` called directly warns through the console unless given a handler. The function receives a level (`'warn'`, `'error'`, `'info'` or `'log'`) followed by the message parts. Pass `logger: false`, or set `level: ErrorLevel.SILENT`, to log nothing.
 
 ## XMLToSitemapItemStream
 
@@ -152,21 +152,25 @@ Takes a stream of xml and transforms it into a stream of SitemapOptions.
 Use this to parse existing sitemaps into config options compatible with this library
 
 ```javascript
-import { createReadStream, createWriteStream } from 'fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { XMLToSitemapItemStream, ObjectStreamToJSON, ErrorLevel } from 'sitemap';
 
-createReadStream('./some/sitemap.xml')
-// turn the xml into sitemap option item options
-.pipe(new XMLToSitemapItemStream({
-  // optional
-  level: ErrorLevel.WARN, // default is WARN pass SILENT to silence
-  logger: false, // default is console log, pass false as another way to silence or your own custom logger
-  maxEntries: 50000 // default; the most <url> entries to emit, Infinity turns the cap off
-}))
-// convert the object stream to JSON
-.pipe(new ObjectStreamToJSON())
-// write the library compatible options to disk
-.pipe(createWriteStream('./sitemapOptions.json'))
+await pipeline(
+  createReadStream('./some/sitemap.xml'),
+  // turn the xml into sitemap option item options
+  new XMLToSitemapItemStream({
+    // optional
+    level: ErrorLevel.WARN, // default is WARN pass SILENT to silence
+    logger: false, // default is console log, pass false as another way to silence or your own custom logger
+    maxEntries: 50000 // default; the most <url> entries to emit, Infinity turns the cap off
+  }),
+  // convert the object stream to JSON
+  new ObjectStreamToJSON(),
+  // write the library compatible options to disk
+  createWriteStream('./sitemapOptions.json')
+);
+// sitemapOptions.json is complete now
 ```
 
 The parser enforces the sitemaps.org limits while it reads, so untrusted input can't exhaust memory:
@@ -174,17 +178,28 @@ The parser enforces the sitemaps.org limits while it reads, so untrusted input c
 - After `maxEntries` `<url>` entries (default 50,000) it stops emitting items. The first time it drops an entry it records one error and emits `'maxEntriesExceeded'` with the cap. If nothing listens for that event, it logs the overflow through `logger` instead. `entryCount` counts every `<url>` seen, including dropped ones.
 - It keeps at most 100 errors (`LIMITS.MAX_PARSER_ERRORS`) in its `errors` array; `errorCount` holds the full count, and `error` is the first error, or `null`.
 
+A `SitemapItem` can't hold everything that a valid sitemap can contain. The parser logs a warning, which it doesn't add to `errors`, when it drops one of these:
+
+- All but the last non-empty `video:price` or `video:id` of a video, or a `video:id` type other than `url`
+- The `type` of an `xhtml:link`, or the `media` of an `amphtml` link
+- All but the last alternate link without `hreflang` or `media`
+- All but the first `news:news` of a page
+- A `news:news` or `xhtml:link` outside `<url>`
+
 ## SitemapAndIndexStream
 
-Use this to take a stream which may go over the max of 50000 items and split it into an index and sitemaps.
+Use this to take a stream which may go over the sitemaps.org limits of 50,000 URLs or 50 MB (52,428,800 uncompressed UTF-8 bytes) and split it into an index and sitemaps.
 SitemapAndIndexStream consumes a stream of urls and streams out index entries while writing individual urls to the streams you give it.
-Provide it with a function which when provided with a index returns a url where the sitemap will ultimately be hosted and a stream to write the current sitemap to. This function will be called everytime the next item in the stream would exceed the provided limit.
+Provide it with a function which when provided with an index returns the url where the sitemap will ultimately be hosted, a stream to write the current sitemap to, and the write stream of the sitemap's file. This function will be called every time the next item in the stream would exceed either the provided `limit` or 52,428,800 uncompressed UTF-8 bytes (including the XML header, `<urlset>`, inline namespace declarations, and closing `</urlset>` tag), whichever comes first.
+An entry that exceeds 52,428,800 bytes on its own is written to its own sitemap with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
+If `getSitemapStream` returns a stream that isn't a `SitemapStream`, or a subclass that overrides `itemXML`, `write`, `_write`, `_writev`, `_transform`, or `_construct`, the size of its entries is unknown, so that sitemap splits only at `limit`. The size also leaves out anything that you write to the sitemap yourself, or add in `headXML`, `_flush`, or `push`. If you change the `hostname` or `lastmodDateOnly` of a sitemap while entries wait in it, those entries still count with their old size.
 If `getSitemapStream` returns the sitemap's URL as a path, set `hostname`, as for [SitemapIndexStream](#sitemapindexstream). It applies only to the sitemap URLs in the index. For page URLs, set the `hostname` of each `SitemapStream`.
 
 ```js
-import { createReadStream, createWriteStream } from 'fs';
-import { resolve } from 'path';
-import { createGzip } from 'zlib';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import {
   SitemapAndIndexStream,
   SitemapStream,
@@ -198,23 +213,26 @@ const sms = new SitemapAndIndexStream({
   // for it to write the sitemap urls to and the expected url where that sitemap will be hosted
   getSitemapStream: (i) => {
     const sitemapStream = new SitemapStream();
-    const path = `./sitemap-${i}.xml`;
+    const path = `./sitemap-${i}.xml.gz`;
 
-    const ws = sitemapStream
-      .pipe(createGzip()) // compress the output of the sitemap
-      .pipe(createWriteStream(resolve(path + '.gz'))); // write it to sitemap-NUMBER.xml
+    const ws = createWriteStream(resolve(path)); // write it to sitemap-NUMBER.xml.gz
+    // compress the output of the sitemap, and report a failure of any stream to sms
+    pipeline(sitemapStream, createGzip(), ws).catch((err) => sms.destroy(err));
 
     return [new URL(path, 'https://example.com/subdir/').toString(), sitemapStream, ws];
   },
 });
 
-lineSeparatedURLsToSitemapOptions(
-  createReadStream('./your-data.json.txt')
-)
-.pipe(sms)
-.pipe(createGzip())
-.pipe(createWriteStream(resolve('./sitemap-index.xml.gz')));
+await pipeline(
+  lineSeparatedURLsToSitemapOptions(createReadStream('./your-data.json.txt')),
+  sms,
+  createGzip(),
+  createWriteStream(resolve('./sitemap-index.xml.gz'))
+);
+// every sitemap and the index are complete now
 ```
+
+The files are safe to read or upload only after the pipeline resolves. `end()` returns before they are written. Always return the write stream of the file as the third value, not a gzip stream, because `SitemapAndIndexStream` waits for it before it starts the next sitemap or finishes the index. The README has [examples with and without gzip](./README.md#control-each-step-with-streams).
 
 ## simpleSitemapAndIndex
 
@@ -257,7 +275,7 @@ await simpleSitemapAndIndex({
   - Array of `SitemapItemLoose` objects
   - String (path to a [line-separated file](#lineseparatedurlstositemapoptions) of URLs, JSON objects, or both; not a JSON array)
   - Readable stream
-- **limit** (optional): Maximum URLs per sitemap file. Must be between 1 and 50,000 per [sitemaps.org spec](https://www.sitemaps.org/protocol.html). Default: 45000
+- **limit** (optional): Maximum URLs per sitemap file. Must be between 1 and 50,000 per [sitemaps.org spec](https://www.sitemaps.org/protocol.html). A new file is also started before the uncompressed XML exceeds 50 MB (52,428,800 UTF-8 bytes), whichever comes first. Default: 45000
 - **gzip** (optional): Whether to gzip compress the output files. Default: true
 - **publicBasePath** (optional): Base path for sitemap URLs in the index. Must not contain path traversal sequences. Default: './'
 - **xslUrl** (optional): URL to an XSL stylesheet for XML display. Must be a valid `http://` or `https://` URL.
@@ -303,6 +321,7 @@ This check doesn't follow symbolic links, so don't let untrusted users create li
 
 **Resource Limits:**
 - Limit validated to be an integer between 1 and 50,000 per sitemaps.org specification
+- Sitemap files are also split automatically before exceeding 50 MB (52,428,800 uncompressed UTF-8 bytes) per sitemaps.org specification
 - Prevents resource exhaustion attacks and ensures search engine compatibility
 
 **Data Validation:**
@@ -325,12 +344,20 @@ May throw:
 
 Writes a sitemap index when given a stream urls.
 
-If your sitemap URLs are paths, set `hostname`. With `hostname: 'https://example.com/sub/'`, `/a.xml` becomes `https://example.com/a.xml`, and `b.xml` becomes `https://example.com/sub/b.xml`. A full URL keeps its own host. Without `hostname`, a path is skipped with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
+If your sitemap URLs are paths, set `hostname`. With `hostname: 'https://example.com/sub/'`, `/a.xml` becomes `https://example.com/a.xml`, and `b.xml` becomes `https://example.com/sub/b.xml`. A full URL keeps its own host. Without `hostname`, a path is skipped with a warning, or fails the stream when `level` is `ErrorLevel.THROW`. `SitemapAndIndexStream` fails at every level, because the sitemap would be missing from the index.
 
 An index can list 50,000 sitemaps and hold 50 MB (52,428,800 bytes). Over a limit, the stream logs one warning and keeps writing, or fails when `level` is `ErrorLevel.THROW`. `SitemapAndIndexStream` does the same for its index.
 
 ```js
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { SitemapIndexStream } from 'sitemap';
+
+const sitemaps = [
+  { url: 'https://example.com/' },
+  { url: 'https://example.com/2' },
+];
 
 /**
  * writes the following
@@ -343,11 +370,12 @@ import { SitemapIndexStream } from 'sitemap';
       <loc>https://example.com/2</loc>
    </sitemap>
  */
-const smis = new SitemapIndexStream({level: 'warn'})
-smis.write({url: 'https://example.com/'})
-smis.write({url: 'https://example.com/2'})
-smis.pipe(writestream)
-smis.end()
+await pipeline(
+  Readable.from(sitemaps),
+  new SitemapIndexStream({ level: 'warn' }),
+  createWriteStream('./sitemap-index.xml')
+);
+// sitemap-index.xml is complete now
 ```
 
 ## xmlLint
@@ -471,6 +499,8 @@ sitemap.end()
 streamToPromise(sitemap).then(buffer => console.log(buffer.toString())) // emits the full sitemap
 ```
 
+Call `write()` for each item only if you have a small number of items. For more, [use `pipeline()`](./README.md#control-each-step-with-streams).
+
 ## ObjectStreamToJSON
 
 A Transform that converts a stream of objects into a JSON Array or a line separated stringified JSON.
@@ -492,14 +522,23 @@ Readable.from([{a: 'b'}])
 Takes a stream of SitemapItemOptions and spits out xml for each
 
 ```js
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { SitemapItemStream } from 'sitemap';
 
-// writes <url><loc>https://example.com</loc><url><url><loc>https://example.com/2</loc><url>
-const smis = new SitemapItemStream({level: 'warn'})
-smis.pipe(writestream)
-smis.write({url: 'https://example.com', img: [], video: [], links: []})
-smis.write({url: 'https://example.com/2', img: [], video: [], links: []})
-smis.end()
+const items = [
+  { url: 'https://example.com', img: [], video: [], links: [] },
+  { url: 'https://example.com/2', img: [], video: [], links: [] },
+];
+
+// writes <url><loc>https://example.com</loc></url><url><loc>https://example.com/2</loc></url>
+await pipeline(
+  Readable.from(items),
+  new SitemapItemStream({ level: 'warn' }),
+  createWriteStream('./items.xml')
+);
+// items.xml is complete now
 ```
 
 ## Sitemap Item Options
@@ -509,7 +548,8 @@ smis.end()
 |url|string|`http://example.com/some/path`|The only required property for every sitemap entry|
 |lastmod|string|'2019-07-29' or '2019-07-22T05:58:37.037Z'|When the page was last modified, in the W3C Datetime subset of ISO 8601. If you include a time, include a time zone. Use the date of the last significant change to the page, not the time you generated the sitemap: Google uses this value only if it's consistently accurate. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>|
 |changefreq|string|'weekly'|How frequently the page is likely to change. For the acceptable values, see <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
-|priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. The default priority of a page is 0.5. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. The default priority of a page is 0.5. It is written with one decimal place, so `0.25` becomes `0.3`, unless `fullPrecisionPriority` is `true`. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|fullPrecisionPriority|boolean|true|Write `priority` with all of its decimal places, so `0.25` stays `0.25`. The parser doesn't set this field, so set it on each item if you parse a sitemap and write it again. Otherwise the priorities are rounded.|
 |img|object[]|see [#SitemapImage](#sitemapimage)|<https://support.google.com/webmasters/answer/178636?hl=en&ref_topic=4581190>|
 |video|object[]|see [#VideoItem](#videoitem)|<https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190>|
 |links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077> and separate mobile pages|
@@ -556,8 +596,8 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |thumbnail_loc|string|`"https://rtv3-img-roosterteeth.akamaized.net/store/0e841100-289b-4184-ae30-b6a16736960a.jpg/sm/thumb3.jpg"`|A URL pointing to the video thumbnail image file|
 |title|string|'2018:E6 - GoldenEye: Source'|The title of the video. Maximum 100 characters.|
 |description|string|'We play gun game in GoldenEye: Source with a good friend of ours. His name is Gruchy. Dan Gruchy.'|A description of the video. Maximum 2048 characters. |
-|content_loc|string - optional|`"http://streamserver.example.com/video123.mp4"`|A URL pointing to the actual video media file. Should be one of the supported formats. HTML is not a supported format. Flash is allowed, but no longer supported on most mobile platforms, and so may be indexed less well. Must not be the same as the `<loc>` URL.|
-|player_loc|string - optional|`"https://roosterteeth.com/embed/rouletsplay-2018-goldeneye-source"`|A URL pointing to a player for a specific video. Usually this is the information in the src element of an `<embed>` tag. Must not be the same as the `<loc>` URL|
+|content_loc|string - optional|`"http://streamserver.example.com/video123.mp4"`|A URL pointing to the actual video media file. Should be one of the supported formats. HTML is not a supported format. Flash is allowed, but no longer supported on most mobile platforms, and so may be indexed less well. Must not be the same as the `<loc>` URL. Google requires this field or `player_loc`. Without both, `SitemapStream` logs a warning.|
+|player_loc|string - optional|`"https://roosterteeth.com/embed/rouletsplay-2018-goldeneye-source"`|A URL pointing to a player for a specific video. Usually this is the information in the src element of an `<embed>` tag. Must not be the same as the `<loc>` URL. Google requires this field or `content_loc`. Without both, `SitemapStream` logs a warning.|
 |'player_loc:autoplay'|string - optional|'ap=1'|a string the search engine can append as a query param to enable automatic playback. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |'player_loc:allow_embed'|string 'YES'\|'NO' or boolean - optional|'yes'|Whether the search engine can embed the video in search results. Allowed values are yes or no. `true` is written as yes, and `false` as no. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |duration|number - optional| 600| duration of video in seconds, from 0 to 28800|
@@ -572,7 +612,7 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |price|string - optional|"1.99"|The price to download or view the video. Omit this tag for free videos. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |price:resolution|string - optional|"HD"|Specifies the resolution of the purchased version. Supported values are hd and sd. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |price:currency| string - optional|"USD"|currency [Required] Specifies the currency in ISO 4217 format. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
-|price:type|string - optional|"rent"|type [Optional] Specifies the purchase option. Supported values are rent and own. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|price:type|string - optional|"rent"|type [Optional] Specifies the purchase option. Supported values are `rent` and `purchase`. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |uploader|string - optional|"GrillyMcGrillerson"|The video uploader's name. Only one <video:uploader> is allowed per video. String value, max 255 characters.|
 |uploader:info|string - optional|"https://example.com/about"|Specifies the URL of a webpage with additional information about this uploader. This URL must be in the same domain as the `<loc>` tag.
 |platform|string - optional|"tv"|Whether to show or hide your video in search results on specified platform types. This is a list of space-delimited platform types. See <https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190> for more detail|

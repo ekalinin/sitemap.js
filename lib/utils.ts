@@ -262,6 +262,25 @@ export function formatSitemapDate(value: string | Date): string {
   return date.toISOString();
 }
 
+// Matches only URLs that `new URL()` returns unchanged, which saves parsing them.
+const NORMALIZED_URL =
+  /^https?:\/\/(?:[a-z\d]+(?:-[a-z\d]+)*\.)+[a-z]+(?:\/(?:[\w~-][\w~.-]*)?)+$/;
+
+/** Escapes a URL and completes it with `hostname`, as `new URL()` does. */
+export function escapeURL(url: string, hostname?: string): string {
+  return typeof url === 'string' && NORMALIZED_URL.test(url)
+    ? url
+    : new URL(url, hostname).toString();
+}
+
+function escapeIfURL(value: string, hostname?: string): string {
+  try {
+    return escapeURL(value, hostname);
+  } catch {
+    return value;
+  }
+}
+
 /**
  * Converts the passed in sitemap entry into one capable of being consumed by SitemapItem
  */
@@ -300,20 +319,34 @@ export function normalizeURL(
     smi.priority = toPriority(priority);
   }
 
-  smi.url = new URL(url, hostname).toString();
+  // With a hostname, parse the URL every time, so that a bad hostname throws
+  smi.url =
+    hostname === undefined ? escapeURL(url) : new URL(url, hostname).toString();
+
+  if (smi.ampLink) {
+    smi.ampLink = escapeIfURL(smi.ampLink, hostname);
+  }
+  if (smi.androidLink) {
+    smi.androidLink = escapeIfURL(smi.androidLink, hostname);
+  }
 
   if (img) {
-    smi.img = (Array.isArray(img) ? img : [img]).map((el): Img =>
-      typeof el === 'string'
-        ? { url: new URL(el, hostname).toString() }
-        : { ...el, url: new URL(el.url, hostname).toString() }
-    );
+    smi.img = (Array.isArray(img) ? img : [img]).map((el): Img => {
+      if (typeof el === 'string') {
+        return { url: escapeURL(el, hostname) };
+      }
+      const image = { ...el, url: escapeURL(el.url, hostname) };
+      if (image.license) {
+        image.license = escapeIfURL(image.license, hostname);
+      }
+      return image;
+    });
   }
 
   if (links) {
     smi.links = links.map((link: LinkItem) => ({
       ...link,
-      url: new URL(link.url, hostname).toString(),
+      url: escapeURL(link.url, hostname),
     }));
   }
 
@@ -331,6 +364,22 @@ export function normalizeURL(
           tag: [],
           rating: undefined,
         };
+
+        if (nv.thumbnail_loc) {
+          nv.thumbnail_loc = escapeIfURL(nv.thumbnail_loc, hostname);
+        }
+        if (nv.content_loc) {
+          nv.content_loc = escapeIfURL(nv.content_loc, hostname);
+        }
+        if (nv.player_loc) {
+          nv.player_loc = escapeIfURL(nv.player_loc, hostname);
+        }
+        if (nv.gallery_loc) {
+          nv.gallery_loc = escapeIfURL(nv.gallery_loc, hostname);
+        }
+        if (nv['uploader:info']) {
+          nv['uploader:info'] = escapeIfURL(nv['uploader:info'], hostname);
+        }
 
         if (video.tag !== undefined) {
           nv.tag = !Array.isArray(video.tag) ? [video.tag] : video.tag;

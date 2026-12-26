@@ -12,6 +12,7 @@ makes creating [sitemap XML](http://www.sitemaps.org/) files easy. [What is a si
   - [From Express](#serve-a-sitemap-from-express)
   - [More than 50,000 URLs](#write-more-than-50000-urls)
   - [Append to an existing sitemap](#append-to-an-existing-sitemap)
+  - [Add URLs to a set of sitemaps](#add-urls-to-a-set-of-sitemaps)
 - [Control each step with streams](#control-each-step-with-streams)
 - [Options you can pass](#options-you-can-pass)
 - [Examples](#examples)
@@ -169,65 +170,125 @@ await pipeline(
 )
 ```
 
-A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 when the existing entries and the new URLs together exceed that limit. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so its input must list every URL, including the existing ones.
+A sitemap can hold at most 50,000 URLs. Without `--index`, `sitemap` exits with code 1 when its input exceeds that limit. With `--prepend`, the existing entries count too. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so its input must list every URL, including the existing ones.
+
+### Add URLs to a set of sitemaps
+
+If you already have several sitemaps and an index, [examples/add-urls.js](./examples/add-urls.js) adds URLs without writing the whole set again. It fills the last sitemap, up to 45,000 URLs or 50 MB, then starts new ones. On the first run, it creates the set. To put fewer URLs in each sitemap, pass the number as the third argument.
+
+Set `hostname` at the top of the file. Then pass the folder, and a file with one new URL per line:
+
+```sh
+node add-urls.js ./public ./new-urls.txt
+```
+
+The example has these limits:
+
+- It adds URLs. It doesn't change or remove existing URLs, and it doesn't detect duplicates.
+- You must not run it in two processes at once on the same folder. The URLs that one process adds can be lost.
+- The files must be uncompressed and named `sitemap-0.xml`, `sitemap-1.xml`, and so on. `sitemap-index.xml` must list all of them in that order, or the example stops. `writeSitemap()` names its index `sitemap.xml`, so change `indexName` in the example to add to those files.
+- When it rewrites the last sitemap and the index, it drops comments and the link to a stylesheet, and writes `<lastmod>` and `<expires>` in UTC. In the last sitemap, it also drops an invalid `<changefreq>`, `<mobile:mobile>`, the `title` and `type` of an `<xhtml:link>`, and an empty `<video:price>`, `<video:restriction>`, or `<video:platform>` without attributes. It keeps only the last of several `<video:price>` or `<video:id>` elements that isn't empty, and of several `<xhtml:link>` elements that are `amphtml`, or `alternate` without `hreflang` or `media`. It also changes the `type` of `<video:id>` to `url`, and rounds `<priority>` to one decimal place. It logs a warning for only some of these.
+
+If reading or writing fails, the existing files are unchanged. If you stop the example, for example with Ctrl+C, it can leave a folder whose name starts with `.add-urls-`. Delete that folder before you publish the files.
+
+After every new file is written, the example moves them into place one at a time, with the index last. If a move fails, every existing URL is still listed, but two things may be left behind: some of the new URLs in the last sitemap, and new sitemaps that the index doesn't list. Before you run the example again, delete every numbered sitemap that the index doesn't list. If there is no index yet, delete them all. If you then add the same URLs, some of them may appear twice.
+
+For larger systems, see [streaming-sitemaps](https://github.com/shutterstock/streaming-sitemaps).
 
 ## Control each step with streams
 
 The functions above cover most uses. To choose where each file goes, or to put your own streams in between, use the stream classes. Connect them with `pipeline()`, which reports errors from every stream. `.pipe()` doesn't.
 
+`SitemapAndIndexStream` calls `getSitemapStream` each time it needs a new sitemap. Return the URL to list in the index, the `SitemapStream`, and the stream that writes the file:
+
 ```js
-import { createReadStream, createWriteStream } from 'fs'
-import { resolve } from 'path'
-import { createGzip } from 'zlib'
-import { Readable, pipeline } from 'stream'
-import { SitemapAndIndexStream, SitemapStream, lineSeparatedURLsToSitemapOptions } from 'sitemap'
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { SitemapAndIndexStream, SitemapStream } from 'sitemap';
+
+function* products() {
+  for (let id = 1; id <= 120_000; id++) yield { url: `/product/${id}` };
+}
+
+const files = ['./sitemap-index.xml'];
 
 const sms = new SitemapAndIndexStream({
   limit: 50000, // defaults to 45000
-  lastmodDateOnly: false, // print date not time
-  // SitemapAndIndexStream will call this user provided function every time
-  // it needs to create a new sitemap file. You merely need to return a stream
-  // for it to write the sitemap urls to and the expected url where that sitemap will be hosted
   getSitemapStream: (i) => {
+    const path = `./sitemap-${i}.xml`;
     const sitemapStream = new SitemapStream({ hostname: 'https://example.com' });
-    // if your server automatically serves sitemap.xml.gz when requesting sitemap.xml leave this line be
-    // otherwise you will need to add .gz here and remove it a couple lines below so that both the index 
-    // and the actual file have a .gz extension
-    const path = `./sitemap-${i}.xml`; 
-
-    const ws = createWriteStream(resolve(path + '.gz')); // write it to sitemap-NUMBER.xml
-    // Use pipeline() rather than pipe() so a gzip failure also fails ws,
-    // which SitemapAndIndexStream watches. Passing the error on to sms also
-    // reports a failure that comes after sms stopped watching ws.
-    pipeline(sitemapStream, createGzip(), ws, (err) => { // compress the output of the sitemap
-      if (err) sms.destroy(err);
-    });
-
-    return [new URL(path, 'https://example.com/subdir/').toString(), sitemapStream, ws];
+    const ws = createWriteStream(path);
+    pipeline(sitemapStream, ws).catch((err) => sms.destroy(err));
+    files.push(path);
+    return [new URL(path, 'https://example.com/').toString(), sitemapStream, ws];
   },
 });
 
-// when reading from a file
-lineSeparatedURLsToSitemapOptions(
-  createReadStream('./your-data.json.txt')
-)
-.pipe(sms)
-.pipe(createGzip())
-.pipe(createWriteStream(resolve('./sitemap-index.xml.gz')));
-
-// or reading straight from an in-memory array
-sms
-.pipe(createGzip())
-.pipe(createWriteStream(resolve('./sitemap-index.xml.gz')));
-
-const arrayOfSitemapItems = [{ url: '/page-1/', changefreq: 'daily'}, ...]
-Readable.from(arrayOfSitemapItems).pipe(sms)
-// or
-arrayOfSitemapItems.forEach(item => sms.write(item))
-sms.end() // necessary to let it know you've got nothing else to write
+try {
+  await pipeline(
+    Readable.from(products()), // or an array, or a stream of items
+    sms,
+    createWriteStream('./sitemap-index.xml')
+  );
+  console.log('Ready to upload', files); // upload the files here
+} catch (err) {
+  console.error('Some files are missing or incomplete', err);
+  process.exitCode = 1;
+}
 ```
 
+Read or upload the files only after the awaited `pipeline()` resolves. If you write to the stream yourself, `end()` returns before the files are written.
+
+Give `pipeline()` one source for all the items, instead of calling `write()` for each item. `pipeline()` reads more items only when the files can keep up. A loop of `write()` calls puts every item in memory at once, unless you wait for `'drain'` each time `write()` returns `false`.
+
+To compress the files, put `createGzip()` before each write stream. Still return the write stream, not the gzip stream, so that `SitemapAndIndexStream` waits for the file:
+
+```js
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { SitemapAndIndexStream, SitemapStream } from 'sitemap';
+
+function* products() {
+  for (let id = 1; id <= 120_000; id++) yield { url: `/product/${id}` };
+}
+
+const files = ['./sitemap-index.xml.gz'];
+
+const sms = new SitemapAndIndexStream({
+  limit: 50000,
+  getSitemapStream: (i) => {
+    const path = `./sitemap-${i}.xml.gz`;
+    const sitemapStream = new SitemapStream({ hostname: 'https://example.com' });
+    const ws = createWriteStream(path);
+    // With pipeline(), a gzip failure also fails ws. With .pipe(), it doesn't.
+    pipeline(sitemapStream, createGzip(), ws).catch((err) => sms.destroy(err));
+    files.push(path);
+    return [new URL(path, 'https://example.com/').toString(), sitemapStream, ws];
+  },
+});
+
+try {
+  await pipeline(
+    Readable.from(products()),
+    sms,
+    createGzip(),
+    createWriteStream('./sitemap-index.xml.gz')
+  );
+  console.log('Ready to upload', files); // upload the files here
+} catch (err) {
+  console.error('Some files are missing or incomplete', err);
+  process.exitCode = 1;
+}
+```
+
+To read the items from a text file, see [SitemapAndIndexStream](./api.md#sitemapandindexstream).
+
 ### Options you can pass
+
+This example calls `write()` for each item. Do that only for a small number of items. For more, [use `pipeline()`](#control-each-step-with-streams).
 
 ```js
 import { SitemapStream, streamToPromise } from 'sitemap'
@@ -283,7 +344,8 @@ smStream.write({
     {
       thumbnail_loc: 'http://test.com/tmbn1.jpg',
       title: 'A video title',
-      description: 'This is a video'
+      description: 'This is a video',
+      content_loc: 'http://test.com/video1.mp4'
     },
     {
       thumbnail_loc: 'http://test.com/tmbn2.jpg',

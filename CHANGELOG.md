@@ -4,6 +4,16 @@
 
 ### [BREAKING CHANGES]
 
+#### `SitemapStream` reports more than 50,000 URLs
+
+- With the default error handler, at `ErrorLevel.THROW` the 50,001st URL fails
+  the stream with a `RangeError` instead of being written (#589). At
+  `ErrorLevel.WARN` (the default), it logs one warning per stream and keeps
+  writing every URL. A custom `errorHandler` replaces that handling. At
+  `ErrorLevel.SILENT`, it reports nothing and doesn't call `errorHandler`. The
+  sitemaps.org protocol allows at most 50,000 URLs in one sitemap
+  (`LIMITS.MAX_SITEMAP_ITEM_LIMIT`).
+
 #### Upgraded `sax` to 2.0
 
 - `parseSitemap`, `parseSitemapIndex` and the parser streams now reject some
@@ -85,6 +95,12 @@
   - Image caption and image title: 512 characters each.
   - Text of any other video, image or news element: 65,536 characters.
   - For each URL: 1,000 images, 100 videos and 100 alternate links.
+- `SitemapStream` and `validateSMIOptions` warn with the new
+  `MissingVideoLocation` error for a video that has neither `content_loc` nor
+  `player_loc`, because Google requires one of the two. The output doesn't
+  change. It's a warning at `ErrorLevel.THROW` too, and an `errorHandler` gets
+  it with `ErrorLevel.WARN`. A custom handler that throws whatever the level is
+  now throws for these videos.
 - `SitemapStream` writes `<video:duration>0</video:duration>` for a video with
   `duration: 0`. It used to leave the element out.
 - `parseSitemap` and `XMLToSitemapItemStream` set `expires` on items that have
@@ -95,6 +111,29 @@
   invalid, and leave it out. They used to report it as unhandled.
 - `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
   the value `undefined` if it isn't set. It used to leave the key out.
+
+#### Every URL is escaped and completed
+
+- `SitemapStream` and `normalizeURL` escape `ampLink`, `androidLink`, an image
+  `license`, and a video's `thumbnail_loc`, `content_loc`, `player_loc`,
+  `gallery_loc` and `uploader:info` the way they escape a page `url`, and
+  complete a relative path in them when `hostname` is set. They used to write
+  them unchanged. With `hostname`, any text that isn't an absolute URL counts as
+  a path, such as `cdn.example.com/a.jpg`. A value that can't be read as a URL is
+  still written unchanged, as is a relative path without `hostname` (#580).
+- `SitemapIndexStream` and `SitemapAndIndexStream` write each sitemap URL in the
+  same form. `https://www.example.com/ümlat a.xml` in an index is now
+  `https://www.example.com/%C3%BCmlat%20a.xml`, and `https://example.com` is
+  `https://example.com/`. The limit of 2,048 characters applies to the
+  escaped URL too. An index URL that grows past it is invalid:
+  `SitemapIndexStream` skips it with a warning, or fails at `ErrorLevel.THROW`.
+
+#### `SitemapAndIndexStream` fails if it can't list a sitemap
+
+- If `getSitemapStream` returns an invalid sitemap URL, the stream fails at
+  every `ErrorLevel`. At `ErrorLevel.WARN` (the default) and
+  `ErrorLevel.SILENT`, it used to write the sitemap and leave it out of the
+  index. A path without a `hostname` is one such URL.
 
 #### Alternate links can have `media` instead of a language
 
@@ -145,6 +184,15 @@
   sitemap URLs in the index. Page URLs still use the `hostname` of each
   `SitemapStream`. An invalid `hostname` throws `InvalidURLError`. JavaScript
   callers could already pass one, and it was ignored.
+- The new `add-urls` example adds URLs to an existing set of sitemaps and their
+  index (#313). It rewrites only the last sitemap, and leaves the existing files
+  unchanged if reading or writing fails. The README lists its limits.
+- `parseSitemap`, `XMLToSitemapItemStream` and `sitemap --prepend` log a warning
+  when they drop some valid content that a `SitemapItem` can't hold (#586): a
+  repeated `video:price` or `video:id`, a `video:id` type other than `url`, the
+  `type` of an `xhtml:link`, the `media` of an `amphtml` link, and all but the
+  last alternate link without `hreflang` or `media`. The warnings aren't parse
+  errors, so nothing new fails at `ErrorLevel.THROW`.
 
 ### Performance
 
@@ -156,6 +204,21 @@
 
 ### Bug fixes
 
+- `parseSitemap` and `XMLToSitemapItemStream` keep the first `news:news` of a page
+  and ignore any other, with a warning. They used to join the text of both. They
+  also ignore a `news:news` or `xhtml:link` outside `<url>`, which used to move
+  into the next page (#586).
+- `parseSitemap` and `XMLToSitemapItemStream` don't mix several `video:price`
+  elements of a video. They keep the last one that has a price, or the last one
+  if all are empty. They used to fill in what it left out, such as `type`, from
+  an earlier one, which gave a price that isn't in the sitemap.
+- `SitemapAndIndexStream`, `simpleSitemapAndIndex` and `sitemap --index` now
+  start a new sitemap before the current one exceeds 50 MB (52,428,800
+  uncompressed UTF-8 bytes), in addition to the URL `limit` (#327). Sitemaps
+  with many localized links, images or videos used to exceed the sitemaps.org
+  50 MB limit when fewer than `limit` URLs were written. An entry that cannot
+  fit in any sitemap on its own is written to its own sitemap with a warning,
+  or fails the stream at `ErrorLevel.THROW`.
 - `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
   output back (#573). With `--single-line-json`, an empty sitemap now prints
   `[]` instead of `]` (#574).
@@ -183,10 +246,22 @@
 - `sitemap --prepend` exits with code 1 when the existing sitemap and the new
   URLs together exceed 50,000 URLs, and its limit error points to `--index`.
   It used to write a sitemap with more than 50,000 URLs and exit 0.
+- `sitemap` without `--index` exits with code 1 when its input has more than
+  50,000 URLs, and the error points to `--index` (#584). It used to write them
+  all to one sitemap and exit 0. The output can already be partly written when
+  the error appears.
 - The `update-sitemap` example appends new URLs after the existing entries,
   respects backpressure, and leaves the original file untouched when parsing,
   size limits, or writing fail. The README now describes how to append to an
   existing sitemap with the CLI and in code.
+- The `express.example.js` example runs (#559). It used to fail at startup,
+  because it imported files that `stream-json` 3 doesn't have. It also used
+  `__dirname`, which ES modules don't define.
+- The README, `api.md` and the examples show how to wait until every sitemap file
+  is written: they await `pipeline()` from `node:stream/promises` (#362). Code
+  that followed the old examples could upload files that were missing or
+  incomplete. The new examples also respect backpressure, and stop with an error
+  if gzip or a file write fails.
 - `parseSitemap`, `parseSitemapIndex` and the parser streams match elements by
   namespace instead of by prefix (#533). A sitemap that used another prefix,
   such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image
@@ -242,6 +317,15 @@
 - Stream constructors no longer change the options object that they are given,
   so a frozen object works. Node.js stream options that the object inherits,
   such as `highWaterMark` from a prototype, are ignored.
+- `SitemapStream`, `validateSMIOptions` and the parsers count characters, not
+  UTF-16 units, for the limits on titles, descriptions, categories, captions and
+  publication names, so a video title of 100 emoji is allowed (#582).
+  `stock_tickers` accepts letters and digits of any script, as `\w` does in the
+  news schema. As in the schema, `_` isn't one of them, so a ticker with `_` is
+  now reported. An empty `price`, `platform` or `restriction` with an attribute
+  is written if all its attributes are valid, and the parsers read it back. A
+  price without a `price:type` is still an error, so an empty one that has only
+  a currency is now reported when you parse a sitemap and write it again.
 
 ## 10.0.0 - 2026-10-19
 
