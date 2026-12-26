@@ -85,6 +85,8 @@ export const INVALID_XML_CHARS_REGEX =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
 
+export const MAX_SITEMAP_YEAR = 9999;
+
 export const W3C_DATE_REGEX =
   /^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[+-]\d{2}:\d{2}|Z)?)?)?)?$/;
 

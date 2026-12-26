@@ -13,7 +13,7 @@ import {
   IndexTagNames,
 } from './types.js';
 import { resolveLogger } from './logger.js';
-import { errorMessage, toError } from './utils.js';
+import { errorMessage, formatSitemapDate, toError } from './utils.js';
 import {
   closetag as sitemapCloseTag,
   RenderedEntry,
@@ -163,7 +163,7 @@ export class SitemapIndexStream extends Transform {
       let lastmod: string | undefined;
       if (typeof item !== 'string' && item.lastmod) {
         try {
-          lastmod = new Date(item.lastmod).toISOString();
+          lastmod = formatSitemapDate(item.lastmod);
           if (this.lastmodDateOnly) {
             lastmod = lastmod.slice(0, 10);
           }

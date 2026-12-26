@@ -497,7 +497,7 @@ smis.end()
 |video|object[]|see [#VideoItem](#videoitem)|<https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190>|
 |links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077>|
 |news|object|see [#NewsItem](#newsitem)|<https://support.google.com/webmasters/answer/74288?hl=en&ref_topic=4581190>|
-|expires|string|'2019-01-01'|When the page expires. Any string that `new Date()` accepts. It is written, and returned by the parser, in the form `2019-01-01T00:00:00.000Z`|
+|expires|string|'2019-01-01'|When the page expires. Any string that `new Date()` accepts. It is written, and returned by the parser, in the form `2019-01-01T00:00:00.000Z`. A W3C date that UTC would move outside the years 0000 to 9999 keeps its original form|
 |ampLink|string|`http://ampproject.org/article.amp.html`||
 |cdata|boolean|true|wrap url in cdata xml escape|
 
