@@ -4,6 +4,7 @@ import {
   type NewsItem,
   type VideoItem,
   TagNames,
+  type TextCounts,
 } from './types.js';
 import { LIMITS } from './constants.js';
 import { ctag, otag } from './sitemap-xml.js';
@@ -28,7 +29,8 @@ type ElementKey<T> = Exclude<keyof T, AttrKey<T, keyof T>>;
 type Read<V> = (
   text: string,
   warn: (message: string) => void,
-  current?: V
+  current?: V,
+  counts?: TextCounts
 ) => V | undefined;
 
 type Field<T, K extends ElementKey<T>> = {
@@ -108,9 +110,20 @@ const textUpTo =
     label: string,
     overLimit: 'drop' | 'cut' = 'drop'
   ): Read<string> =>
-  (text, warn, current = '') => {
-    if (characterCount(current + text) <= max) {
+  (text, warn, current = '', counts = new Map()) => {
+    if (current.length + text.length <= max) {
       return current + text;
+    }
+    let counted = counts.get(label);
+    if (counted?.text !== current) {
+      counted = { text: current, characters: characterCount(current) };
+      counts.set(label, counted);
+    }
+    const characters = counted.characters + characterCount(text);
+    if (characters <= max) {
+      counted.text = current + text;
+      counted.characters = characters;
+      return counted.text;
     }
     warn(`${label} exceeds max length of ${max}`);
     return overLimit === 'cut' && !current

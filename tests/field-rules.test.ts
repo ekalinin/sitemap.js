@@ -398,6 +398,52 @@ describe('values that the schemas allow', () => {
     );
   });
 
+  it('count the characters of text in several pieces', async () => {
+    const max = LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH;
+    const description = (pieces: string[]) =>
+      `<video:description>${pieces.join('<video:live/>')}</video:description>`;
+    const { item, errors } = await parse(
+      withNamespaces(
+        [
+          ['😀'.repeat(max - 2), '😀', '😀', 'b', '😀'],
+          ['😀'.repeat(max - 1), 'c', 'd'],
+        ]
+          .map((pieces) => `<video:video>${description(pieces)}</video:video>`)
+          .join('')
+      ),
+      ErrorLevel.WARN
+    );
+    assert.deepStrictEqual(
+      item.video.map((video) => video.description),
+      ['😀'.repeat(max), `${'😀'.repeat(max - 1)}c`]
+    );
+    assert.strictEqual(errors.length, 3);
+  });
+
+  it('count each title in several pieces by itself', async () => {
+    const titles = [
+      ['😀'.repeat(40), '😀'.repeat(60)],
+      ['😀'.repeat(50), 'x'.repeat(51)],
+      ['a'.repeat(100), 'b'],
+    ];
+    const { item, errors } = await parse(
+      withNamespaces(
+        titles
+          .map(
+            (pieces) =>
+              `<video:video><video:title>${pieces.join('<video:live/>')}</video:title></video:video>`
+          )
+          .join('')
+      ),
+      ErrorLevel.WARN
+    );
+    assert.deepStrictEqual(
+      item.video.map((video) => video.title),
+      ['😀'.repeat(100), '😀'.repeat(50), 'a'.repeat(100)]
+    );
+    assert.strictEqual(errors.length, 2);
+  });
+
   it('count the characters of a description and a category', async () => {
     const fields = [
       ['description', LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH],
