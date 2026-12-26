@@ -170,6 +170,9 @@
   respects backpressure, and leaves the original file untouched when parsing,
   size limits, or writing fail. The README now describes how to append to an
   existing sitemap with the CLI and in code.
+- The `express.example.js` example runs (#559). It used to fail at startup,
+  because it imported files that `stream-json` 3 doesn't have. It also used
+  `__dirname`, which ES modules don't define.
 - `parseSitemap`, `parseSitemapIndex` and the parser streams match elements by
   namespace instead of by prefix (#533). A sitemap that used another prefix,
   such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image
