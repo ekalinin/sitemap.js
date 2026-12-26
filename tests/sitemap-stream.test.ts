@@ -1,11 +1,17 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { createReadStream } from 'node:fs';
+import { createReadStream, type WriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { ErrorLevel, parseSitemap, type LinkItem } from '../dist/index.js';
+import {
+  ErrorLevel,
+  LIMITS,
+  SitemapAndIndexStream,
+  parseSitemap,
+  type LinkItem,
+} from '../dist/index.js';
 import { EmptyStream } from '../dist/lib/errors.js';
 import {
   SitemapStream,
@@ -600,6 +606,137 @@ describe('sitemap stream', () => {
         await write(0, { level: ErrorLevel.THROW }),
         /<priority>0\.0<\/priority>/
       );
+    });
+  });
+
+  describe('URL limit', () => {
+    const max = LIMITS.MAX_SITEMAP_ITEM_LIMIT;
+
+    function* urls(count: number): Generator<string> {
+      for (let i = 0; i < count; i++) {
+        yield 'https://example.com/';
+      }
+    }
+
+    async function countWrittenURLs(
+      stream: SitemapStream,
+      count: number
+    ): Promise<number> {
+      let written = 0;
+      const sink = new Writable({
+        write(chunk: Buffer, _enc, cb): void {
+          written += chunk.toString().split('<url>').length - 1;
+          cb();
+        },
+      });
+      await pipeline(Readable.from(urls(count)), stream, sink);
+      return written;
+    }
+
+    it('reports nothing for 50,000 URLs', async () => {
+      const logger = mock.fn();
+      const sms = new SitemapStream({
+        level: ErrorLevel.THROW,
+        logger,
+      });
+      assert.strictEqual(await countWrittenURLs(sms, max), max);
+      assert.strictEqual(logger.mock.callCount(), 0);
+    });
+
+    it('fails the stream on the 50,001st URL at THROW', async () => {
+      let written = 0;
+      const sms = new SitemapStream({ level: ErrorLevel.THROW });
+      const sink = new Writable({
+        write(chunk: Buffer, _enc, cb): void {
+          written += chunk.toString().split('<url>').length - 1;
+          cb();
+        },
+      });
+      await assert.rejects(
+        pipeline(Readable.from(urls(max + 1)), sms, sink),
+        (err: Error) => {
+          assert.ok(err instanceof RangeError);
+          assert.match(err.message, /exceeds maximum of 50000 URLs/);
+          return true;
+        }
+      );
+      assert.strictEqual(written, max);
+    });
+
+    it('logs one warning for 60,000 URLs at WARN and writes all of them', async () => {
+      const logger = mock.fn();
+      const sms = new SitemapStream({
+        level: ErrorLevel.WARN,
+        logger,
+      });
+      assert.strictEqual(await countWrittenURLs(sms, 60_000), 60_000);
+      assert.strictEqual(logger.mock.callCount(), 1);
+      assert.strictEqual(logger.mock.calls[0].arguments[0], 'warn');
+      assert.match(
+        String(logger.mock.calls[0].arguments.join(' ')),
+        /exceeds maximum of 50000 URLs/
+      );
+    });
+
+    it('reports nothing and does not call errorHandler at SILENT', async () => {
+      const logger = mock.fn();
+      const errorHandler = mock.fn();
+      const sms = new SitemapStream({
+        level: ErrorLevel.SILENT,
+        logger,
+        errorHandler,
+      });
+      assert.strictEqual(await countWrittenURLs(sms, max + 2), max + 2);
+      assert.strictEqual(logger.mock.callCount(), 0);
+      assert.strictEqual(errorHandler.mock.callCount(), 0);
+    });
+
+    it('calls a custom errorHandler once for the limit', async () => {
+      for (const level of [ErrorLevel.WARN, ErrorLevel.THROW]) {
+        const errorHandler = mock.fn();
+        const sms = new SitemapStream({ level, errorHandler });
+        assert.strictEqual(await countWrittenURLs(sms, max + 5), max + 5);
+        assert.strictEqual(errorHandler.mock.callCount(), 1);
+        const [error, reportedLevel] = errorHandler.mock.calls[0].arguments as [
+          Error,
+          ErrorLevel,
+        ];
+        assert.ok(error instanceof RangeError);
+        assert.match(error.message, /exceeds maximum of 50000 URLs/);
+        assert.strictEqual(reportedLevel, level);
+      }
+    });
+
+    it('reports nothing for SitemapAndIndexStream with limit 50000', async () => {
+      const logger = mock.fn();
+      const created: SitemapStream[] = [];
+      const sinkFor = (): Writable =>
+        new Writable({
+          write(_chunk, _enc, cb): void {
+            cb();
+          },
+        });
+      const smis = new SitemapAndIndexStream({
+        limit: max,
+        logger,
+        getSitemapStream: (i) => {
+          const sitemap = new SitemapStream({
+            level: ErrorLevel.THROW,
+            logger,
+          });
+          created.push(sitemap);
+          const target = sinkFor();
+          sitemap.pipe(target);
+          return [
+            `https://example.com/sitemap-${i}.xml`,
+            sitemap,
+            target as unknown as WriteStream,
+          ];
+        },
+      });
+      await pipeline(Readable.from(urls(max + 1)), smis, sinkFor());
+      assert.strictEqual(created.length, 2);
+      assert.strictEqual(logger.mock.callCount(), 0);
     });
   });
 });

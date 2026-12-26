@@ -24,6 +24,7 @@ import {
 import { sitemapItemToXML } from './sitemap-item-stream.js';
 import { EmptyStream } from './errors.js';
 import {
+  LIMITS,
   NAMESPACE_PREFIXES,
   NAMESPACES,
   SITEMAP_NAMESPACE_URI,
@@ -142,6 +143,7 @@ export class SitemapStream extends Transform {
   }
 
   private undeclaredPrefixes: typeof NAMESPACE_PREFIXES = [];
+  private itemCount = 0;
 
   lastmodDateOnly: boolean;
   constructor(opts = defaultStreamOpts) {
@@ -217,6 +219,18 @@ export class SitemapStream extends Transform {
     let xml: string;
     try {
       xml = this.itemXML(item);
+      this.itemCount++;
+      if (
+        this.itemCount === LIMITS.MAX_SITEMAP_ITEM_LIMIT + 1 &&
+        this.level !== ErrorLevel.SILENT
+      ) {
+        this.errorHandler(
+          new RangeError(
+            `Sitemap exceeds maximum of ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs. Use SitemapAndIndexStream or writeSitemap to split across multiple sitemaps.`
+          ),
+          this.level
+        );
+      }
     } catch (err) {
       callback(toError(err));
       return;

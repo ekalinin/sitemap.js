@@ -4,6 +4,14 @@
 
 ### [BREAKING CHANGES]
 
+#### `SitemapStream` reports more than 50,000 URLs
+
+- At `ErrorLevel.THROW`, the 50,001st URL fails the stream with a `RangeError`
+  instead of being written. At `ErrorLevel.WARN` (the default), it logs one
+  warning per stream and keeps writing every URL. At `ErrorLevel.SILENT`, it
+  reports nothing and doesn't call `errorHandler`. The sitemaps.org protocol
+  allows at most 50,000 URLs in one sitemap (`LIMITS.MAX_SITEMAP_ITEM_LIMIT`).
+
 #### Upgraded `sax` to 2.0
 
 - `parseSitemap`, `parseSitemapIndex` and the parser streams now reject some
