@@ -127,10 +127,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     if (resolvedName.startsWith('news:') && !this.currentItem.news) {
       this.currentItem.news = newsTemplate();
     }
-    const row = FIELDS_BY_TAG.get(resolvedName);
-    if (row?.write === 'ifDefined' && !row.toText) {
-      this.targetFor(row.part)[row.key] = '';
-    }
     if (resolvedName === 'xhtml:link') {
       const rel = getAttrValue(tag.attributes.rel);
       const href = getAttrValue(tag.attributes.href);
@@ -263,7 +259,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     };
     const value = known?.read(attr.value, warn);
     if (row && known && value !== undefined) {
-      this.targetFor(row.part)[known.key] = value;
+      const target = this.targetFor(row.part);
+      target[known.key] = value;
+      if (row.write === 'ifTruthyOrHasAttr') {
+        target[row.key] ??= '';
+      }
     } else if (!warned) {
       this.unhandledAttr(currentTag, attr);
     }

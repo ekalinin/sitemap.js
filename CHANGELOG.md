@@ -246,8 +246,9 @@
 - `SitemapStream`, `validateSMIOptions` and the parsers count characters, not
   UTF-16 units, for every text limit, so a video title of 100 emoji is allowed
   (#582). `stock_tickers` accepts letters and digits of any script, as `\w`
-  does in the news schema. An empty `price`, `platform` or `restriction` with
-  its attributes is written, and the parsers read it back.
+  does in the news schema. As in the schema, `_` isn't one of them, so a ticker
+  with `_` is now reported. An empty `price`, `platform` or `restriction` with
+  an attribute is written, and the parsers read it back.
 
 ## 10.0.0 - 2026-10-19
 

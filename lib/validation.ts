@@ -165,9 +165,13 @@ export function getLinkHreflang(link: LinkItem): string | undefined {
 const surrogatePair = /[\uD800-\uDBFF][\uDC00-\uDFFF]/g;
 
 /**
- * Number of characters in `text`, counted the way XML Schema counts them
+ * Number of characters in `text`, counted the way XML Schema counts them, or 0
+ * if it isn't a string
  */
-export function characterCount(text: string): number {
+export function characterCount(text: unknown): number {
+  if (typeof text !== 'string') {
+    return 0;
+  }
   return text.length - (text.match(surrogatePair)?.length ?? 0);
 }
 

@@ -39,6 +39,8 @@ function pushFields(
       !value &&
       (write === 'ifTruthy' ||
         (write === 'ifTruthyOrZero' && value !== 0) ||
+        (write === 'ifTruthyOrHasAttr' &&
+          (value !== '' || !attrs?.some(({ key }) => values[key]))) ||
         (write === 'ifDefined' && value === undefined))
     ) {
       continue;

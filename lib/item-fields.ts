@@ -38,7 +38,7 @@ type Field<T, K extends ElementKey<T>> = {
     : undefined extends T[K]
       ? T[K] extends number | undefined
         ? 'ifTruthyOrZero' | 'ifDefined'
-        : 'ifTruthy' | 'ifDefined'
+        : 'ifTruthy' | 'ifTruthyOrHasAttr' | 'ifDefined'
       : 'always';
   read: Read<NonNullable<T[K]>>;
   writeOnlyAttrs?: Record<string, string>;
@@ -59,7 +59,13 @@ interface FieldRow {
   part: 'video' | 'image' | 'news' | 'publication';
   key: string;
   tag: TagNames;
-  write: 'always' | 'ifTruthy' | 'ifTruthyOrZero' | 'ifDefined' | 'each';
+  write:
+    | 'always'
+    | 'ifTruthy'
+    | 'ifTruthyOrZero'
+    | 'ifTruthyOrHasAttr'
+    | 'ifDefined'
+    | 'each';
   read: Read<unknown>;
   toText?: (value: unknown) => string;
   writeOnlyAttrs?: Record<string, string>;
@@ -249,7 +255,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   restriction: {
     tag: TagNames['video:restriction'],
-    write: 'ifDefined',
+    write: 'ifTruthyOrHasAttr',
     read: anyText,
     attrs: { 'restriction:relationship': allowedOrUnhandled(isAllowDeny) },
   },
@@ -261,7 +267,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   price: {
     tag: TagNames['video:price'],
-    write: 'ifDefined',
+    write: 'ifTruthyOrHasAttr',
     read: anyText,
     attrs: {
       'price:resolution': allowedOrUnhandled(isResolution),
@@ -282,7 +288,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   platform: {
     tag: TagNames['video:platform'],
-    write: 'ifDefined',
+    write: 'ifTruthyOrHasAttr',
     read: anyText,
     attrs: { 'platform:relationship': allowedOrUnhandled(isAllowDeny) },
   },
