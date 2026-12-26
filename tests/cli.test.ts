@@ -456,14 +456,36 @@ describe('cli', () => {
     assert.strictEqual(stdout + '\n', jsonxml);
   });
 
+  const cli = (input: string, ...flags: string[]) =>
+    execFileSync(process.execPath, ['./dist/cli.js', ...flags], {
+      input,
+      encoding: 'utf8',
+    });
+
+  it('prints an empty array or no lines for an empty sitemap', () => {
+    const xml = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>';
+    assert.equal(cli(xml, '--parse'), '');
+    assert.equal(cli(xml, '--parse', '--single-line-json'), '[]');
+  });
+
+  it('round-trips Unicode line and paragraph separators in a caption', () => {
+    const caption = 'one\u2028two\u2029three';
+    const xml =
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">' +
+      '<url><loc>https://example.com/</loc><image:image>' +
+      '<image:loc>https://example.com/img.jpg</image:loc>' +
+      `<image:caption>${caption}</image:caption></image:image></url></urlset>`;
+    const lines = cli(xml, '--parse');
+    assert.ok(lines.includes('one\\u2028two\\u2029three'));
+    assert.ok(cli(lines).includes(caption));
+    const array = cli(xml, '--parse', '--single-line-json');
+    assert.ok(array.includes('one\\u2028two\\u2029three'));
+    assert.equal(JSON.parse(array)[0].img[0].caption, caption);
+  });
+
   it('round-trips mixed URL and JSON lines through the default --parse output', () => {
-    const cli = (input: string, ...flags: string[]) =>
-      execFileSync(process.execPath, ['./dist/cli.js', ...flags], {
-        input,
-        encoding: 'utf8',
-      });
     const xml = cli(
-      'https://example.com/\r\n{"url":"https://example.com/news","changefreq":"daily"}\r\n'
+      'https://example.com/\r\n \t\r\n  {"url":"https://example.com/news","changefreq":"daily"}\r\n'
     );
     const lines = cli(xml, '--parse');
     const items = lines

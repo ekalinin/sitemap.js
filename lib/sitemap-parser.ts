@@ -399,14 +399,19 @@ export class ObjectStreamToJSON<T = SitemapItem> extends Transform {
       this.push(',');
     }
     if (chunk) {
-      this.push(JSON.stringify(chunk));
+      // Node's readline treats both characters as line breaks, even in JSON strings.
+      this.push(
+        JSON.stringify(chunk)
+          .replaceAll('\u2028', '\\u2028')
+          .replaceAll('\u2029', '\\u2029')
+      );
     }
     cb();
   }
 
   _flush(cb: TransformCallback): void {
     if (!this.lineSeparated) {
-      this.push(']');
+      this.push(this.firstWritten ? ']' : '[]');
     }
     cb();
   }
