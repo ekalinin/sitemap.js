@@ -86,8 +86,18 @@ const item: EveryField<SitemapItem> = {
     },
   ],
   links: [
-    { lang: 'en', hreflang: 'en-us', url: 'https://example.com/en' },
-    { lang: 'de', hreflang: 'de-at', url: 'https://example.com/de' },
+    {
+      lang: 'en',
+      hreflang: 'en-us',
+      media: 'print',
+      url: 'https://example.com/en',
+    },
+    {
+      lang: 'de',
+      hreflang: 'de-at',
+      media: 'screen',
+      url: 'https://example.com/de',
+    },
   ],
 };
 
@@ -95,7 +105,7 @@ const item: EveryField<SitemapItem> = {
 // lose it.
 const expected: Partial<SitemapItem> = {
   ...item,
-  links: item.links.map(({ lang, url }) => ({ lang, url })),
+  links: item.links.map(({ lang, url, media }) => ({ lang, url, media })),
 };
 delete expected.fullPrecisionPriority;
 

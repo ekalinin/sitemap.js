@@ -13,15 +13,15 @@ import {
   IndexTagNames,
 } from './types.js';
 import { resolveLogger } from './logger.js';
-import { errorMessage } from './utils.js';
+import { errorMessage, formatSitemapDate, toError } from './utils.js';
 import { SitemapStream, stylesheetInclude } from './sitemap-stream.js';
 import { element, otag, ctag } from './sitemap-xml.js';
 import {
   DEFAULT_SITEMAP_ITEM_LIMIT,
+  LIMITS,
   SITEMAP_NAMESPACE_URI,
 } from './constants.js';
 import { validateLimit, validateURL, validateXSLUrl } from './validation.js';
-import { toError } from './utils.js';
 
 export { IndexTagNames };
 
@@ -35,6 +35,11 @@ const closetag = '</sitemapindex>';
  */
 export interface SitemapIndexStreamOptions extends TransformOptions {
   /**
+   * Base URL for sitemap URLs that are paths. Must use http:// or https://
+   */
+  hostname?: string;
+
+  /**
    * Whether to output the lastmod date only (no time)
    *
    * @default false
@@ -42,7 +47,8 @@ export interface SitemapIndexStreamOptions extends TransformOptions {
   lastmodDateOnly?: boolean;
 
   /**
-   * How to handle errors in passed in urls
+   * How to handle errors in passed in urls, and an index over 50,000 sitemaps
+   * or 50 MB
    *
    * @default ErrorLevel.WARN
    */
@@ -54,8 +60,8 @@ export interface SitemapIndexStreamOptions extends TransformOptions {
   xslUrl?: string;
 
   /**
-   * Receives warnings about invalid index items. Defaults to the console;
-   * pass `false` to silence.
+   * Receives warnings about invalid index items, and an index over 50,000
+   * sitemaps or 50 MB. Defaults to the console; pass `false` to silence.
    */
   logger?: Logger | false;
 }
@@ -70,11 +76,14 @@ const defaultStreamOpts: SitemapIndexStreamOptions = {};
  * before `finish` will be emitted. Failure to read the stream will result in hangs.
  */
 export class SitemapIndexStream extends Transform {
+  hostname?: string;
   lastmodDateOnly: boolean;
   level: ErrorLevel;
   xslUrl?: string;
   logger: Logger;
   private hasHeadOutput: boolean;
+  private indexedSitemaps = 0;
+  private indexBytes = closetag.length;
 
   /**
    * `SitemapIndexStream` is a Transform stream that takes `IndexItem`s or sitemap URL strings and outputs a stream of sitemap index XML.
@@ -83,9 +92,15 @@ export class SitemapIndexStream extends Transform {
    *
    * ⚠️ CAUTION: This object is `readable` and must be read (e.g. piped to a file or to /dev/null)
    * before `finish` will be emitted. Failure to read the stream will result in hangs.
+   *
+   * @throws {InvalidURLError} If `hostname` is not a valid http(s) URL
    */
   constructor(opts = defaultStreamOpts) {
     super({ ...opts, objectMode: true });
+    if (opts.hostname !== undefined) {
+      validateURL(opts.hostname, 'hostname');
+    }
+    this.hostname = opts.hostname;
     this.hasHeadOutput = false;
     this.lastmodDateOnly = opts.lastmodDateOnly || false;
     this.level = opts.level ?? ErrorLevel.WARN;
@@ -108,7 +123,30 @@ export class SitemapIndexStream extends Transform {
     if (this.xslUrl) {
       stylesheet = stylesheetInclude(this.xslUrl);
     }
-    this.push(xmlDec + stylesheet + sitemapIndexTagStart);
+    const head = xmlDec + stylesheet + sitemapIndexTagStart;
+    this.indexBytes += Buffer.byteLength(head);
+    this.push(head);
+  }
+
+  private countIndexEntry(xml: string): void {
+    const { MAX_SITEMAPS_PER_INDEX, MAX_SITEMAP_BYTES } = LIMITS;
+    if (this.indexedSitemaps === MAX_SITEMAPS_PER_INDEX) {
+      this.reportOverLimit(`${MAX_SITEMAPS_PER_INDEX} sitemaps`);
+    }
+    const bytes = this.indexBytes + Buffer.byteLength(xml);
+    if (this.indexBytes <= MAX_SITEMAP_BYTES && bytes > MAX_SITEMAP_BYTES) {
+      this.reportOverLimit(`${MAX_SITEMAP_BYTES} bytes`);
+    }
+    this.indexedSitemaps++;
+    this.indexBytes = bytes;
+  }
+
+  private reportOverLimit(limit: string): void {
+    const message = `Sitemap index exceeds the limit of ${limit}`;
+    if (this.level === ErrorLevel.THROW) {
+      throw new RangeError(message);
+    }
+    this.warn(message);
   }
 
   _transform(
@@ -121,7 +159,7 @@ export class SitemapIndexStream extends Transform {
     }
 
     try {
-      const url = typeof item === 'string' ? item : item.url;
+      let url = typeof item === 'string' ? item : item.url;
       if (!url || typeof url !== 'string') {
         const error = new Error(
           'Invalid sitemap index item: URL must be a non-empty string'
@@ -134,6 +172,10 @@ export class SitemapIndexStream extends Transform {
         }
         callback();
         return;
+      }
+
+      if (this.hostname) {
+        url = URL.parse(url, this.hostname)?.toString() ?? url;
       }
 
       try {
@@ -155,7 +197,7 @@ export class SitemapIndexStream extends Transform {
       let lastmod: string | undefined;
       if (typeof item !== 'string' && item.lastmod) {
         try {
-          lastmod = new Date(item.lastmod).toISOString();
+          lastmod = formatSitemapDate(item.lastmod);
           if (this.lastmodDateOnly) {
             lastmod = lastmod.slice(0, 10);
           }
@@ -172,12 +214,14 @@ export class SitemapIndexStream extends Transform {
         }
       }
 
-      this.push(otag(IndexTagNames.sitemap));
-      this.push(element(IndexTagNames.loc, url));
-      if (lastmod) {
-        this.push(element(IndexTagNames.lastmod, lastmod));
-      }
-      this.push(ctag(IndexTagNames.sitemap));
+      const entry = [
+        otag(IndexTagNames.sitemap),
+        element(IndexTagNames.loc, url),
+        ...(lastmod ? [element(IndexTagNames.lastmod, lastmod)] : []),
+        ctag(IndexTagNames.sitemap),
+      ];
+      this.countIndexEntry(entry.join(''));
+      entry.forEach((part) => this.push(part));
       callback();
     } catch (error) {
       callback(toError(error));
@@ -238,6 +282,14 @@ type getSitemapStreamFunc = (
  * @extends {SitemapIndexStreamOptions}
  */
 export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions {
+  /**
+   * Base URL for sitemap URLs that are paths. Must use http:// or https://
+   *
+   * Applies only to the sitemap URLs in the index. For page URLs, set the
+   * `hostname` of each `SitemapStream` that `getSitemapStream` returns.
+   */
+  hostname?: string;
+
   /**
    * Max number of items in each sitemap XML file.
    *

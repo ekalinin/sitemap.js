@@ -23,6 +23,7 @@ export const LIMITS = {
   MAX_SITEMAP_ITEM_LIMIT: 50000,
   MAX_SITEMAP_BYTES: 52428800, // 50 MB
   MAX_SITEMAPS_PER_INDEX: 50000,
+  MAX_NEWS_PER_SITEMAP: 1000,
 
   MIN_PRIORITY: 0,
   MAX_PRIORITY: 1,
@@ -84,6 +85,8 @@ export const GZIP_INPUT_CHUNK_LENGTH = 64 * 1024;
 export const INVALID_XML_CHARS_REGEX =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
+
+export const MAX_SITEMAP_YEAR = 9999;
 
 export const W3C_DATE_REGEX =
   /^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[+-]\d{2}:\d{2}|Z)?)?)?)?$/;

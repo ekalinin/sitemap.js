@@ -63,7 +63,7 @@ try {
 Takes the [shared options](#shared-options), and:
 
 - **dir** (required): Folder to write to, absolute or relative. `writeSitemap` creates it if it doesn't exist. Don't pass a path from untrusted input.
-- **limit**: Most entries per file, from 1 to 50,000. Default: 45000. A file also ends before it passes 50 MB.
+- **limit**: Most entries per file, from 1 to 50,000. Default: 45000. A file also ends before it passes 50 MB. For a news sitemap, set `limit: 1000`, because Google allows at most [1,000 `news:news` tags](https://developers.google.com/search/docs/crawling-indexing/sitemaps/news-sitemap#news-sitemap-best-practices) in one sitemap.
 - **publicBasePath**: Public folder of the files, relative to `hostname`. Default: `'./'`
 - **gzip**: Write `.xml.gz` files. Default: `false`
 - **signal**: An `AbortSignal` that stops the run.
@@ -108,8 +108,8 @@ Each process keeps its copy in a folder in the system's temporary directory, and
 
 - **hostname** (required): Where the pages live. Entries that are paths are resolved against it.
 - **entries** (required): The pages, as URLs, paths or [item options](#sitemap-item-options). Pass an array, anything you can loop over with `for await`, or a function that returns either. An entry that isn't a URL and has no `url` rejects with a `TypeError`, whatever the `level`.
-- **level**: How to handle invalid entries. Default: `ErrorLevel.WARN`
-- **logger**: Receives warnings. Pass `false` to silence them. Default: the console
+- **level**: How to handle invalid entries, and an index over 50 MB. Default: `ErrorLevel.WARN`
+- **logger**: Receives warnings, including one for each sitemap that has more than 1,000 entries with `news`. Pass `false` to silence them. Default: the console
 - **errorHandler**: Replaces the default handling of invalid entries.
 - **lastmodDateOnly**: Write `lastmod` without the time. Default: `false`
 - **xmlns**: XML namespaces to declare, as in [SitemapStream](#sitemapstream).
@@ -179,6 +179,7 @@ The parser enforces the sitemaps.org limits while it reads, so untrusted input c
 Use this to take a stream which may go over the max of 50000 items and split it into an index and sitemaps.
 SitemapAndIndexStream consumes a stream of urls and streams out index entries while writing individual urls to the streams you give it.
 Provide it with a function which when provided with a index returns a url where the sitemap will ultimately be hosted and a stream to write the current sitemap to. This function will be called everytime the next item in the stream would exceed the provided limit.
+If `getSitemapStream` returns the sitemap's URL as a path, set `hostname`, as for [SitemapIndexStream](#sitemapindexstream). It applies only to the sitemap URLs in the index. For page URLs, set the `hostname` of each `SitemapStream`.
 
 ```js
 import { createReadStream, createWriteStream } from 'fs';
@@ -324,6 +325,10 @@ May throw:
 
 Writes a sitemap index when given a stream urls.
 
+If your sitemap URLs are paths, set `hostname`. With `hostname: 'https://example.com/sub/'`, `/a.xml` becomes `https://example.com/a.xml`, and `b.xml` becomes `https://example.com/sub/b.xml`. A full URL keeps its own host. Without `hostname`, a path is skipped with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
+
+An index can list 50,000 sitemaps and hold 50 MB (52,428,800 bytes). Over a limit, the stream logs one warning and keeps writing, or fails when `level` is `ErrorLevel.THROW`. `SitemapAndIndexStream` does the same for its index.
+
 ```js
 import { SitemapIndexStream } from 'sitemap';
 
@@ -347,7 +352,7 @@ smis.end()
 
 ## xmlLint
 
-Resolve or reject depending on whether the passed in xml is a valid sitemap.
+Resolve or reject depending on whether the passed in xml is a valid sitemap or sitemap index.
 This is just a wrapper around the xmlLint command line tool and thus requires
 xmlLint to be installed on the system. It also needs network access, because
 xmlLint downloads the Google and W3C schemas each time.
@@ -507,9 +512,9 @@ smis.end()
 |priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. The default priority of a page is 0.5. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |img|object[]|see [#SitemapImage](#sitemapimage)|<https://support.google.com/webmasters/answer/178636?hl=en&ref_topic=4581190>|
 |video|object[]|see [#VideoItem](#videoitem)|<https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190>|
-|links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077>|
+|links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077> and separate mobile pages|
 |news|object|see [#NewsItem](#newsitem)|<https://support.google.com/webmasters/answer/74288?hl=en&ref_topic=4581190>|
-|expires|string|'2019-01-01'|When the page expires. Any string that `new Date()` accepts. It is written, and returned by the parser, in the form `2019-01-01T00:00:00.000Z`|
+|expires|string|'2019-01-01'|When the page expires. Any string that `new Date()` accepts. It is written, and returned by the parser, in the form `2019-01-01T00:00:00.000Z`. A W3C date that UTC would move outside the years 0000 to 9999 keeps its original form|
 |ampLink|string|`http://ampproject.org/article.amp.html`||
 |cdata|boolean|true|wrap url in cdata xml escape|
 
@@ -585,8 +590,11 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 
 |Option|Type|eg|Description|
 |------|----|--|-----------|
-|lang|string|'en'||
+|lang|string - optional|'en'|The language of the page at `url`. `hreflang` also works.|
+|media|string - optional|'only screen and (max-width: 640px)'|A media query for the devices that the page at `url` is for, such as a separate mobile page. <https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing>|
 |url|string|`'http://example.com/en/'`||
+
+A link needs a language, a `media` value, or both. `SitemapStream` drops a link that has neither and reports `InvalidLinkHreflang`: it warns or throws, depending on its `level`.
 
 ## NewsItem
 

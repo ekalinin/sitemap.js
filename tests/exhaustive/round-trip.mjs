@@ -176,6 +176,14 @@ const VARIANTS = [
     property: 'read-back',
   },
   {
+    name: 'the parser returns a link with media but no language as androidLink',
+    file: 'lib/sitemap-parser.js',
+    find: '(hreflang || media)',
+    replace: 'hreflang',
+    group: 'values',
+    property: 'read-back',
+  },
+  {
     name: 'the writer drops a video rating of 0',
     file: 'lib/item-fields.js',
     find: "tag: TagNames['video:rating'],\n        write: 'ifDefined',",
@@ -210,7 +218,7 @@ const VARIANTS = [
   {
     name: 'the parser does not read <expires>',
     file: 'lib/sitemap-parser.js',
-    find: 'this.currentItem.expires = expires;',
+    find: 'this.currentItem.expires = formatSitemapDate(text);',
     replace: '',
     group: 'values',
     property: 'read-back',
@@ -339,8 +347,9 @@ function expectedItem(item) {
         ? priority
         : Number(priority.toFixed(1)),
     img: (item.img ?? []).map((img) => strings(img, ['url'])),
-    links: (item.links ?? []).map(({ lang, hreflang, url }) => ({
-      lang: attrValue(lang || hreflang),
+    links: (item.links ?? []).map(({ lang, hreflang, media, url }) => ({
+      lang: (lang || hreflang) && attrValue(lang || hreflang),
+      media: media && attrValue(media),
       url: href(url),
     })),
     video: (item.video ?? []).map((video) => ({
@@ -686,6 +695,13 @@ const FIELDS = [
     element: 'link',
     field: 'hreflang',
     typical: 'fr',
+    values: [HOSTILE],
+    beside: { lang: undefined },
+  },
+  {
+    element: 'link',
+    field: 'media',
+    typical: 'only screen and (max-width: 640px)',
     values: [HOSTILE],
     beside: { lang: undefined },
   },
