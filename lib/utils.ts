@@ -208,14 +208,7 @@ export function lineSeparatedURLsToSitemapOptions(
           return;
         }
         if (isJSON || (isJSON === undefined && line[0] === '{')) {
-          let item: unknown;
-          try {
-            item = JSON.parse(line);
-          } catch (err) {
-            cb(toError(err));
-            return;
-          }
-          cb(null, item);
+          cb(null, JSON.parse(line));
         } else {
           cb(null, line);
         }
