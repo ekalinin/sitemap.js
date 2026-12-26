@@ -728,8 +728,8 @@ function reportDate(
   url: string,
   report: Report
 ): void {
-  // JSON input can hold a year as a number
-  if (date && !isW3CDate(String(date))) {
+  // JSON input can hold a number, which is written as an empty element
+  if (date && (typeof date !== 'string' || !isW3CDate(date))) {
     report(new InvalidDate(url, field, date));
   }
 }

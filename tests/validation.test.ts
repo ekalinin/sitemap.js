@@ -147,6 +147,9 @@ describe('validateSMIOptions', () => {
       [video({ expiration_date: 'yesterday' }), 'InvalidDate'],
       [video({ expiration_date: '2026-02-30' }), 'InvalidDate'],
       [news('yesterday'), 'InvalidDate'],
+      // A number is written as an empty element
+      [video({ publication_date: 2026 }), 'InvalidDate'],
+      [video({ expiration_date: 2026 }), 'InvalidDate'],
       ...[
         '2026-00-01',
         '2026-13-01',
@@ -155,6 +158,8 @@ describe('validateSMIOptions', () => {
         '2026-02-29',
         '2026-12-01T25:00:00Z',
         '2026-12-01T10:60:00Z',
+        '2026-12-01T10:20:00+24:00',
+        '2026-12-01T10:20:00+10:60',
       ].map((date): [Partial<SitemapItem>, string] => [
         news(date),
         'InvalidDate',
@@ -213,7 +218,6 @@ describe('validateSMIOptions', () => {
       video({ platform: 'web', 'platform:relationship': 'deny' }),
       video({ duration: null }),
       video({ duration: '' }),
-      video({ publication_date: 2026, expiration_date: 2026 }),
       page(12),
       page(2048),
       { url: page(2042).url + 'é' },
