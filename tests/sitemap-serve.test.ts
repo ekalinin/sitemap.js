@@ -31,6 +31,7 @@ describe('serveSitemap', () => {
   });
 
   async function listen(handler: SitemapHandler): Promise<number> {
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises -- callers pass the handler directly, and a rejection fails the test
     const server = createServer(handler).listen(0, '127.0.0.1');
     servers.push(server);
     await once(server, 'listening');
