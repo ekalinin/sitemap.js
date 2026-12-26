@@ -173,6 +173,11 @@
 - The `express.example.js` example runs (#559). It used to fail at startup,
   because it imported files that `stream-json` 3 doesn't have. It also used
   `__dirname`, which ES modules don't define.
+- The README, `api.md` and the examples show how to wait until every sitemap file
+  is written: they await `pipeline()` from `node:stream/promises` (#362). Code
+  that followed the old examples could upload files that were missing or
+  incomplete. The new examples also respect backpressure, and stop with an error
+  if gzip or a file write fails.
 - `parseSitemap`, `parseSitemapIndex` and the parser streams match elements by
   namespace instead of by prefix (#533). A sitemap that used another prefix,
   such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image

@@ -5,10 +5,12 @@ import {
 } from 'sitemap';
 
 // writes sitemaps and index out to the destination you provide.
-simpleSitemapAndIndex({
+await simpleSitemapAndIndex({
   hostname: 'https://example.com',
   destinationDir: './',
   sourceData: lineSeparatedURLsToSitemapOptions(
     createReadStream('./tests/mocks/cli-urls.json.xml')
   ),
 });
+
+console.log('Every sitemap and the index are complete');

@@ -1,6 +1,6 @@
-/* eslint-disable @typescript-eslint/no-unused-vars -- the other filters are alternatives to filterByPattern */
-import { createReadStream, createWriteStream } from 'fs';
-import { Transform } from 'stream';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { XMLToSitemapItemStream, SitemapStream } from 'sitemap';
 
 const filterByPattern = new Transform({
@@ -62,14 +62,18 @@ const filterWithStats = new Transform({
 
 console.log('Filtering sitemap.xml...');
 
-createReadStream('./sitemap.xml')
-  .pipe(new XMLToSitemapItemStream())
-  .pipe(filterByPattern) // or: excludeByPattern, advancedFilter, filterWithStats
-  // Optional: Convert filtered items back to a new sitemap XML
-  .pipe(new SitemapStream({ hostname: 'https://example.com' }))
-  .pipe(createWriteStream('./filtered-sitemap.xml'))
-  .on('finish', () => {
-    console.log('Filtering complete!');
-    console.log(`Kept: ${keptCount}, Dropped: ${droppedCount}`);
-  })
-  .on('error', (e) => console.error('Error:', e));
+await pipeline(
+  createReadStream('./sitemap.xml'),
+  new XMLToSitemapItemStream(),
+  // An item must pass every filter in the list. Remove the ones you don't need
+  filterByPattern,
+  excludeByPattern,
+  advancedFilter,
+  filterWithStats,
+  // Convert the filtered items back to a new sitemap XML
+  new SitemapStream({ hostname: 'https://example.com' }),
+  createWriteStream('./filtered-sitemap.xml')
+);
+
+console.log('Filtering complete!');
+console.log(`filterWithStats kept ${keptCount} and dropped ${droppedCount}`);
