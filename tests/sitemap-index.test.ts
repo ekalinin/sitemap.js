@@ -1,6 +1,10 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { InvalidLimitError, SitemapStream } from '../dist/index.js';
+import {
+  InvalidLimitError,
+  InvalidURLError,
+  SitemapStream,
+} from '../dist/index.js';
 import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -150,6 +154,52 @@ describe('sitemapIndex', () => {
     const result = await streamToPromise(smis);
 
     assert.strictEqual(result.toString(), expectedResult);
+  });
+
+  describe('hostname', () => {
+    const hostname = 'https://example.com/sub/';
+
+    it('completes paths and keeps full URLs', async () => {
+      const urls = ['/a.xml', 'b.xml', 'https://cdn.example.net/c.xml'];
+      const smis = new SitemapIndexStream({
+        hostname,
+        level: ErrorLevel.THROW,
+      });
+      for (const url of urls) {
+        smis.write(url);
+        smis.write({ url });
+      }
+      smis.end();
+      const xml = (await streamToPromise(smis)).toString();
+      assert.deepStrictEqual(xml.match(/(?<=<loc>)[^<]*/g), [
+        'https://example.com/a.xml',
+        'https://example.com/a.xml',
+        'https://example.com/sub/b.xml',
+        'https://example.com/sub/b.xml',
+        'https://cdn.example.net/c.xml',
+        'https://cdn.example.net/c.xml',
+      ]);
+    });
+
+    for (const url of ['ftp://example.com/a.xml', 'https://[a', '']) {
+      it(`still rejects the sitemap URL "${url}"`, async () => {
+        const smis = new SitemapIndexStream({
+          hostname,
+          level: ErrorLevel.THROW,
+        });
+        smis.end({ url });
+        await assert.rejects(streamToPromise(smis), /Invalid .*sitemap index/);
+      });
+    }
+
+    it('rejects an invalid hostname', () => {
+      for (const invalid of ['ftp://example.com', 'example.com', '']) {
+        assert.throws(
+          () => new SitemapIndexStream({ hostname: invalid }),
+          InvalidURLError
+        );
+      }
+    });
   });
 
   it('build sitemap index with lastmodISO', async () => {
@@ -1060,6 +1110,29 @@ describe('sitemapAndIndex', () => {
         }
       }
     });
+  });
+
+  it('applies hostname to the index and not to the pages', async () => {
+    const file = resolve(targetFolder, 'sitemap-0.xml');
+    const sms = new SitemapAndIndexStream({
+      hostname: 'https://example.com/sub/',
+      level: ErrorLevel.THROW,
+      getSitemapStream: () => {
+        const sitemap = new SitemapStream({ hostname: 'https://example.net' });
+        return [
+          'sitemap-0.xml',
+          sitemap,
+          sitemap.pipe(createWriteStream(file)),
+        ];
+      },
+    });
+    sms.end({ url: '/page' });
+    const index = (await streamToPromise(sms)).toString();
+    assert.ok(
+      index.includes('<loc>https://example.com/sub/sitemap-0.xml</loc>')
+    );
+    const sitemap = readFileSync(file, 'utf8');
+    assert.ok(sitemap.includes('<loc>https://example.net/page</loc>'));
   });
 
   it('writes to index file', async () => {

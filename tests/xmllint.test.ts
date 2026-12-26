@@ -104,6 +104,10 @@ describe('xmllint', () => {
     const video = sitemap('<video:video><video:title/></video:video>');
     const invalid = sitemap('<priority>9</priority>');
     const malformed = '<urlset>';
+    const sitemapIndex = (entry: string): string =>
+      `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap>${entry}</sitemap></sitemapindex>`;
+    const index = sitemapIndex('<loc>https://example.com/sitemap-0.xml</loc>');
+    const indexWithoutLoc = sitemapIndex('<lastmod>2026-12-25</lastmod>');
 
     const forged = `
 control.xml validates
@@ -158,6 +162,7 @@ WXS schema all.xsd failed to compile
       ['an invalid sitemap, without the video schema', missingVideo, invalid],
       ['malformed XML, without the video schema', missingVideo, malformed],
       ['malformed XML, without xml.xsd', missingXML, malformed],
+      ['a valid index, without xml.xsd', missingXML, index],
       ['a forged value, without the video schema', missingVideo, forgedValue],
       ['forged markup, without xml.xsd', missingXML, forgedMarkup],
     ] as const) {
@@ -180,6 +185,19 @@ WXS schema all.xsd failed to compile
       await withSchemas({ [VIDEO_SCHEMA]: broken }, () =>
         assert.rejects(xmlLint(plain), (rejection: unknown[]) => {
           assert.strictEqual(rejection.length, 1);
+          return true;
+        })
+      );
+    });
+
+    it('resolves for a valid index', async () => {
+      await withSchemas({}, () => xmlLint(index));
+    });
+
+    it('names the element that an invalid index lacks', async () => {
+      await withSchemas({}, () =>
+        assert.rejects(xmlLint(indexWithoutLoc), (rejection: unknown[]) => {
+          assert.match(String(rejection[1]), /Expected is \( \{.*\}loc \)/);
           return true;
         })
       );
@@ -252,18 +270,23 @@ WXS schema all.xsd failed to compile
       );
     }
 
-    it('names a local schema that does not load, without blaming the network', async () => {
-      await withInstall('package', async (lint, root) => {
-        rmSync(join(root, 'schema/sitemap.xsd'));
-        await assert.rejects(lint(valid), (rejection: unknown[]) => {
-          assert.strictEqual(rejection.length, 1);
-          const { message } = rejection[0] as Error;
-          assert.match(message, /sitemap\.xsd could not be loaded/);
-          assert.doesNotMatch(message, /download|network/);
-          return true;
+    for (const name of ['sitemap.xsd', 'siteindex.xsd']) {
+      it(`names a local schema that does not load, without blaming the network: ${name}`, async () => {
+        await withInstall('package', async (lint, root) => {
+          rmSync(join(root, 'schema', name));
+          await assert.rejects(lint(valid), (rejection: unknown[]) => {
+            assert.strictEqual(rejection.length, 1);
+            const { message } = rejection[0] as Error;
+            assert.ok(
+              message.includes(`/${name} could not be loaded`),
+              message
+            );
+            assert.doesNotMatch(message, /download|network/);
+            return true;
+          });
         });
       });
-    });
+    }
   });
 
   describe('when xmllint cannot run', { skip: platform() === 'win32' }, () => {
