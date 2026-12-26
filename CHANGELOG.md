@@ -110,6 +110,14 @@
   sitemap that has more than 1,000 entries with `news`, the most that Google
   allows (#587). To split a news sitemap at that size, pass `limit: 1000`.
 
+- `SitemapIndexStream` and `SitemapAndIndexStream` accept a `hostname` option
+  (#396). They complete a sitemap URL that is a path, such as `/sitemap-0.xml`,
+  with it. They used to skip such a URL with a warning, or fail at
+  `ErrorLevel.THROW`. In `SitemapAndIndexStream`, the option applies only to the
+  sitemap URLs in the index. Page URLs still use the `hostname` of each
+  `SitemapStream`. An invalid `hostname` throws `InvalidURLError`. JavaScript
+  callers could already pass one, and it was ignored.
+
 ### Performance
 
 - `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
