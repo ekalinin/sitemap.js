@@ -9,7 +9,7 @@ await simpleSitemapAndIndex({
   hostname: 'https://example.com',
   destinationDir: './',
   sourceData: lineSeparatedURLsToSitemapOptions(
-    createReadStream('./tests/mocks/cli-urls.json.xml')
+    createReadStream('./tests/mocks/cli-urls.json.txt')
   ),
 });
 
