@@ -128,7 +128,7 @@ Turn a list of urls into a sitemap xml.
 Options:
   --help                 Print this text
   --version              Print the version
-  --validate             Ensure the passed in file is conforms to the sitemap spec
+  --validate             Check a sitemap or a sitemap index against the schemas
   --index                Create an index and stream that out. Writes out sitemaps along the way.
   --index-base-url       Base url the sitemaps will be hosted eg. https://example.com/sitemaps/
   --limit=45000          Set a custom limit to the items per sitemap
