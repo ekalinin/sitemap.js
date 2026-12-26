@@ -67,6 +67,8 @@ import { defaultLogger, loggingErrorHandler } from './logger.js';
 import { isAbsolute } from 'node:path';
 
 const allowDeny = /^(?:allow|deny)$/;
+const xsdWord = String.raw`[^\p{P}\p{Z}\p{C}]+`;
+const ticker = `${xsdWord}:${xsdWord}`;
 export const validators: { [index: string]: RegExp } = {
   'price:currency': /^[A-Z]{3}$/,
   'price:type': /^(?:rent|purchase|RENT|PURCHASE)$/,
@@ -78,7 +80,7 @@ export const validators: { [index: string]: RegExp } = {
   language: /^(zh-cn|zh-tw|[a-z]{2,3})$/,
   genres:
     /^(PressRelease|Satire|Blog|OpEd|Opinion|UserGenerated)(, *(PressRelease|Satire|Blog|OpEd|Opinion|UserGenerated))*$/,
-  stock_tickers: /^(\w+:\w+(, *\w+:\w+){0,4})?$/,
+  stock_tickers: new RegExp(`^(${ticker}(, *${ticker}){0,4})?$`, 'u'),
 };
 
 /**
@@ -159,6 +161,19 @@ export function isValidISODate(date: string): boolean {
 export function getLinkHreflang(link: LinkItem): string | undefined {
   const hreflang: unknown = link.lang || link.hreflang;
   return typeof hreflang === 'string' && hreflang !== '' ? hreflang : undefined;
+}
+
+const surrogatePair = /[\uD800-\uDBFF][\uDC00-\uDFFF]/g;
+
+/**
+ * Number of characters in `text`, counted the way XML Schema counts them, or 0
+ * if it isn't a string
+ */
+export function characterCount(text: unknown): number {
+  if (typeof text !== 'string') {
+    return 0;
+  }
+  return text.length - (text.match(surrogatePair)?.length ?? 0);
 }
 
 export function hasLanguageOrMedia(link: LinkItem): boolean {
@@ -674,7 +689,7 @@ function reportTextParserDrops(
   if (typeof text !== 'string' || text.length <= max) {
     return;
   }
-  const parsedLength = text.trim().length;
+  const parsedLength = characterCount(text.trim());
   if (parsedLength > max) {
     report(new InvalidFieldSize(url, tag, `${parsedLength} characters`, max));
   } else if (text.length > MAX_TEXT) {
@@ -825,13 +840,15 @@ export function validateSMIOptions(
         errorHandler(new MissingVideoLocation(url, vid.title), ErrorLevel.WARN);
       }
 
-      if (vid.title.length > LIMITS.MAX_VIDEO_TITLE_LENGTH) {
-        errorHandler(new InvalidVideoTitle(url, vid.title.length), level);
+      const titleLength = characterCount(vid.title);
+      if (titleLength > LIMITS.MAX_VIDEO_TITLE_LENGTH) {
+        errorHandler(new InvalidVideoTitle(url, titleLength), level);
       }
 
-      if (vid.description.length > LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH) {
+      const descriptionLength = characterCount(vid.description);
+      if (descriptionLength > LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH) {
         errorHandler(
-          new InvalidVideoDescription(url, vid.description.length),
+          new InvalidVideoDescription(url, descriptionLength),
           level
         );
       }
@@ -849,9 +866,12 @@ export function validateSMIOptions(
 
       if (
         vid.category !== undefined &&
-        vid.category?.length > LIMITS.MAX_VIDEO_CATEGORY_LENGTH
+        characterCount(vid.category) > LIMITS.MAX_VIDEO_CATEGORY_LENGTH
       ) {
-        errorHandler(new InvalidVideoCategory(url, vid.category.length), level);
+        errorHandler(
+          new InvalidVideoCategory(url, characterCount(vid.category)),
+          level
+        );
       }
 
       if (

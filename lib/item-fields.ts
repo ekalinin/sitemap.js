@@ -4,10 +4,12 @@ import {
   type NewsItem,
   type VideoItem,
   TagNames,
+  type TextCounts,
 } from './types.js';
 import { LIMITS } from './constants.js';
 import { ctag, otag } from './sitemap-xml.js';
 import {
+  characterCount,
   isAllowDeny,
   isPriceType,
   isResolution,
@@ -27,7 +29,8 @@ type ElementKey<T> = Exclude<keyof T, AttrKey<T, keyof T>>;
 type Read<V> = (
   text: string,
   warn: (message: string) => void,
-  current?: V
+  current?: V,
+  counts?: TextCounts
 ) => V | undefined;
 
 type Field<T, K extends ElementKey<T>> = {
@@ -37,7 +40,7 @@ type Field<T, K extends ElementKey<T>> = {
     : undefined extends T[K]
       ? T[K] extends number | undefined
         ? 'ifTruthyOrZero' | 'ifDefined'
-        : 'ifTruthy' | 'ifDefined'
+        : 'ifTruthy' | 'ifTruthyOrHasAttr' | 'ifDefined'
       : 'always';
   read: Read<NonNullable<T[K]>>;
   writeOnlyAttrs?: Record<string, string>;
@@ -58,7 +61,13 @@ interface FieldRow {
   part: 'video' | 'image' | 'news' | 'publication';
   key: string;
   tag: TagNames;
-  write: 'always' | 'ifTruthy' | 'ifTruthyOrZero' | 'ifDefined' | 'each';
+  write:
+    | 'always'
+    | 'ifTruthy'
+    | 'ifTruthyOrZero'
+    | 'ifTruthyOrHasAttr'
+    | 'ifDefined'
+    | 'each';
   read: Read<unknown>;
   toText?: (value: unknown) => string;
   writeOnlyAttrs?: Record<string, string>;
@@ -101,12 +110,25 @@ const textUpTo =
     label: string,
     overLimit: 'drop' | 'cut' = 'drop'
   ): Read<string> =>
-  (text, warn, current = '') => {
+  (text, warn, current = '', counts = new Map()) => {
     if (current.length + text.length <= max) {
       return current + text;
     }
+    let counted = counts.get(label);
+    if (counted?.text !== current) {
+      counted = { text: current, characters: characterCount(current) };
+      counts.set(label, counted);
+    }
+    const characters = counted.characters + characterCount(text);
+    if (characters <= max) {
+      counted.text = current + text;
+      counted.characters = characters;
+      return counted.text;
+    }
     warn(`${label} exceeds max length of ${max}`);
-    return overLimit === 'cut' && !current ? text.slice(0, max) : undefined;
+    return overLimit === 'cut' && !current
+      ? [...text].slice(0, max).join('')
+      : undefined;
   };
 
 const isoDate =
@@ -246,7 +268,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   restriction: {
     tag: TagNames['video:restriction'],
-    write: 'ifTruthy',
+    write: 'ifTruthyOrHasAttr',
     read: anyText,
     attrs: { 'restriction:relationship': allowedOrUnhandled(isAllowDeny) },
   },
@@ -258,7 +280,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   price: {
     tag: TagNames['video:price'],
-    write: 'ifTruthy',
+    write: 'ifTruthyOrHasAttr',
     read: anyText,
     attrs: {
       'price:resolution': allowedOrUnhandled(isResolution),
@@ -279,7 +301,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   platform: {
     tag: TagNames['video:platform'],
-    write: 'ifTruthy',
+    write: 'ifTruthyOrHasAttr',
     read: anyText,
     attrs: { 'platform:relationship': allowedOrUnhandled(isAllowDeny) },
   },

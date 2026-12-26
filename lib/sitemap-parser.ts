@@ -13,6 +13,7 @@ import type {
   LinkItem,
   NewsItem,
   StringObj,
+  TextCounts,
   XMLToSitemapItemStreamOptions,
 } from './types.js';
 import {
@@ -99,6 +100,7 @@ const defaultStreamOpts: XMLToSitemapItemStreamOptions = {};
  */
 export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   private currentItem: SitemapItem = tagTemplate();
+  private textCounts: TextCounts = new Map();
   private currentVideo: VideoItem = videoTemplate();
   private currentImage: Img = { ...imageTemplate };
   private currentLink: LinkItem = { ...linkTemplate };
@@ -281,7 +283,12 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           break;
         }
         const target = this.targetFor(row.part);
-        const value = row.read(text, this.warn, target[row.key]);
+        const value = row.read(
+          text,
+          this.warn,
+          target[row.key],
+          this.textCounts
+        );
         if (value !== undefined) {
           target[row.key] = value;
         }
@@ -323,7 +330,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     };
     const value = known?.read(attr.value, warn);
     if (row && known && value !== undefined) {
-      this.targetFor(row.part)[known.key] = value;
+      const target = this.targetFor(row.part);
+      target[known.key] = value;
+      if (row.write === 'ifTruthyOrHasAttr') {
+        target[row.key] ??= '';
+      }
     } else if (!warned) {
       this.unhandledAttr(currentTag, attr);
     }
