@@ -1,11 +1,7 @@
-import { /* createReadStream, */ createWriteStream } from 'fs';
+import { createWriteStream } from 'fs';
 import { resolve } from 'path';
 import { createGzip } from 'zlib';
-import {
-  SitemapAndIndexStream,
-  SitemapStream,
-  // lineSeparatedURLsToSitemapOptions,
-} from 'sitemap';
+import { SitemapAndIndexStream, SitemapStream } from 'sitemap';
 
 const sms = new SitemapAndIndexStream({
   limit: 10000, // defaults to 45k
@@ -19,9 +15,7 @@ const sms = new SitemapAndIndexStream({
     const path = `./sitemap-${i}.xml`;
 
     const ws = createWriteStream(resolve(path + '.gz'));
-    sitemapStream
-      .pipe(createGzip()) // compress the output of the sitemap
-      .pipe(ws); // write it to sitemap-NUMBER.xml
+    sitemapStream.pipe(createGzip()).pipe(ws);
 
     return [
       new URL(path, 'https://example.com/subdir/').toString(),
@@ -31,13 +25,6 @@ const sms = new SitemapAndIndexStream({
   },
 });
 
-// // when reading from a file
-// lineSeparatedURLsToSitemapOptions(createReadStream('./your-data.json.txt'))
-//   .pipe(sms)
-//   .pipe(createGzip())
-//   .pipe(createWriteStream(resolve('./sitemap-index.xml.gz')));
-
-// or reading straight from an in-memory array
 sms
   .pipe(createGzip())
   .pipe(createWriteStream(resolve('./sitemap-index.xml.gz')));

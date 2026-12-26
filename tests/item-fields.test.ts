@@ -24,9 +24,6 @@ type EveryField<T> = T extends string | number | boolean
 
 const date = '2026-12-20T10:00:00.000Z';
 
-// A new field in lib/types.ts fails `npm run test:typecheck` until it has a
-// value here. The test then fails until lib/sitemap-item-stream.ts writes the
-// field and lib/sitemap-parser.ts reads it.
 const item: EveryField<SitemapItem> = {
   url: 'https://example.com/page',
   lastmod: date,
@@ -98,14 +95,10 @@ const item: EveryField<SitemapItem> = {
 // lose it.
 const expected: Partial<SitemapItem> = {
   ...item,
-  // The writer uses `hreflang` only if there is no `lang`
   links: item.links.map(({ lang, url }) => ({ lang, url })),
 };
 delete expected.fullPrecisionPriority;
-delete expected.expires;
 
-// Fails `npm run test:typecheck` if callers can't pass a field of the strict
-// types, because the type that callers use doesn't have it
 type MustBeNever<T extends never> = T;
 export type MissingFromLooseTypes = MustBeNever<
   | Exclude<keyof SitemapItem, keyof SitemapItemLoose>

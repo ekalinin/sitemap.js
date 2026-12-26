@@ -14,19 +14,6 @@ import { element, otag, ctag } from './sitemap-xml.js';
 import { toError } from './utils.js';
 import { getLinkHreflang } from './validation.js';
 
-/**
- * Builds an attributes object for XML elements from configuration object
- * Extracts attributes based on colon-delimited keys (e.g., 'price:currency' -> { currency: value })
- *
- * @param conf - Configuration object containing attribute values
- * @param keys - Single key or array of keys in format 'namespace:attribute'
- * @returns Record of attribute names to string values (may contain non-string values from conf)
- * @throws {InvalidAttr} When key format is invalid (must contain exactly one colon)
- *
- * @example
- * attrBuilder({ 'price:currency': 'USD', 'price:type': 'rent' }, ['price:currency', 'price:type'])
- * // Returns: { currency: 'USD', type: 'rent' }
- */
 function attrBuilder(conf: StringObj, keys: string | string[]): StringObj {
   if (typeof keys === 'string') {
     keys = [keys];
@@ -46,14 +33,6 @@ function attrBuilder(conf: StringObj, keys: string | string[]): StringObj {
   }, iv);
 }
 
-/**
- * Serializes one normalized sitemap item to its `<url>` element. Throws if
- * the item can't be written, such as a video attribute that isn't a string.
- * Drops an alternate link with no `lang` or `hreflang`.
- *
- * @param item - A normalized item, as `normalizeURL` returns
- * @returns The `<url>…</url>` XML for the item
- */
 export function sitemapItemToXML(item: SitemapItem): string {
   const parts: string[] = [];
   parts.push(otag(TagNames.url));
@@ -68,8 +47,6 @@ export function sitemapItemToXML(item: SitemapItem): string {
   }
 
   if (item.priority !== undefined && item.priority !== null) {
-    // A non-number reaches here only when validation let it through (WARN
-    // or SILENT), so write it as given, like any other invalid value.
     if (typeof item.priority !== 'number' || item.fullPrecisionPriority) {
       parts.push(element(TagNames.priority, String(item.priority)));
     } else {
@@ -218,9 +195,6 @@ export function sitemapItemToXML(item: SitemapItem): string {
 
   item.links.forEach((link) => {
     const hreflang = getLinkHreflang(link);
-    // A link with no language reaches here only when validation let it
-    // through (WARN or SILENT). Drop it: written without hreflang, it would
-    // be the androidLink markup and parse back as one.
     if (hreflang === undefined) {
       return;
     }
@@ -290,7 +264,6 @@ export function sitemapItemToXML(item: SitemapItem): string {
     parts.push(ctag(TagNames['news:news']));
   }
 
-  // Image handling
   item.img.forEach((image): void => {
     parts.push(otag(TagNames['image:image']));
     parts.push(element(TagNames['image:loc'], image.url));
@@ -332,7 +305,6 @@ export interface SitemapItemStreamOptions extends TransformOptions {
  * smis.write({url: 'https://example.com', img: [], video: [], links: []})
  * smis.write({url: 'https://example.com/2', img: [], video: [], links: []})
  * smis.end()
- * @param level - Error level
  */
 export class SitemapItemStream extends Transform {
   level: ErrorLevel;
@@ -346,8 +318,6 @@ export class SitemapItemStream extends Transform {
     encoding: string,
     callback: TransformCallback
   ): void {
-    // Report a serialization failure as a stream error. Thrown here, it
-    // would escape write(), and crash the process when the stream is piped.
     let xml: string;
     try {
       xml = sitemapItemToXML(item);

@@ -26,7 +26,6 @@ const streamRules = [{
     message: "This changes the caller's object. Use a copy, such as super({ ...opts, objectMode: true }).",
 }];
 
-// Where shared code goes. `file` is the one file that the rule doesn't cover.
 const placementRules = [{
     file: "lib/constants.ts",
     selector: "BinaryExpression[operator=/^[<>]=?$/] > Literal[value>1]",

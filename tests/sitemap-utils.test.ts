@@ -40,14 +40,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { streamToPromise } from '../dist/lib/sitemap-stream.js';
 import type { SitemapItem, SitemapItemLoose } from '../dist/lib/types.js';
 const finishedP = promisify(finished);
-/** Resolves when `input` is destroyed before it ends, as pipeline() does it */
 const closedEarly = (input: Readable): Promise<void> =>
   assert.rejects(finishedP(input, { signal: AbortSignal.timeout(1000) }), {
     code: 'ERR_STREAM_PREMATURE_CLOSE',
   });
 const execFileP = promisify(execFile);
 
-/** Runs `code` as a module in its own process, with the library as `sitemap` */
 const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
   execFileP(
     process.execPath,
@@ -58,14 +56,9 @@ const runScript = (code: string): Promise<{ stdout: string; stderr: string }> =>
      import * as sitemap from ${JSON.stringify(import.meta.resolve('../dist/index.js'))};
      ${code}`,
     ],
-    // A script that blocks its own process can't time itself out
     { timeout: 10000, killSignal: 'SIGKILL' }
   );
 
-/**
- * Uploads to a server that stops reading `read(req)` after one item, then
- * replies 400. Returns the status the client gets.
- */
 const rejectUpload = async (
   read: (req: Readable) => Readable
 ): Promise<number> => {
@@ -1025,6 +1018,25 @@ describe('utils', () => {
       }
     );
 
+    it('stops reading its input while nothing reads the lines', async () => {
+      const total = 1000;
+      let pulled = 0;
+      const input = new Readable({
+        read(): void {
+          this.push(
+            pulled++ < total ? 'https://example.com/a\n'.repeat(1000) : null
+          );
+        },
+      });
+      const lines = new ReadlineStream({ input });
+      await once(lines, 'readable');
+      for (let turn = 0; turn < total; turn++) {
+        await new Promise(setImmediate);
+      }
+      assert.ok(pulled < total / 10, `pulled ${pulled} chunks`);
+      lines.destroy();
+    });
+
     it('leaves the writable side of a duplex input open', async () => {
       const input = new Duplex({
         read(): void {},
@@ -1378,7 +1390,6 @@ describe('utils', () => {
 
       mergeStream.pipe(memStream);
 
-      // Wait for the two inputs to be done being read
       await Promise.all([in1Done, in2Done]);
 
       const items: { value: string }[] = [];
@@ -1519,6 +1530,18 @@ describe('utils', () => {
       assert.strictEqual(stderr, '');
     });
 
+    it('keeps an unlimited listener count unlimited', async () => {
+      const { stdout, stderr } = await runScript(`
+        import { EventEmitter } from 'node:events';
+        import { Readable } from 'node:stream';
+        EventEmitter.defaultMaxListeners = 0;
+        const merged = sitemap.mergeStreams([Readable.from(['a'])]);
+        for (let i = 0; i < 20; i++) merged.on('end', () => undefined);
+        merged.pipe(process.stdout);`);
+      assert.strictEqual(stdout, 'a');
+      assert.strictEqual(stderr, '');
+    });
+
     it('ends when there is nothing to merge', { timeout: 5000 }, async () => {
       assert.deepStrictEqual(await mergeStreams([]).toArray(), []);
     });
@@ -1594,13 +1617,31 @@ describe('utils', () => {
       assert.ok(gunzipSync(zipped).equals(plain));
     });
 
+    it('gives gzip chunks of about 64 KB', async () => {
+      const spy = mock.method(Gzip.prototype, '_transform');
+      try {
+        const file = new Writable({ write: (chunk, enc, next) => next() });
+        const sitemap = new SitemapStream();
+        pipeSitemapToFile(sitemap, file, true, assert.ifError);
+        Readable.from(items(20000)).pipe(sitemap);
+        await finishedP(file);
+        const sizes = spy.mock.calls
+          .map((c) => c.arguments[0].length)
+          .filter((size) => size > 0);
+        const small = sizes.filter((size) => size < 64 * 1024);
+        assert.ok(sizes.length > 10, `${sizes.length} chunks`);
+        assert.ok(small.length <= 1, `${small.length} small chunks`);
+      } finally {
+        spy.mock.restore();
+      }
+    });
+
     it('stops reading while the file is stalled', async () => {
       let read = 0;
       const source = Readable.from(
         (function* (): Generator<string> {
           for (const item of items()) {
             read++;
-            // Random text, so that gzip can't shrink it to almost nothing
             yield `${item}/${Array.from({ length: 20 }, () => Math.random().toString(36).slice(2)).join('')}`;
           }
         })()
