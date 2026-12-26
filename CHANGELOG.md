@@ -44,6 +44,8 @@
   They used to match it by its name or prefix. A sitemap with a wrong namespace
   URI, such as one that starts with `https://` instead of `http://`, loses those
   entries. A sitemap that declares no namespace parses as before.
+- `sitemap --prepend` exits with code 1 if it can't read any URL from the
+  existing file, such as one with a wrong namespace URI or a sitemap index.
 
 ### Features
 
