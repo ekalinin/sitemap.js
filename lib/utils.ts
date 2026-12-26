@@ -35,7 +35,11 @@ import type {
   SitemapFileOptions,
 } from './types.js';
 import { EnumYesNo } from './types.js';
-import { GZIP_INPUT_CHUNK_LENGTH, LIMITS } from './constants.js';
+import {
+  GZIP_INPUT_CHUNK_LENGTH,
+  LIMITS,
+  MAX_SHOWN_URL_LENGTH,
+} from './constants.js';
 import { validateURL } from './validation.js';
 
 export function createCharDataBuffer({
@@ -196,7 +200,11 @@ export function lineSeparatedURLsToSitemapOptions(
           return;
         }
         if (isJSON === undefined && (line[0] === '[' || line[0] === '"')) {
-          cb(new Error(`Expected a URL or JSON object, got ${line}`));
+          const shown =
+            line.length > MAX_SHOWN_URL_LENGTH
+              ? `${line.substring(0, MAX_SHOWN_URL_LENGTH)}...`
+              : line;
+          cb(new Error(`Expected a URL or JSON object, got ${shown}`));
           return;
         }
         if (isJSON || (isJSON === undefined && line[0] === '{')) {
