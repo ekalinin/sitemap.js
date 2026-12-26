@@ -484,6 +484,52 @@ describe('sitemap stream', () => {
     });
   });
 
+  describe('alternate link with media', () => {
+    const media = 'only screen and (max-width: 640px)';
+    const write = async (link: LinkItem) => {
+      const sms = new SitemapStream({ level: ErrorLevel.THROW });
+      sms.end({ url: 'https://example.com/a', links: [link] });
+      return (await streamToPromise(sms)).toString();
+    };
+
+    it('writes media, with or without a language', async () => {
+      const url = 'https://m.example.com/a';
+      for (const [link, attributes] of [
+        [{ url, media }, `media="${media}"`],
+        [{ url, media, lang: 'de' }, `hreflang="de" media="${media}"`],
+        [{ url, media, hreflang: 'de' }, `hreflang="de" media="${media}"`],
+      ] as const) {
+        assert.ok(
+          (await write(link)).includes(
+            `<xhtml:link rel="alternate" ${attributes} href="${url}"/>`
+          ),
+          attributes
+        );
+      }
+    });
+
+    it('is reported if media is empty or not a string, and it has no language', async () => {
+      for (const media of ['', 5]) {
+        const link = { url: 'https://example.com/b', media };
+        await assert.rejects(write(link as LinkItem), {
+          name: 'InvalidLinkHreflang',
+        });
+      }
+    });
+
+    it('fails instead of losing a language or media that is not a string', async () => {
+      const url = 'https://m.example.com/a';
+      for (const [name, link] of [
+        ['media', { url, media: 5, lang: 'de' }],
+        ['hreflang', { url, media, lang: 5 }],
+      ] as const) {
+        await assert.rejects(write(link as unknown as LinkItem), {
+          message: new RegExp(`attribute "${name}" value must be a string`),
+        });
+      }
+    });
+  });
+
   it('emits an item normalizeURL rejects as a stream error', async () => {
     const sms = new SitemapStream({ hostname: 'https://example.com' });
     sms.write({ url: '/a', lastmod: 'not a date' });

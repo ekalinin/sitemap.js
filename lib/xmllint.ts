@@ -29,7 +29,7 @@ function toRejection(error: Error, stderr: string): [Error, string?] {
   const control = /^.*control\.xml validates\r?\n/m.exec(stderr);
   const schemaMessages = control ? stderr.slice(0, control.index) : stderr;
   const address =
-    /(?:Failed to locate a schema at location|Failed to parse the XML resource|The XML document) '([^']+)'/.exec(
+    /(?:Failed to locate a schema at location|Failed to load the document|Failed to parse the XML resource|The XML document) '([^']+)'/.exec(
       schemaMessages
     )?.[1];
   if (address) {
@@ -51,7 +51,8 @@ function toRejection(error: Error, stderr: string): [Error, string?] {
 }
 
 /**
- * Verify the passed in xml is valid. Requires xmllib be installed
+ * Verify the passed in xml is a valid sitemap or sitemap index. Requires
+ * xmllint to be installed
  *
  * Security: This function always pipes XML content via stdin to prevent
  * command injection vulnerabilities. Never pass user-controlled strings

@@ -303,17 +303,26 @@ export interface VideoItemLoose extends VideoItemBase {
 }
 
 /**
+ * An alternate version of the page. It needs a language (`lang` or `hreflang`),
+ * a `media` value, or both.
  * https://support.google.com/webmasters/answer/189077
  */
 export interface LinkItem {
   /**
    * @example 'en'
    */
-  lang: string;
+  lang?: string;
   /**
    * @example 'en-us'
    */
   hreflang?: string;
+  /**
+   * A media query for the devices that this version is for, such as a separate
+   * mobile page.
+   * https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing
+   * @example 'only screen and (max-width: 640px)'
+   */
+  media?: string;
   url: string;
 }
 
