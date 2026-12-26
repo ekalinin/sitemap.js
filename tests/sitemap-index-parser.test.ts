@@ -64,6 +64,14 @@ describe('XMLToSitemapIndexItemStream', () => {
     assert.deepStrictEqual(sitemap, normalizedSample.sitemaps);
   });
 
+  it('ignores a loc in an unrecognized namespace', async () => {
+    const xml =
+      '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:x="urn:custom"><sitemap><loc>https://example.com/a.xml</loc><x:loc>https://example.com/WRONG</x:loc></sitemap></sitemapindex>';
+    assert.deepStrictEqual(await parseSitemapIndex(Readable.from([xml])), [
+      { url: 'https://example.com/a.xml' },
+    ]);
+  });
+
   it('stream parses bad XML', async () => {
     const sitemap: IndexItem[] = [];
     const logger = mock.fn();

@@ -92,12 +92,32 @@ export const MAX_CODE_POINT = 0x10ffff;
 
 export const MAX_SHOWN_URL_LENGTH = 100;
 
+/** @see https://www.sitemaps.org/protocol.html */
+export const SITEMAP_NAMESPACE_URI =
+  'http://www.sitemaps.org/schemas/sitemap/0.9';
+
+const EXTENSION_NAMESPACE_URIS = {
+  news: 'http://www.google.com/schemas/sitemap-news/0.9',
+  xhtml: 'http://www.w3.org/1999/xhtml',
+  image: 'http://www.google.com/schemas/sitemap-image/1.1',
+  video: 'http://www.google.com/schemas/sitemap-video/1.1',
+} as const;
+
 export const NAMESPACES = {
-  news: 'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"',
-  xhtml: 'xmlns:xhtml="http://www.w3.org/1999/xhtml"',
-  image: 'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"',
-  video: 'xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"',
+  news: `xmlns:news="${EXTENSION_NAMESPACE_URIS.news}"`,
+  xhtml: `xmlns:xhtml="${EXTENSION_NAMESPACE_URIS.xhtml}"`,
+  image: `xmlns:image="${EXTENSION_NAMESPACE_URIS.image}"`,
+  video: `xmlns:video="${EXTENSION_NAMESPACE_URIS.video}"`,
 } as const;
 export const NAMESPACE_PREFIXES = Object.keys(
   NAMESPACES
 ) as (keyof typeof NAMESPACES)[];
+
+export const PREFIX_BY_NAMESPACE_URI: ReadonlyMap<string, string> = new Map([
+  [SITEMAP_NAMESPACE_URI, ''],
+  ['http://www.google.com/schemas/sitemap-mobile/1.0', 'mobile:'],
+  ...NAMESPACE_PREFIXES.map((prefix): [string, string] => [
+    EXTENSION_NAMESPACE_URIS[prefix],
+    `${prefix}:`,
+  ]),
+]);

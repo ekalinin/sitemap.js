@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { createReadStream, readFileSync } from 'node:fs';
-import { Readable, pipeline, type Writable } from 'node:stream';
+import { Readable, Transform, pipeline, type Writable } from 'node:stream';
 import { URL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { xmlLint } from './lib/xmllint.js';
+import { LIMITS, SITEMAP_NAMESPACE_URI } from './lib/constants.js';
 import { InvalidLimitError, XMLLintUnavailable } from './lib/errors.js';
 import {
   ObjectStreamToJSON,
@@ -102,7 +103,7 @@ function pipeToStdout(
  * earlier ones have ended
  */
 async function* concatSources(
-  ...sources: (() => Readable)[]
+  ...sources: (() => AsyncIterable<unknown>)[]
 ): AsyncGenerator<unknown> {
   for (const source of sources) {
     yield* source();
@@ -219,27 +220,58 @@ Use XMLLib to validate your sitemap (requires xmllib)
   }
   pipeToStdout(streams, { quietEPIPE: false });
 } else {
-  const sources: (() => Readable)[] = [];
+  const SPLIT_ADVICE =
+    'To split them across sitemaps, pass both the existing and the new URLs to --index, which ignores --prepend';
+  const sources: (() => AsyncIterable<unknown>)[] = [];
   const prepend = argv.prepend;
   if (prepend) {
-    sources.push(() => {
+    sources.push(async function* () {
       const parser = new XMLToSitemapItemStream();
       parser.once('maxEntriesExceeded', (max: number) => {
         parser.destroy(
           new Error(
-            `--prepend file ${prepend} has more than ${max} URLs, the most a sitemap may hold`
+            `--prepend file ${prepend} has more than ${max} URLs, the most a sitemap may hold. ${SPLIT_ADVICE}`
           )
         );
       });
-      return pipeInto(parser, createReadStream(prepend));
+      yield* pipeInto(parser, createReadStream(prepend));
+      if (parser.entryCount === 0 && parser.errorCount > 0) {
+        throw new Error(
+          `No URLs could be read from --prepend file ${prepend}. Check that it is a sitemap with the namespace ${SITEMAP_NAMESPACE_URI}`
+        );
+      }
     });
   }
   sources.push(() => lineSeparatedURLsToSitemapOptions(pickStreamOrArg()));
 
   const streams: [Readable, ...Writable[]] = [
     Readable.from(concatSources(...sources)),
-    new SitemapStream(),
   ];
+  if (prepend) {
+    let total = 0;
+    streams.push(
+      new Transform({
+        objectMode: true,
+        transform(
+          item: unknown,
+          _encoding: string,
+          callback: (error?: Error | null, data?: unknown) => void
+        ): void {
+          total++;
+          if (total > LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
+            callback(
+              new Error(
+                `--prepend file ${prepend} and the new URLs together have more than ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs, the most a sitemap may hold. ${SPLIT_ADVICE}`
+              )
+            );
+            return;
+          }
+          callback(null, item);
+        },
+      })
+    );
+  }
+  streams.push(new SitemapStream());
   if (argv.gzip) {
     streams.push(...createGzipStreams());
   }

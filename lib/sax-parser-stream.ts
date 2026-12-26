@@ -7,9 +7,23 @@ import {
   ErrorLevel,
 } from './types.js';
 import { isValidMaxEntries } from './validation.js';
-import { LIMITS } from './constants.js';
+import { LIMITS, PREFIX_BY_NAMESPACE_URI } from './constants.js';
 import { createCharDataBuffer } from './utils.js';
 import { resolveLogger } from './logger.js';
+
+export function resolveTagName(tag: QualifiedTag): string {
+  const { name, uri, local } = tag;
+  if (!uri) {
+    return name;
+  }
+  const prefix = PREFIX_BY_NAMESPACE_URI.get(uri);
+  // sax drops the end of a name that has two colons, so <s:loc:x> has local "loc"
+  const isWholeName = name === (tag.prefix ? `${tag.prefix}:${local}` : local);
+  // Leave the URI out: a document writes it once, but this runs for every tag
+  return prefix === undefined || !isWholeName
+    ? `{unrecognized}${name}`
+    : `${prefix}${local}`;
+}
 
 export abstract class SaxParserStream<T> extends Transform {
   level: ErrorLevel;
@@ -58,32 +72,31 @@ export abstract class SaxParserStream<T> extends Transform {
         this.report('warn', msg);
       },
     });
-    let currentTag = '';
-
-    this.saxParser.onopentagstart = (tag): void => {
-      charData.openTag(tag.name);
-      currentTag = tag.name;
-    };
+    const openTags: string[] = [];
 
     this.saxParser.onopentag = (tag): void => {
-      if (!config.isKnownTag(tag.name)) {
-        this.logger('warn', 'unhandled tag', tag.name);
-        this.err(`unhandled tag: ${tag.name}`);
+      const name = resolveTagName(tag);
+      openTags.push(name);
+      charData.openTag(name);
+
+      // Not onattribute, which sax calls before it reports the tag's namespace
+      for (const attr of Object.values(tag.attributes)) {
+        if (attr.name !== 'xmlns' && !attr.name.startsWith('xmlns:')) {
+          this.onAttribute(name, attr);
+        }
       }
-      this.onOpenTag(tag);
+      if (!config.isKnownTag(name)) {
+        this.logger('warn', 'unhandled tag', name);
+        this.err(`unhandled tag: ${name}`);
+      }
+      this.onOpenTag(tag, name);
     };
     this.saxParser.ontext = charData.append;
     this.saxParser.oncdata = charData.append;
-    this.saxParser.onattribute = (attr): void => {
-      if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) {
-        return;
-      }
-      this.onAttribute(currentTag, attr);
-    };
 
     this.saxParser.onclosetag = (tag): void => {
       charData.closeTag();
-      this.onCloseTag(tag);
+      this.onCloseTag(openTags.pop() ?? tag);
     };
   }
 
@@ -92,7 +105,7 @@ export abstract class SaxParserStream<T> extends Transform {
     return this.errors[0] ?? null;
   }
 
-  protected onOpenTag(tag: QualifiedTag): void {}
+  protected onOpenTag(tag: QualifiedTag, resolvedName?: string): void {}
   protected abstract onCharData(tag: string, text: string): void;
   protected abstract onAttribute(tag: string, attr: QualifiedAttribute): void;
   protected abstract onCloseTag(tag: string): void;

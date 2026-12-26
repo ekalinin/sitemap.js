@@ -14,7 +14,12 @@ import {
 import { LIMITS } from '../dist/index.js';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
-import { hasXMLLint } from './util.ts';
+import {
+  DOWNLOAD_FAILS,
+  VIDEO_SCHEMA,
+  hasXMLLint,
+  writeSchemaCatalog,
+} from './util.ts';
 
 const exec = util.promisify(execCb);
 
@@ -164,6 +169,25 @@ describe('cli', () => {
   );
 
   it(
+    'exits with code 1 when no url in the --prepend file can be read',
+    { skip: isWindows },
+    async () => {
+      await assert.rejects(
+        exec(
+          'echo "https://example.com/new" | node ./dist/cli.js --prepend ./tests/mocks/wrong-namespace.xml',
+          { encoding: 'utf8' }
+        ),
+        (err: { code: number; stdout: string; stderr: string }) => {
+          assert.strictEqual(err.code, 1);
+          assert.ok(err.stderr.includes('No URLs could be read'));
+          assert.ok(!err.stdout.includes('</urlset>'));
+          return true;
+        }
+      );
+    }
+  );
+
+  it(
     'exits with code 1 when the --prepend file is missing',
     { skip: isWindows },
     async () => {
@@ -218,10 +242,74 @@ describe('cli', () => {
           ),
           (err: { code: number; stderr: string }) => {
             assert.strictEqual(err.code, 1);
-            assert.ok(err.stderr.includes('more than 50000 URLs'));
+            assert.ok(err.stderr.includes('big.xml has more than 50000 URLs'));
+            assert.ok(err.stderr.includes('--index, which ignores --prepend'));
             assert.ok(!err.stderr.includes('Unhandled'));
             return true;
           }
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'exits with code 1 when the --prepend file and new urls exceed 50,000 urls together',
+    { timeout: 30000, skip: isWindows },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const big = path.join(dir, 'big.xml');
+      fs.writeFileSync(
+        big,
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+          '<url><loc>https://example.com/</loc></url>'.repeat(49999) +
+          '</urlset>'
+      );
+      try {
+        await assert.rejects(
+          exec(
+            `printf "https://example.com/new-1/\\nhttps://example.com/new-2/\\n" | node ./dist/cli.js --prepend ${big}`,
+            { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+          ),
+          (err: { code: number; stderr: string }) => {
+            assert.strictEqual(err.code, 1);
+            assert.ok(
+              err.stderr.includes('together have more than 50000 URLs')
+            );
+            assert.ok(err.stderr.includes('--index, which ignores --prepend'));
+            assert.ok(!err.stderr.includes('Unhandled'));
+            return true;
+          }
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'allows the --prepend file and new urls to total exactly 50,000 urls',
+    { timeout: 30000, skip: isWindows },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const big = path.join(dir, 'big.xml');
+      fs.writeFileSync(
+        big,
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+          '<url><loc>https://example.com/</loc></url>'.repeat(49999) +
+          '</urlset>'
+      );
+      try {
+        const { stdout } = await exec(
+          `echo "https://example.com/new/" | node ./dist/cli.js --prepend ${big}`,
+          { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+        );
+        assert.strictEqual(stdout.split('<url>').length - 1, 50000);
+        assert.ok(
+          stdout.endsWith(
+            '<url><loc>https://example.com/new/</loc></url></urlset>'
+          )
         );
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -526,9 +614,39 @@ describe('cli', () => {
       );
       try {
         await assert.rejects(
-          exec(`node ./dist/cli.js --validate ${bad}`, { encoding: 'utf8' }),
-          (err: { code: number }) => {
-            assert.strictEqual(err.code, 1);
+          exec(`node ./dist/cli.js --validate ${bad}`, {
+            encoding: 'utf8',
+            env: { ...process.env, XML_CATALOG_FILES: writeSchemaCatalog(dir) },
+          }),
+          (err: { code: number; stderr: string }) => {
+            assert.strictEqual(err.code, 1, err.stderr);
+            return true;
+          }
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it(
+    'exits with code 2 when a schema cannot be downloaded',
+    { timeout: 60000, skip: skipWithoutXMLLint },
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const XML_CATALOG_FILES = writeSchemaCatalog(dir, {
+        [VIDEO_SCHEMA]: DOWNLOAD_FAILS,
+      });
+      try {
+        await assert.rejects(
+          exec(
+            'node ./dist/cli.js --validate ./tests/mocks/cli-urls.json.xml',
+            { encoding: 'utf8', env: { ...process.env, XML_CATALOG_FILES } }
+          ),
+          (err: { code: number; stdout: string; stderr: string }) => {
+            assert.strictEqual(err.code, 2);
+            assert.strictEqual(err.stdout, '');
+            assert.ok(err.stderr.includes(VIDEO_SCHEMA), err.stderr);
             return true;
           }
         );

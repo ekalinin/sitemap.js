@@ -50,8 +50,8 @@ const VARIANTS = [
   },
   {
     name: 'rotation happens one item late',
-    find: 'this.itemsWritten % this.limit !== 0',
-    replace: 'this.itemsWritten % (this.limit + 1) !== 0',
+    find: 'current.items >= this.limit',
+    replace: 'current.items > this.limit',
     expect: ['limit'],
   },
   {
@@ -80,8 +80,8 @@ const VARIANTS = [
   },
   {
     name: 'rotation continues after the stream is destroyed',
-    find: 'if (this.destroyed) {',
-    replace: 'if (false) {',
+    find: 'startNextSitemapAndWrite(encoding, item, callback) {\n        if (this.destroyed) {',
+    replace: 'startNextSitemapAndWrite(encoding, item, callback) {\n        if (false) {',
     expect: ['stopped-stays-stopped'],
   },
   {

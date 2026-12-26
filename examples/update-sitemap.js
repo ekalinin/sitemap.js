@@ -1,14 +1,19 @@
 // Reads a sitemap, updates its entries, adds new ones, and writes it back
-import { createReadStream, createWriteStream, copyFile, unlink } from 'fs';
-import { resolve } from 'path';
-import { Transform } from 'stream';
-import { SitemapStream, XMLToSitemapItemStream } from 'sitemap';
-import { tmpdir } from 'os';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdtemp, realpath, rename, rm } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { compose, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import {
+  ErrorLevel,
+  LIMITS,
+  SitemapStream,
+  XMLToSitemapItemStream,
+} from 'sitemap';
 
 const dbUpdates = {
   'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310': {
-    url:
-      'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310',
+    url: 'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310',
     changefreq: 'weekly',
     video: [
       {
@@ -27,9 +32,12 @@ const dbUpdates = {
   },
 };
 
-const smStream = new SitemapStream();
 const smPath = resolve('./sitemap.xml');
-const tmpPath = resolve(tmpdir(), './sitemap.xml');
+
+const newEntries = [
+  { url: 'http://example.com/foo/bir' },
+  { url: 'http://example.com/foo/bar' },
+];
 
 const updateEntries = new Transform({
   objectMode: true,
@@ -47,19 +55,54 @@ const updateEntries = new Transform({
   },
 });
 
-const pipeline = createReadStream(smPath)
-  // this parses the xml and turns it into a stream of objects
-  // suitable for SitemapAndIndexStream or SitemapStream
-  .pipe(new XMLToSitemapItemStream())
-  .pipe(updateEntries)
-  .pipe(smStream) // turns options back into xml
-  .pipe(createWriteStream(tmpPath));
-pipeline.on('finish', () =>
-  copyFile(tmpPath, smPath, (error) => {
-    unlink(tmpPath, () => {});
-  })
-);
-pipeline.on('error', (e) => e.code === 'EPIPE' || console.error(e));
-// These come before the entries from the file, which arrive later
-smStream.write({ url: 'http://example.com/foo/bir' });
-smStream.write({ url: 'http://example.com/foo/bar' });
+const parser = new XMLToSitemapItemStream({ level: ErrorLevel.THROW });
+parser.once('maxEntriesExceeded', (max) => {
+  parser.destroy(
+    new Error(
+      `Existing sitemap has more than ${max} URLs; use SitemapAndIndexStream to split it across multiple sitemaps.`
+    )
+  );
+});
+
+async function* updatedEntries() {
+  let count = 0;
+  for await (const item of compose(
+    createReadStream(smPath),
+    parser,
+    updateEntries
+  )) {
+    count++;
+    yield item;
+  }
+  for (const item of newEntries) {
+    if (count >= LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
+      throw new Error(
+        `Existing sitemap and new URLs exceed the ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URL limit; use SitemapAndIndexStream to split across multiple sitemaps.`
+      );
+    }
+    count++;
+    yield item;
+  }
+}
+
+async function main() {
+  const target = await realpath(smPath);
+  const tmpDir = await mkdtemp(join(dirname(target), '.sitemap-update-'));
+  const tmpPath = join(tmpDir, 'sitemap.xml');
+  try {
+    await pipeline(
+      updatedEntries(),
+      new SitemapStream(),
+      createWriteStream(tmpPath)
+    );
+    // Replaces the original in one step, and only after the whole sitemap is written
+    await rename(tmpPath, target);
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

@@ -23,7 +23,11 @@ import {
 } from './validation.js';
 import { sitemapItemToXML } from './sitemap-item-stream.js';
 import { EmptyStream } from './errors.js';
-import { NAMESPACE_PREFIXES, NAMESPACES } from './constants.js';
+import {
+  NAMESPACE_PREFIXES,
+  NAMESPACES,
+  SITEMAP_NAMESPACE_URI,
+} from './constants.js';
 
 const xmlDec = '<?xml version="1.0" encoding="UTF-8"?>';
 export const stylesheetInclude = (url: string): string => {
@@ -34,8 +38,7 @@ export const stylesheetInclude = (url: string): string => {
     .replace(/>/g, '&gt;');
   return `<?xml-stylesheet type="text/xsl" href="${safe}"?>`;
 };
-const urlsetTagStart =
-  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
+const urlsetTagStart = `<urlset xmlns="${SITEMAP_NAMESPACE_URI}"`;
 
 const hasTagWithPrefix = (xml: string, prefix: string): boolean =>
   xml.includes(`<${prefix}:`);

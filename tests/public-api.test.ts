@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
 import * as sitemap from '../dist/index.js';
 // @ts-expect-error internal, not re-exported by index.ts
 import type { SitemapFileOptions } from '../dist/index.js';
@@ -26,6 +28,19 @@ describe('public API', () => {
     assert.strictEqual(sitemap.IndexTagNames.sitemap, 'sitemap');
   });
 
+  it('allows exactly the changefreq values that the sitemap schema defines', () => {
+    const xsd = readFileSync('./schema/sitemap.xsd', 'utf8');
+    const type =
+      /<xsd:simpleType name="tChangeFreq">.*?<\/xsd:simpleType>/s.exec(xsd);
+    const values = [
+      ...(type?.[0] ?? '').matchAll(/<xsd:enumeration value="([^"]*)"/g),
+    ].map((match) => match[1]);
+    assert.deepStrictEqual(
+      Object.values(sitemap.EnumChangefreq).sort(),
+      values.sort()
+    );
+  });
+
   it('exports exactly the public runtime API', () => {
     assert.deepStrictEqual(Object.keys(sitemap).sort(), [
       'ChangeFreqInvalidError',
@@ -40,6 +55,7 @@ describe('public API', () => {
       'IndexTagNames',
       'InvalidAttr',
       'InvalidAttrValue',
+      'InvalidFieldSize',
       'InvalidHostnameError',
       'InvalidLimitError',
       'InvalidLinkHreflang',
@@ -127,6 +143,13 @@ export async function entriesTypes(): Promise<void> {
     hostname,
     entries: async () => ['/', { url: '/blog', changefreq: 'daily' }],
   });
+  const item: SitemapItemLoose = { url: '/blog', changefreq: 'daily' };
+  item.changefreq = sitemap.EnumChangefreq.WEEKLY;
+  // @ts-expect-error not a changefreq in the sitemap schema
+  item.changefreq = 'dayly';
+  const [parsed] = await sitemap.parseSitemap(Readable.from(['<urlset/>']));
+  parsed.changefreq satisfies sitemap.EnumChangefreq | undefined;
+  new sitemap.SitemapStream().write(parsed);
   // @ts-expect-error a file path is not a list of entries
   await sitemap.writeSitemap({ hostname, dir: 'out', entries: 'urls.txt' });
   // @ts-expect-error a generator object can be read only once
