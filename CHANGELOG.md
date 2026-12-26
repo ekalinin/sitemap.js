@@ -244,11 +244,13 @@
   so a frozen object works. Node.js stream options that the object inherits,
   such as `highWaterMark` from a prototype, are ignored.
 - `SitemapStream`, `validateSMIOptions` and the parsers count characters, not
-  UTF-16 units, for every text limit, so a video title of 100 emoji is allowed
-  (#582). `stock_tickers` accepts letters and digits of any script, as `\w`
+  UTF-16 units, for the limits on titles, descriptions, categories, captions and
+  publication names, so a video title of 100 emoji is allowed (#582). `stock_tickers` accepts letters and digits of any script, as `\w`
   does in the news schema. As in the schema, `_` isn't one of them, so a ticker
   with `_` is now reported. An empty `price`, `platform` or `restriction` with
-  an attribute is written, and the parsers read it back.
+  an attribute is written, and the parsers read it back. A price without a
+  `price:type` is still an error, so an empty one that has only a currency is now
+  reported when you parse a sitemap and write it again.
 
 ## 10.0.0 - 2026-10-19
 

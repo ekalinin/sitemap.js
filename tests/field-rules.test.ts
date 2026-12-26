@@ -292,6 +292,11 @@ describe('values that the schemas allow', () => {
       write({ url, news: { ...news, stock_tickers: 'TYO:ト-ヨタ' } }),
       { name: 'InvalidAttrValue' }
     );
+
+    await assert.rejects(
+      write({ url, news: { ...news, stock_tickers: 'A_B:C' } }),
+      { name: 'InvalidAttrValue' }
+    );
   });
 
   it('write and read an empty price, platform, and restriction', async () => {
@@ -357,7 +362,13 @@ describe('values that the schemas allow', () => {
   it('do not stop the stream for values of another type', async () => {
     for (const extra of [
       { price: null },
+      { price: null, 'price:type': 'rent' },
       { price: 0 },
+      { price: '', 'price:type': 'rent', 'price:currency': null },
+      { price: '', 'price:type': 'rent', 'price:currency': 7 },
+      { platform: '', 'platform:relationship': null },
+      { platform: '', 'platform:relationship': true },
+      { restriction: '', 'restriction:relationship': {} },
       { platform: null },
       { restriction: null },
       { category: null },
