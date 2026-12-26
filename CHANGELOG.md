@@ -93,9 +93,10 @@
 - `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
   output back (#573). With `--single-line-json`, an empty sitemap now prints
   `[]` instead of `]` (#574).
-- The CLI and `simpleSitemapAndIndex` skip blank lines in input files, trim
-  whitespace and accept a byte-order mark. They report JSON arrays and quoted
-  strings as errors instead of treating them as relative URLs (#575).
+- The CLI, `simpleSitemapAndIndex` and `lineSeparatedURLsToSitemapOptions` skip
+  blank lines, trim whitespace and accept a byte-order mark. A line that starts
+  with `[` or `"` is an error unless you set `isJSON`. `simpleSitemapAndIndex`
+  used to turn such lines into page URLs (#575).
 - `parseSitemap`, `parseSitemapIndex` and the parser streams read every W3C
   Datetime form (#554). They used to drop a year, a year and month, a time
   without seconds, and fractional seconds that aren't three digits, and report
