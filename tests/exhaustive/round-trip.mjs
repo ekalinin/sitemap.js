@@ -290,7 +290,7 @@ const INDEX = {
     ),
   read: (lib, chunks) => lib.parseSitemapIndex(Readable.from(chunks)),
   expected: ({ url, lastmod }) => ({
-    url: textValue(url),
+    url: href(url),
     lastmod: lastmod && new Date(lastmod).toISOString(),
   }),
 };
@@ -311,18 +311,27 @@ const charsTheWriterStrips =
 const attrValue = (s) => s.replace(charsTheWriterStrips, '');
 const textValue = (s) => attrValue(s).trim();
 const isAttr = (key) => key.includes(':');
+const href = (url) => new URL(url).toString();
+const hrefIfPossible = (value) => (URL.canParse(value) ? href(value) : value);
+const VIDEO_URLS = [
+  'thumbnail_loc',
+  'content_loc',
+  'player_loc',
+  'gallery_loc',
+  'uploader:info',
+];
 
 function expectedItem(item) {
-  const href = (url) => new URL(url).toString();
   const iso = (date) => date && new Date(date).toISOString();
   const strings = (source, urls = []) => {
     const out = {};
     for (const [key, value] of Object.entries(source)) {
       if (typeof value === 'boolean') out[key] = value ? 'yes' : 'no';
       else if (typeof value !== 'string') out[key] = value;
-      else if (urls.includes(key)) out[key] = href(value);
-      else if (isAttr(key)) out[key] = attrValue(value);
-      else out[key] = textValue(value) || undefined;
+      else {
+        const text = urls.includes(key) ? hrefIfPossible(value) : value;
+        out[key] = isAttr(key) ? attrValue(text) : textValue(text) || undefined;
+      }
     }
     return out;
   };
@@ -332,19 +341,20 @@ function expectedItem(item) {
     url: href(item.url),
     lastmod: iso(item.lastmod),
     expires: iso(item.expires),
-    androidLink: item.androidLink && attrValue(item.androidLink),
-    ampLink: item.ampLink && attrValue(item.ampLink),
+    androidLink:
+      item.androidLink && attrValue(hrefIfPossible(item.androidLink)),
+    ampLink: item.ampLink && attrValue(hrefIfPossible(item.ampLink)),
     priority:
       priority === undefined || fullPrecisionPriority
         ? priority
         : Number(priority.toFixed(1)),
-    img: (item.img ?? []).map((img) => strings(img, ['url'])),
+    img: (item.img ?? []).map((img) => strings(img, ['url', 'license'])),
     links: (item.links ?? []).map(({ lang, hreflang, url }) => ({
       lang: attrValue(lang || hreflang),
       url: href(url),
     })),
     video: (item.video ?? []).map((video) => ({
-      ...strings(video),
+      ...strings(video, VIDEO_URLS),
       tag: (video.tag ?? []).map(textValue).filter(Boolean),
     })),
     news: news && {

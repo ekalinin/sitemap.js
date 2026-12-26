@@ -1225,6 +1225,101 @@ describe('utils', () => {
       );
     });
 
+    describe('URLs other than the page URL', () => {
+      const item = (value?: string) => ({
+        url: 'https://example.com/',
+        ampLink: value,
+        androidLink: value,
+        img: [{ url: 'https://example.com/i.jpg', license: value }],
+        video: [
+          {
+            title: 'title',
+            description: 'description',
+            thumbnail_loc: value as string,
+            content_loc: value,
+            player_loc: value,
+            gallery_loc: value,
+            'uploader:info': value,
+          },
+        ],
+      });
+      const urls = (value?: string, hostname?: string) => {
+        const { ampLink, androidLink, img, video } = normalizeURL(
+          item(value),
+          hostname
+        );
+        return {
+          ampLink,
+          androidLink,
+          license: img[0].license,
+          thumbnail_loc: video[0].thumbnail_loc,
+          content_loc: video[0].content_loc,
+          player_loc: video[0].player_loc,
+          gallery_loc: video[0].gallery_loc,
+          'uploader:info': video[0]['uploader:info'],
+        };
+      };
+      const all = (value?: string) => ({
+        ampLink: value,
+        androidLink: value,
+        license: value,
+        thumbnail_loc: value,
+        content_loc: value,
+        player_loc: value,
+        gallery_loc: value,
+        'uploader:info': value,
+      });
+
+      it('are completed with the hostname and escaped', () => {
+        assert.deepStrictEqual(
+          urls('/ü a', 'https://example.com'),
+          all('https://example.com/%C3%BC%20a')
+        );
+      });
+
+      it('are escaped without a hostname', () => {
+        assert.deepStrictEqual(
+          urls('https://cdn.example.com/ü a'),
+          all('https://cdn.example.com/%C3%BC%20a')
+        );
+      });
+
+      it('are not escaped twice', () => {
+        const url = 'https://cdn.example.com/%C3%BC%20a?b=%26';
+        assert.deepStrictEqual(urls(url, 'https://example.com'), all(url));
+      });
+
+      it('are unchanged if they are not absolute and there is no hostname', () => {
+        assert.deepStrictEqual(urls('/ü a'), all('/ü a'));
+      });
+
+      it('keep the scheme of an app link', () => {
+        const url = 'android-app://com.example/https/example.com/a';
+        assert.deepStrictEqual(urls(url, 'https://example.com'), all(url));
+      });
+
+      it('stay missing or empty', () => {
+        assert.deepStrictEqual(
+          urls(undefined, 'https://example.com'),
+          all(undefined)
+        );
+        assert.deepStrictEqual(urls('', 'https://example.com'), all(''));
+
+        const normal = normalizeURL(
+          {
+            url: '/',
+            img: [{ url: '/i.jpg' }],
+            video: { thumbnail_loc: '/t.jpg', title: 'a', description: 'b' },
+          },
+          'https://example.com'
+        );
+        assert.ok(!('ampLink' in normal));
+        assert.ok(!('androidLink' in normal));
+        assert.ok(!('license' in normal.img[0]));
+        assert.ok(!('content_loc' in normal.video[0]));
+      });
+    });
+
     describe('video', () => {
       it('is ensured to be an array', () => {
         assert.ok(Array.isArray(normalizeURL('http://example.com').video));

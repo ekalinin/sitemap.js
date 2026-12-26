@@ -37,6 +37,21 @@ describe('sitemapIndex', () => {
       );
     });
 
+    it('escapes URLs once', async () => {
+      const smis = new SitemapIndexStream({ level: ErrorLevel.THROW });
+      smis.write('https://www.example.com/ümlat a.xml');
+      smis.write({ url: 'https://www.example.com/%C3%BCmlat%20b.xml' });
+      smis.end();
+      const result = (await streamToPromise(smis)).toString();
+      assert.ok(
+        result.includes('<loc>https://www.example.com/%C3%BCmlat%20a.xml</loc>')
+      );
+
+      assert.ok(
+        result.includes('<loc>https://www.example.com/%C3%BCmlat%20b.xml</loc>')
+      );
+    });
+
     it('should skip invalid URL in WARN mode', async (t) => {
       const warnMock = t.mock.method(console, 'warn');
       const smis = new SitemapIndexStream({ level: ErrorLevel.WARN });

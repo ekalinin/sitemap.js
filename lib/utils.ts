@@ -252,6 +252,25 @@ function toPriority(priority: number | string): number {
 /**
  * Converts the passed in sitemap entry into one capable of being consumed by SitemapItem
  */
+const VIDEO_URL_FIELDS = [
+  'thumbnail_loc',
+  'content_loc',
+  'player_loc',
+  'gallery_loc',
+  'uploader:info',
+] as const;
+
+function toURLIfPossible(value: string, hostname?: string): string {
+  if (!value) {
+    return value;
+  }
+  try {
+    return new URL(value, hostname).toString();
+  } catch {
+    return value;
+  }
+}
+
 export function normalizeURL(
   elem: string | SitemapItemLoose,
   hostname?: string,
@@ -289,12 +308,24 @@ export function normalizeURL(
 
   smi.url = new URL(url, hostname).toString();
 
+  if (smi.ampLink !== undefined) {
+    smi.ampLink = toURLIfPossible(smi.ampLink, hostname);
+  }
+  if (smi.androidLink !== undefined) {
+    smi.androidLink = toURLIfPossible(smi.androidLink, hostname);
+  }
+
   if (img) {
-    smi.img = (Array.isArray(img) ? img : [img]).map((el): Img =>
-      typeof el === 'string'
-        ? { url: new URL(el, hostname).toString() }
-        : { ...el, url: new URL(el.url, hostname).toString() }
-    );
+    smi.img = (Array.isArray(img) ? img : [img]).map((el): Img => {
+      if (typeof el === 'string') {
+        return { url: new URL(el, hostname).toString() };
+      }
+      const image = { ...el, url: new URL(el.url, hostname).toString() };
+      if (image.license !== undefined) {
+        image.license = toURLIfPossible(image.license, hostname);
+      }
+      return image;
+    });
   }
 
   if (links) {
@@ -318,6 +349,13 @@ export function normalizeURL(
           tag: [],
           rating: undefined,
         };
+
+        for (const field of VIDEO_URL_FIELDS) {
+          const value = nv[field];
+          if (value !== undefined) {
+            nv[field] = toURLIfPossible(value, hostname);
+          }
+        }
 
         if (video.tag !== undefined) {
           nv.tag = !Array.isArray(video.tag) ? [video.tag] : video.tag;
