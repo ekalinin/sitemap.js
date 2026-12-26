@@ -105,7 +105,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   private dontpushCurrentLink = false;
   private inUrl = false;
   private hasNews = false;
-  private inRepeatedNews = false;
+  private ignoringNews = false;
   /** Tags already seen in the current video, of those it can hold one of */
   private seenVideoTags = new Set<string>();
   private warn = (message: string): void => this.report('warn', message);
@@ -132,11 +132,15 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     if (resolvedName === TagNames.url) {
       this.inUrl = true;
     } else if (resolvedName === TagNames['news:news']) {
-      if (this.hasNews) {
-        this.inRepeatedNews = true;
+      if (!this.inUrl) {
+        this.ignoringNews = true;
+        this.warnDropped('news:news outside <url> is ignored');
+      } else if (this.hasNews) {
+        this.ignoringNews = true;
         this.warnDropped('a second news:news in a <url> is ignored');
+      } else {
+        this.hasNews = true;
       }
-      this.hasNews = true;
     } else if (
       resolvedName === TagNames['video:price'] ||
       resolvedName === TagNames['video:id']
@@ -148,7 +152,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
       }
       this.seenVideoTags.add(resolvedName);
     }
-    if (resolvedName.startsWith('news:') && !this.currentItem.news) {
+    if (
+      resolvedName.startsWith('news:') &&
+      !this.ignoringNews &&
+      !this.currentItem.news
+    ) {
       this.currentItem.news = newsTemplate();
     }
     if (resolvedName === 'xhtml:link') {
@@ -212,7 +220,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   }
 
   protected onCharData(tag: string, text: string): void {
-    if (this.inRepeatedNews) return;
+    if (this.ignoringNews) return;
     switch (tag) {
       case 'mobile:mobile':
         break;
@@ -291,7 +299,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   }
 
   protected onAttribute(currentTag: string, attr: QualifiedAttribute): void {
-    if (this.inRepeatedNews) return;
+    if (this.ignoringNews) return;
     const row = FIELDS_BY_TAG.get(currentTag);
     if (
       currentTag === TagNames['video:id'] &&
@@ -353,7 +361,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         this.hasNews = false;
         break;
       case TagNames['news:news']:
-        this.inRepeatedNews = false;
+        this.ignoringNews = false;
         break;
       case TagNames['video:video']:
         if (this.currentItem.video.length < LIMITS.MAX_VIDEOS_PER_URL) {

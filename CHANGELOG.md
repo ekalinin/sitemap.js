@@ -132,11 +132,11 @@
   index (#313). It rewrites only the last sitemap, and leaves the existing files
   unchanged if reading or writing fails. The README lists its limits.
 - `parseSitemap`, `XMLToSitemapItemStream` and `sitemap --prepend` log a warning
-  when they drop valid content that a `SitemapItem` can't hold (#586): a repeated
-  `video:price` or `video:id`, a `video:id` type other than `url`, the `type` of an
-  `xhtml:link`, the `media` of an `amphtml` link, and all but the last alternate
-  link without `hreflang` or `media`. The warnings aren't parse errors, so nothing new fails at
-  `ErrorLevel.THROW`.
+  when they drop some valid content that a `SitemapItem` can't hold (#586): a
+  repeated `video:price` or `video:id`, a `video:id` type other than `url`, the
+  `type` of an `xhtml:link`, the `media` of an `amphtml` link, and all but the
+  last alternate link without `hreflang` or `media`. The warnings aren't parse
+  errors, so nothing new fails at `ErrorLevel.THROW`.
 
 ### Performance
 
@@ -150,8 +150,8 @@
 
 - `parseSitemap` and `XMLToSitemapItemStream` keep the first `news:news` of a page
   and ignore any other, with a warning. They used to join the text of both. They
-  also ignore an `xhtml:link` outside `<url>`, which used to move into the first
-  page (#586).
+  also ignore a `news:news` or `xhtml:link` outside `<url>`, which used to move
+  into the next page (#586).
 - `SitemapAndIndexStream`, `simpleSitemapAndIndex` and `sitemap --index` now
   start a new sitemap before the current one exceeds 50 MB (52,428,800
   uncompressed UTF-8 bytes), in addition to the URL `limit` (#327). Sitemaps

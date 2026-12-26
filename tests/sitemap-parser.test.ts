@@ -149,6 +149,21 @@ describe('valid content that a SitemapItem cannot hold', () => {
     );
   });
 
+  it('keeps news:news outside <url> out of every page', async () => {
+    const outside = news('Outside');
+    const { items, logged } = await parse(
+      outside + page('a', news('Story 0')) + outside + page('b') + outside
+    );
+    assert.deepStrictEqual(
+      items.map((item) => item.news?.title),
+      ['Story 0', undefined]
+    );
+    assert.deepStrictEqual(
+      logged.map(([, message]) => message),
+      Array(3).fill('news:news outside <url> is ignored')
+    );
+  });
+
   it('keeps links outside <url> out of every page', async () => {
     const outside = link('hreflang="de"') + link('');
     const { items } = await parse(

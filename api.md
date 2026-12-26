@@ -175,9 +175,16 @@ await pipeline(
 
 The parser enforces the sitemaps.org limits while it reads, so untrusted input can't exhaust memory:
 
-- It logs a warning when it drops valid content that a `SitemapItem` can't hold, such as a second `video:price` or the `type` of an `xhtml:link`. These warnings aren't added to `errors`.
 - After `maxEntries` `<url>` entries (default 50,000) it stops emitting items. The first time it drops an entry it records one error and emits `'maxEntriesExceeded'` with the cap. If nothing listens for that event, it logs the overflow through `logger` instead. `entryCount` counts every `<url>` seen, including dropped ones.
 - It keeps at most 100 errors (`LIMITS.MAX_PARSER_ERRORS`) in its `errors` array; `errorCount` holds the full count, and `error` is the first error, or `null`.
+
+A `SitemapItem` can't hold everything that a valid sitemap can contain. The parser logs a warning, which it doesn't add to `errors`, when it drops one of these:
+
+- All but the last `video:price` or `video:id` of a video, or a `video:id` type other than `url`
+- The `type` of an `xhtml:link`, or the `media` of an `amphtml` link
+- All but the last alternate link without `hreflang` or `media`
+- All but the first `news:news` of a page
+- A `news:news` or `xhtml:link` outside `<url>`
 
 ## SitemapAndIndexStream
 
