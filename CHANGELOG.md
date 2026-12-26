@@ -79,6 +79,9 @@
   well as an `EnumChangefreq` member (#379). TypeScript still rejects a value
   that the sitemap schema doesn't define. `SitemapItem`, which `parseSitemap`
   returns, still uses the enum.
+- `renderSitemap`, `writeSitemap` and `serveSitemap` log a warning for each
+  sitemap that has more than 1,000 entries with `news`, the most that Google
+  allows (#587). To split a news sitemap at that size, pass `limit: 1000`.
 
 ### Performance
 
