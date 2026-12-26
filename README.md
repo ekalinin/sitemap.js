@@ -175,59 +175,96 @@ A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 wh
 
 The functions above cover most uses. To choose where each file goes, or to put your own streams in between, use the stream classes. Connect them with `pipeline()`, which reports errors from every stream. `.pipe()` doesn't.
 
+`SitemapAndIndexStream` calls `getSitemapStream` each time it needs a new sitemap. Return the URL to list in the index, the `SitemapStream`, and the stream that writes the file:
+
 ```js
-import { createReadStream, createWriteStream } from 'fs'
-import { resolve } from 'path'
-import { createGzip } from 'zlib'
-import { Readable, pipeline } from 'stream'
-import { SitemapAndIndexStream, SitemapStream, lineSeparatedURLsToSitemapOptions } from 'sitemap'
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { SitemapAndIndexStream, SitemapStream } from 'sitemap';
+
+function* products() {
+  for (let id = 1; id <= 120_000; id++) yield { url: `/product/${id}` };
+}
+
+const files = ['./sitemap-index.xml'];
 
 const sms = new SitemapAndIndexStream({
   limit: 50000, // defaults to 45000
-  lastmodDateOnly: false, // print date not time
-  // SitemapAndIndexStream will call this user provided function every time
-  // it needs to create a new sitemap file. You merely need to return a stream
-  // for it to write the sitemap urls to and the expected url where that sitemap will be hosted
   getSitemapStream: (i) => {
+    const path = `./sitemap-${i}.xml`;
     const sitemapStream = new SitemapStream({ hostname: 'https://example.com' });
-    // if your server automatically serves sitemap.xml.gz when requesting sitemap.xml leave this line be
-    // otherwise you will need to add .gz here and remove it a couple lines below so that both the index 
-    // and the actual file have a .gz extension
-    const path = `./sitemap-${i}.xml`; 
-
-    const ws = createWriteStream(resolve(path + '.gz')); // write it to sitemap-NUMBER.xml
-    // Use pipeline() rather than pipe() so a gzip failure also fails ws,
-    // which SitemapAndIndexStream watches. Passing the error on to sms also
-    // reports a failure that comes after sms stopped watching ws.
-    pipeline(sitemapStream, createGzip(), ws, (err) => { // compress the output of the sitemap
-      if (err) sms.destroy(err);
-    });
-
-    return [new URL(path, 'https://example.com/subdir/').toString(), sitemapStream, ws];
+    const ws = createWriteStream(path);
+    pipeline(sitemapStream, ws).catch((err) => sms.destroy(err));
+    files.push(path);
+    return [new URL(path, 'https://example.com/').toString(), sitemapStream, ws];
   },
 });
 
-// when reading from a file
-lineSeparatedURLsToSitemapOptions(
-  createReadStream('./your-data.json.txt')
-)
-.pipe(sms)
-.pipe(createGzip())
-.pipe(createWriteStream(resolve('./sitemap-index.xml.gz')));
-
-// or reading straight from an in-memory array
-sms
-.pipe(createGzip())
-.pipe(createWriteStream(resolve('./sitemap-index.xml.gz')));
-
-const arrayOfSitemapItems = [{ url: '/page-1/', changefreq: 'daily'}, ...]
-Readable.from(arrayOfSitemapItems).pipe(sms)
-// or
-arrayOfSitemapItems.forEach(item => sms.write(item))
-sms.end() // necessary to let it know you've got nothing else to write
+try {
+  await pipeline(
+    Readable.from(products()), // or an array, or a stream of items
+    sms,
+    createWriteStream('./sitemap-index.xml')
+  );
+  console.log('Ready to upload', files); // upload the files here
+} catch (err) {
+  console.error('Some files are missing or incomplete', err);
+  process.exitCode = 1;
+}
 ```
 
+Read or upload the files only after the awaited `pipeline()` resolves. If you write to the stream yourself, `end()` returns before the files are written.
+
+Give `pipeline()` one source for all the items, instead of calling `write()` for each item. `pipeline()` reads more items only when the files can keep up. A loop of `write()` calls puts every item in memory at once, unless you wait for `'drain'` each time `write()` returns `false`.
+
+To compress the files, put `createGzip()` before each write stream. Still return the write stream, not the gzip stream, so that `SitemapAndIndexStream` waits for the file:
+
+```js
+import { createWriteStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { SitemapAndIndexStream, SitemapStream } from 'sitemap';
+
+function* products() {
+  for (let id = 1; id <= 120_000; id++) yield { url: `/product/${id}` };
+}
+
+const files = ['./sitemap-index.xml.gz'];
+
+const sms = new SitemapAndIndexStream({
+  limit: 50000,
+  getSitemapStream: (i) => {
+    const path = `./sitemap-${i}.xml.gz`;
+    const sitemapStream = new SitemapStream({ hostname: 'https://example.com' });
+    const ws = createWriteStream(path);
+    // With pipeline(), a gzip failure also fails ws. With .pipe(), it doesn't.
+    pipeline(sitemapStream, createGzip(), ws).catch((err) => sms.destroy(err));
+    files.push(path);
+    return [new URL(path, 'https://example.com/').toString(), sitemapStream, ws];
+  },
+});
+
+try {
+  await pipeline(
+    Readable.from(products()),
+    sms,
+    createGzip(),
+    createWriteStream('./sitemap-index.xml.gz')
+  );
+  console.log('Ready to upload', files); // upload the files here
+} catch (err) {
+  console.error('Some files are missing or incomplete', err);
+  process.exitCode = 1;
+}
+```
+
+To read the items from a text file, see [SitemapAndIndexStream](./api.md#sitemapandindexstream).
+
 ### Options you can pass
+
+This example calls `write()` for each item. Do that only for a small number of items. For more, [use `pipeline()`](#control-each-step-with-streams).
 
 ```js
 import { SitemapStream, streamToPromise } from 'sitemap'

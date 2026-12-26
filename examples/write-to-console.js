@@ -1,5 +1,7 @@
 import { SitemapStream, streamToPromise } from 'sitemap';
 const sitemap = new SitemapStream({ hostname: 'http://example.com' });
+// Call write() like this only for a small number of items.
+// For more, use pipeline() as in write-to-file.js
 sitemap.write({ url: '/page-1/', changefreq: 'daily', priority: 0.3 });
 sitemap.write('/page-2');
 sitemap.end();
