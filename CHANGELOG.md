@@ -73,6 +73,9 @@
   Datetime form (#554). They used to drop a year, a year and month, a time
   without seconds, and fractional seconds that aren't three digits, and report
   each as an invalid date.
+- When converting a date to UTC would put the year outside 0000–9999, sitemap
+  and index writers keep the original valid timestamp and its offset (#576).
+  They previously wrote a signed six-digit year that the parsers rejected.
 - `sitemap --help` describes `--single-line-json` correctly: it prints one JSON
   array instead of one object per line. The README and `api.md` list the input
   formats that the CLI and `lineSeparatedURLsToSitemapOptions` accept (#311).

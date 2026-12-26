@@ -11,7 +11,7 @@ import {
   type StringObj,
 } from './types.js';
 import { element, otag, ctag } from './sitemap-xml.js';
-import { toError } from './utils.js';
+import { formatSitemapDate, toError } from './utils.js';
 import { getLinkHreflang } from './validation.js';
 
 function attrBuilder(conf: StringObj, keys: string | string[]): StringObj {
@@ -208,7 +208,7 @@ export function sitemapItemToXML(item: SitemapItem): string {
   });
 
   if (item.expires) {
-    parts.push(element(TagNames.expires, new Date(item.expires).toISOString()));
+    parts.push(element(TagNames.expires, formatSitemapDate(item.expires)));
   }
 
   if (item.androidLink) {
