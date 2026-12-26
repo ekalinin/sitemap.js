@@ -1,11 +1,7 @@
 // Checks that what SitemapStream and SitemapIndexStream write at
 // ErrorLevel.THROW is well-formed XML, and that the parsers read back the same
 // items, however the bytes are split. Runs the compiled code in dist/ on every
-// input in GROUPS. strict-xml.mjs shares no code with lib/ or sax. Run
-// `npm run build` first.
-//
-//   --code       check the code only
-//   --variants   check only that each broken variant fails
+// input in GROUPS. Run `npm run build` first.
 //
 // A new field goes in FIELDS, a new limit in the `sizes` group, and a new
 // option that reaches the XML in the `options` group. Describe a change that
@@ -18,6 +14,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 import { assertWellFormedWriterOutput } from './strict-xml.mjs';
 
 const ROOT = path.resolve(
@@ -157,7 +154,7 @@ const VARIANTS = [
   {
     name: 'the parser skips every link after an androidLink or ampLink',
     file: 'lib/sitemap-parser.js',
-    find: 'this.dontpushCurrentLink = false; // Reset flag for next link',
+    find: 'this.dontpushCurrentLink = false;',
     replace: '',
     group: 'fields',
     property: 'read-back',
@@ -686,6 +683,8 @@ const FIELDS = [
   values: [f.typical, ...f.values],
   takesAnyText: f.values.includes(HOSTILE),
 }));
+const TAGS_ONLY_READ = ['mobile:mobile'];
+
 const fieldNamed = (name) => FIELDS.find((f) => f.name === name);
 
 function addField(item, { element, field, beside }, value, inNewElement) {
@@ -897,6 +896,27 @@ const GROUPS = {
   },
 
   async fields(report, lib) {
+    const all = FIELDS.map((f) => withField(f, f.typical));
+    let xml = '';
+    try {
+      xml = String(await SITEMAP.write(lib, all));
+    } catch (err) {
+      report.notes.push(`looking for unlisted tags: ${err.message}`);
+    }
+    const missing = Object.values(lib.TagNames).filter(
+      (tag) =>
+        !TAGS_ONLY_READ.includes(tag) && !new RegExp(`<${tag}[ />]`).test(xml)
+    );
+    if (xml && missing.length) {
+      report.add(
+        'fields',
+        `unwritten tags ${missing}`,
+        new Violation(
+          'coverage',
+          'If the writer is right, add a field that writes them to FIELDS in tests/exhaustive/round-trip.mjs.'
+        )
+      );
+    }
     const usable = [];
     for (const f of FIELDS) {
       try {
@@ -1177,7 +1197,30 @@ const GROUPS = {
 
 const load = (dir) => import(pathToFileURL(path.join(dir, 'index.js')).href);
 
+function loadsModules(source) {
+  const visit = (node) =>
+    ts.isImportDeclaration(node) ||
+    (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined) ||
+    (ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword) ||
+    (ts.isIdentifier(node) &&
+      ['require', 'createRequire', 'getBuiltinModule'].includes(node.text)) ||
+    ts.forEachChild(node, visit) === true;
+  return visit(
+    ts.createSourceFile('judge.mjs', source, ts.ScriptTarget.Latest)
+  );
+}
+
 async function checkCode(lib) {
+  const judge = await fs.readFile(
+    new URL('strict-xml.mjs', import.meta.url),
+    'utf8'
+  );
+  if (loadsModules(judge)) {
+    throw new Error(
+      'strict-xml.mjs judges the XML that lib/ writes, so it must not import anything, or a bug shared with lib/ or sax would pass.'
+    );
+  }
   let code = 0;
   const seen = new Map(KNOWN_FINDINGS.map((f) => [f, []]));
   for (const [group, run] of Object.entries(GROUPS)) {

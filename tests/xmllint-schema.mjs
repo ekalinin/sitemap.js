@@ -1,11 +1,3 @@
-// Validates generated sitemap XML against the bundled XSD schema.
-//
-// This runs as a Node script rather than a shell one-liner so it works on
-// Windows as well as POSIX: the previous `if which xmllint; then ...; fi` form
-// is bash syntax and `which` is not a command on Windows, so it failed outright
-// on the Windows CI runners.
-//
-// Pass --skip-if-missing to exit 0 when xmllint is not installed.
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 

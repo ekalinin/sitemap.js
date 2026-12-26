@@ -18,7 +18,6 @@ import {
 } from './sitemap-parser.js';
 
 function isValidTagName(tagName: string): tagName is IndexTagNames {
-  // This only works because the enum name and value are the same
   return tagName in IndexTagNames;
 }
 
@@ -53,7 +52,6 @@ export class XMLToSitemapIndexStream extends SaxParserStream<IndexItem> {
   protected onCharData(tag: string, text: string): void {
     switch (tag) {
       case IndexTagNames.loc:
-        // Validate URL for security: prevents protocol injection, checks length limits
         {
           const errMsg = getURLError(text, 'Sitemap index URL');
           if (errMsg) {
@@ -64,7 +62,6 @@ export class XMLToSitemapIndexStream extends SaxParserStream<IndexItem> {
         }
         break;
       case IndexTagNames.lastmod:
-        // Validate date format for security and spec compliance
         if (!isValidISODate(text)) {
           this.report(
             'warn',
@@ -93,8 +90,6 @@ export class XMLToSitemapIndexStream extends SaxParserStream<IndexItem> {
 
   protected onCloseTag(tag: string): void {
     if (tag === IndexTagNames.sitemap) {
-      // Only emit items with valid URLs (non-empty after validation). Invalid
-      // ones were already reported and don't count toward maxEntries.
       if (this.currentItem.url) {
         this.emitEntry(this.currentItem);
       }
@@ -117,7 +112,6 @@ export class XMLToSitemapIndexStream extends SaxParserStream<IndexItem> {
   Readable.from(items).pipe(smis)
   console.log((await streamToPromise(smis)).toString())
   ```
-  @param {Readable} xml what to parse
   @param {number} maxEntries Maximum number of sitemap entries to parse (default: 50,000 per sitemaps.org spec).
     Values above 50,000 have no effect: the spec caps a sitemap index at 50,000 entries, and larger sets must be split.
     0 rejects on the first entry. Anything other than a non-negative integer or Infinity rejects immediately.
@@ -128,18 +122,13 @@ export async function parseSitemapIndex(
   maxEntries: number = LIMITS.MAX_SITEMAP_ITEM_LIMIT
 ): Promise<IndexItem[]> {
   if (!isValidMaxEntries(maxEntries)) {
-    // Release the source before rejecting; nothing else will read it
     xml.destroy();
     throw new Error(
       `maxEntries must be a non-negative integer or Infinity, got ${maxEntries}`
     );
   }
 
-  // The spec caps an index at 50,000 entries, so a larger maxEntries has no
-  // effect. The stream drops entries past this cap instead of pushing them.
   const cap = Math.min(maxEntries, LIMITS.MAX_SITEMAP_ITEM_LIMIT);
-  // Listening for the overflow also stops the parser logging it, since this
-  // rejection already reports it.
   return collectEntries(
     xml,
     new XMLToSitemapIndexStream({ maxEntries: cap }),

@@ -204,7 +204,6 @@ describe('XMLToSitemapItemStream', () => {
     <loc><![CDATA[invalid-url]]></loc>
   </url>
 </urlset>`;
-    // With THROW error level, invalid URLs should cause errors
     const stream = new XMLToSitemapItemStream({ level: ErrorLevel.THROW });
     const promise = pipeline(
       Readable.from(xml),
@@ -363,14 +362,13 @@ describe('XMLToSitemapItemStream filtering', () => {
   it('filters items during parsing using Transform stream', async () => {
     const sitemap: SitemapItem[] = [];
 
-    // Create a filter that only keeps URLs containing 'roosterteeth.com'
     const filterStream = new Transform({
       objectMode: true,
       transform(chunk: SitemapItem, encoding, callback): void {
         if (chunk.url.includes('roosterteeth.com')) {
           callback(undefined, chunk);
         } else {
-          callback(); // Skip this item
+          callback();
         }
       },
     });
@@ -390,7 +388,6 @@ describe('XMLToSitemapItemStream filtering', () => {
       })
     );
 
-    // Should only have items with 'roosterteeth.com' in the URL
     assert.ok(sitemap.length > 0);
     sitemap.forEach((item) => {
       assert.ok(item.url.includes('roosterteeth.com'));
@@ -400,14 +397,13 @@ describe('XMLToSitemapItemStream filtering', () => {
   it('deletes items matching exclusion criteria', async () => {
     const sitemap: SitemapItem[] = [];
 
-    // Create a filter that excludes URLs containing 'roosterteeth'
     const excludeFilter = new Transform({
       objectMode: true,
       transform(chunk: SitemapItem, encoding, callback): void {
         if (chunk.url.includes('roosterteeth')) {
-          callback(); // Drop this item
+          callback();
         } else {
-          callback(undefined, chunk); // Keep all others
+          callback(undefined, chunk);
         }
       },
     });
@@ -427,7 +423,6 @@ describe('XMLToSitemapItemStream filtering', () => {
       })
     );
 
-    // Should not have any items with 'roosterteeth' in the URL
     assert.ok(sitemap.length > 0);
     sitemap.forEach((item) => {
       assert.ok(!item.url.includes('roosterteeth'));
@@ -437,7 +432,6 @@ describe('XMLToSitemapItemStream filtering', () => {
   it('filters items based on priority', async () => {
     const sitemap: SitemapItem[] = [];
 
-    // Filter to only keep high-priority items
     const priorityFilter = new Transform({
       objectMode: true,
       transform(chunk: SitemapItem, encoding, callback): void {
@@ -464,7 +458,6 @@ describe('XMLToSitemapItemStream filtering', () => {
       })
     );
 
-    // All items should have priority >= 0.5
     sitemap.forEach((item) => {
       assert.notStrictEqual(item.priority, undefined);
       assert.ok(item.priority! >= 0.5);
@@ -479,7 +472,6 @@ describe('XMLToSitemapItemStream filtering', () => {
     const countingFilter = new Transform({
       objectMode: true,
       transform(chunk: SitemapItem, encoding, callback): void {
-        // Keep items with changefreq defined
         if (chunk.changefreq) {
           keptCount++;
           callback(undefined, chunk);
@@ -505,7 +497,6 @@ describe('XMLToSitemapItemStream filtering', () => {
       })
     );
 
-    // Should have processed all items from normalized sample
     assert.strictEqual(keptCount + droppedCount, normalizedSample.urls.length);
     assert.strictEqual(keptCount, sitemap.length);
     assert.ok(sitemap.length > 0);
@@ -514,7 +505,6 @@ describe('XMLToSitemapItemStream filtering', () => {
   it('chains multiple filters together', async () => {
     const sitemap: SitemapItem[] = [];
 
-    // First filter: only keep items with priority defined
     const priorityFilter = new Transform({
       objectMode: true,
       transform(chunk: SitemapItem, encoding, callback): void {
@@ -526,7 +516,6 @@ describe('XMLToSitemapItemStream filtering', () => {
       },
     });
 
-    // Second filter: only keep items with changefreq
     const changefreqFilter = new Transform({
       objectMode: true,
       transform(chunk: SitemapItem, encoding, callback): void {
@@ -554,7 +543,6 @@ describe('XMLToSitemapItemStream filtering', () => {
       })
     );
 
-    // All items should have both priority and changefreq
     sitemap.forEach((item) => {
       assert.notStrictEqual(item.priority, undefined);
       assert.ok(item.changefreq);

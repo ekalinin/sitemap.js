@@ -1,8 +1,3 @@
-// Runs every script in tests/exhaustive/ that checks the compiled code in
-// dist/, at the same time. Each tries every case within a bound, so together
-// they take about a minute. To run only some, name them:
-//
-//   node tests/exhaustive.mjs round-trip
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import path from 'node:path';
@@ -10,7 +5,6 @@ import path from 'node:path';
 const named = process.argv.slice(2);
 const CHECKS = named.length ? named : ['rotation', 'round-trip', 'serving'];
 
-// 2 means that a check found only the problems in its KNOWN_FINDINGS
 const PASSED = [0, 2];
 
 const HELP = {
