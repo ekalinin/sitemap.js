@@ -2153,6 +2153,7 @@ describe('sitemapAndIndex', () => {
             makeSitemap: () =>
               new SitemapStream({
                 errorHandler: () => {
+                  // eslint-disable-next-line @typescript-eslint/only-throw-error -- callers can throw any value
                   throw 'plain string';
                 },
               }),
