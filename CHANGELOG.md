@@ -61,6 +61,11 @@
 - `sitemap --help` describes `--single-line-json` correctly: it prints one JSON
   array instead of one object per line. The README and `api.md` list the input
   formats that the CLI and `lineSeparatedURLsToSitemapOptions` accept (#311).
+- `SitemapStream` and `SitemapIndexStream` write a CR in text, and a tab, LF or
+  CR in an attribute value, as a character reference. XML readers, including
+  `parseSitemap`, used to read a raw CR back as LF and a raw tab or line break
+  in an attribute as a space, so a caption or `gallery_loc:title` with line
+  breaks came back changed.
 - `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
   `SitemapStream` writes for an item's `expires`. They used to drop it and
   report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream
