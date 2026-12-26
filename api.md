@@ -171,6 +171,7 @@ createReadStream('./some/sitemap.xml')
 
 The parser enforces the sitemaps.org limits while it reads, so untrusted input can't exhaust memory:
 
+- It logs a warning when it drops valid content that a `SitemapItem` can't hold, such as a second `video:price` or the `media` of an `xhtml:link`. These warnings aren't added to `errors`.
 - After `maxEntries` `<url>` entries (default 50,000) it stops emitting items. The first time it drops an entry it records one error and emits `'maxEntriesExceeded'` with the cap. If nothing listens for that event, it logs the overflow through `logger` instead. `entryCount` counts every `<url>` seen, including dropped ones.
 - It keeps at most 100 errors (`LIMITS.MAX_PARSER_ERRORS`) in its `errors` array; `errorCount` holds the full count, and `error` is the first error, or `null`.
 

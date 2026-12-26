@@ -80,6 +80,13 @@
   that the sitemap schema doesn't define. `SitemapItem`, which `parseSitemap`
   returns, still uses the enum.
 
+- `parseSitemap`, `XMLToSitemapItemStream` and `sitemap --prepend` log a warning
+  when they drop valid content that a `SitemapItem` can't hold (#586): a repeated
+  `video:price` or `video:id`, a `video:id` type other than `url`, the `media` or
+  `type` of an `xhtml:link`, and all but the last alternate link without
+  `hreflang`. The warnings aren't parse errors, so nothing new fails at
+  `ErrorLevel.THROW`.
+
 ### Performance
 
 - `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
@@ -90,6 +97,10 @@
 
 ### Bug fixes
 
+- `parseSitemap` and `XMLToSitemapItemStream` keep the first `news:news` of a page
+  and ignore any other, with a warning. They used to join the text of both. They
+  also ignore an `xhtml:link` outside `<url>`, which used to move into the first
+  page (#586).
 - `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
   output back (#573). With `--single-line-json`, an empty sitemap now prints
   `[]` instead of `]` (#574).
