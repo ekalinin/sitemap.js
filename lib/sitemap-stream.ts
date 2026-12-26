@@ -185,19 +185,13 @@ export class SitemapStream extends Transform {
     this.hasHeadOutput = true;
     const { xmlns } = this;
     const head = getURLSetNs(xmlns, this.xslUrl);
-    this.undeclaredPrefixes = NAMESPACE_PREFIXES.filter(
-      (p) =>
-        !xmlns[p] && !xmlns.custom?.some((ns) => ns.startsWith(`xmlns:${p}=`))
-    );
+    this.undeclaredPrefixes = findUndeclaredPrefixes(xmlns);
     return head;
   }
 
   private declareMissingNamespaces(urlXML: string): string {
-    const missing = this.undeclaredPrefixes.filter((p) =>
-      hasTagWithPrefix(urlXML, p)
-    );
-    if (!missing.length) return urlXML;
-    const declarations = missing.map((p) => ` ${NAMESPACES[p]}`).join('');
+    const declarations = missingDeclarations(urlXML, this.undeclaredPrefixes);
+    if (!declarations) return urlXML;
     return `<url${declarations}${urlXML.slice('<url'.length)}`;
   }
 
@@ -222,7 +216,7 @@ export class SitemapStream extends Transform {
 
   private renderedXML({ smi, xml }: RenderedEntry): string {
     this.checked(smi);
-    return this.headIfFirst() + xml;
+    return this.headIfFirst() + this.declareMissingNamespaces(xml);
   }
 
   _transform(
@@ -252,11 +246,30 @@ export class SitemapStream extends Transform {
   }
 }
 
+function findUndeclaredPrefixes(xmlns: NSArgs) {
+  return NAMESPACE_PREFIXES.filter(
+    (p) =>
+      !xmlns[p] && !xmlns.custom?.some((ns) => ns.startsWith(`xmlns:${p}=`))
+  );
+}
+
+function missingDeclarations(
+  urlXML: string,
+  undeclared: ReturnType<typeof findUndeclaredPrefixes>
+): string {
+  return undeclared
+    .filter((p) => hasTagWithPrefix(urlXML, p))
+    .map((p) => ` ${NAMESPACES[p]}`)
+    .join('');
+}
+
 const ENTRY_METHODS = [
   'write',
   '_write',
   '_writev',
   '_transform',
+  '_construct',
+  'headXML',
   'itemXML',
 ] as const;
 
@@ -269,21 +282,24 @@ export function usesOwnEntryMethods(sitemap: SitemapStream): boolean {
   );
 }
 
-export function measureHead(sitemap: SitemapStream): number {
-  const { hasHeadOutput } = sitemap;
-  const head = sitemap['headXML']();
-  sitemap.hasHeadOutput = hasHeadOutput;
-  return Buffer.byteLength(head);
+export function measureHead({ xmlns, xslUrl }: SitemapStream): number {
+  try {
+    return Buffer.byteLength(getURLSetNs(xmlns, xslUrl));
+  } catch {
+    return 0;
+  }
 }
 
 export function renderAhead(
   sitemap: SitemapStream,
   item: SitemapItemLoose
-): RenderedEntry | undefined {
+): { chunk: RenderedEntry; bytes: number } | undefined {
   try {
     const smi = normalizeURL(item, sitemap.hostname, sitemap.lastmodDateOnly);
-    const xml = sitemap['declareMissingNamespaces'](sitemapItemToXML(smi));
-    return new RenderedEntry(smi, xml);
+    const xml = sitemapItemToXML(smi);
+    const undeclared = findUndeclaredPrefixes(sitemap.xmlns);
+    const bytes = Buffer.byteLength(xml + missingDeclarations(xml, undeclared));
+    return { chunk: new RenderedEntry(smi, xml), bytes };
   } catch {
     return undefined;
   }

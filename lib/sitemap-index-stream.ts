@@ -297,9 +297,7 @@ function measure(
   item: SitemapItemLoose
 ): MeasuredEntry {
   const rendered = rendersAhead ? renderAhead(sitemap, item) : undefined;
-  return rendered
-    ? { chunk: rendered, bytes: Buffer.byteLength(rendered.xml) }
-    : { chunk: item, bytes: 0 };
+  return rendered ?? { chunk: item, bytes: 0 };
 }
 
 /**
@@ -310,7 +308,8 @@ function measure(
  *
  * An item that is too large for any sitemap is written to its own sitemap with a
  * warning, or fails the stream at `ErrorLevel.THROW`. A stream that overrides
- * `itemXML`, `write`, `_write`, `_writev` or `_transform` is split only by `limit`.
+ * `itemXML`, `headXML`, `write`, `_write`, `_writev`, `_transform` or `_construct`
+ * is split only by `limit`.
  *
  * It waits for the target stream of the current sitemap file to finish before
  * moving on to the next if the target stream is returned by the `getSitemapStream`

@@ -38,6 +38,7 @@ import {
   ErrorLevel,
   type IndexItem,
   type SitemapItemLoose,
+  type NSArgs,
 } from '../dist/lib/types.js';
 
 const finished = promisify(finishedCallback);
@@ -2001,6 +2002,62 @@ describe('sitemapAndIndex', () => {
         sitemaps[0].toString(),
         /^<\?xml.*<urlset.*\/1<\/loc>.*\/extra<\/loc>/
       );
+    });
+
+    it('writes the header once when a subclass overrides headXML', async () => {
+      class PushedHead extends SitemapStream {
+        protected headXML(): string {
+          this.push(super.headXML());
+          return '';
+        }
+      }
+      const { sitemaps } = await writeEntriesToMemory(
+        ['https://example.com/1'],
+        { makeSitemap: () => new PushedHead() }
+      );
+      assert.strictEqual(sitemaps[0].toString().split('<urlset').length, 2);
+    });
+
+    it('declares namespaces that the header of an earlier entry leaves out', async () => {
+      const { sitemaps } = await writeEntriesToMemory(
+        [{ url: 'https://example.com/1', img: 'https://example.com/1.jpg' }],
+        {
+          makeSitemap: () => {
+            const sitemap = new SitemapStream({ xmlns: {} as NSArgs });
+            sitemap.write('https://example.com/home');
+            sitemap.xmlns = { image: true } as NSArgs;
+            return sitemap;
+          },
+        }
+      );
+      assert.match(sitemaps[0].toString(), /<url xmlns:image="[^"]+"><loc>/);
+    });
+
+    it('uses options that a sitemap sets in _construct', async () => {
+      class LateHostname extends SitemapStream {
+        _construct(callback: () => void): void {
+          setImmediate(() => {
+            this.hostname = 'https://example.com';
+            callback();
+          });
+        }
+      }
+      const { sitemaps } = await writeEntriesToMemory(['/a'], {
+        makeSitemap: () => new LateHostname(),
+      });
+      assert.match(sitemaps[0].toString(), /<loc>https:\/\/example.com\/a</);
+    });
+
+    it('closes the sitemap when its header is invalid', async () => {
+      const sitemap = new SitemapStream();
+      sitemap.xmlns = { custom: ['bad'] } as unknown as NSArgs;
+      await assert.rejects(
+        writeEntriesToMemory(['https://example.com/1'], {
+          makeSitemap: () => sitemap,
+        }),
+        /Invalid namespace format/
+      );
+      assert.ok(sitemap.destroyed);
     });
 
     it('calls getSitemapStream during the first write', () => {
