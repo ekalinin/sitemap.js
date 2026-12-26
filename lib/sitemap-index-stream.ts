@@ -173,7 +173,7 @@ export class SitemapIndexStream extends Transform {
       }
 
       this.push(otag(IndexTagNames.sitemap));
-      this.push(element(IndexTagNames.loc, url));
+      this.push(element(IndexTagNames.loc, new URL(url).toString()));
       if (lastmod) {
         this.push(element(IndexTagNames.lastmod, lastmod));
       }
