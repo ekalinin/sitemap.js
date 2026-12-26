@@ -18,6 +18,151 @@ import type { QualifiedTag } from 'sax';
 const pipeline = promisify(pipe);
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
 
+describe('valid content that a SitemapItem cannot hold', () => {
+  const NAMESPACES =
+    'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1" xmlns:xhtml="http://www.w3.org/1999/xhtml"';
+  const page = (path: string, content = ''): string =>
+    `<url><loc>https://example.com/${path}</loc>${content}</url>`;
+  const video = (content: string): string =>
+    page(
+      'a',
+      `<video:video><video:thumbnail_loc>https://example.com/t.png</video:thumbnail_loc><video:title>T</video:title><video:description>D</video:description>${content}</video:video>`
+    );
+  const news = (title: string): string =>
+    `<news:news><news:publication><news:name>N</news:name><news:language>en</news:language></news:publication><news:publication_date>2026-12-01</news:publication_date><news:title>${title}</news:title></news:news>`;
+  const link = (attrs: string): string =>
+    `<xhtml:link rel="alternate" href="https://example.com/x" ${attrs}/>`;
+
+  async function parse(
+    content: string,
+    opts: { level?: ErrorLevel; logger?: false } = {}
+  ): Promise<{ items: SitemapItem[]; logged: unknown[][] }> {
+    const logged: unknown[][] = [];
+    const items: SitemapItem[] = [];
+    const parser = new XMLToSitemapItemStream({
+      level: ErrorLevel.THROW,
+      logger: (...args) => logged.push(args),
+      ...opts,
+    });
+    await pipeline(
+      Readable.from([`<urlset ${NAMESPACES}>${content}</urlset>`]),
+      parser,
+      new Writable({
+        objectMode: true,
+        write(item: SitemapItem, _encoding, cb): void {
+          items.push(item);
+          cb();
+        },
+      })
+    );
+    assert.deepStrictEqual(parser.errors, []);
+    return { items, logged };
+  }
+
+  const PRICE = '<video:price currency="EUR">1.99</video:price>';
+  const ID = '<video:id type="url">https://example.com/v</video:id>';
+  const cases: [name: string, content: string, warnings: RegExp[]][] = [
+    ['a repeated video:price', video(PRICE + PRICE), [/video:price/]],
+    [
+      'three video:id elements',
+      video(ID + ID + ID),
+      [/more than one video:id/, /more than one video:id/],
+    ],
+    [
+      'the type of a video:id',
+      video('<video:id type="tms:program">EP1</video:id>'),
+      [/type "tms:program" of video:id/],
+    ],
+    [
+      'the media of an xhtml:link',
+      page('a', link('hreflang="de" media="print"')),
+      [/media attribute of xhtml:link/],
+    ],
+    [
+      'the type of an xhtml:link',
+      page('a', link('type="application/rss+xml"')),
+      [/type attribute of xhtml:link/],
+    ],
+    [
+      'a second alternate link without hreflang',
+      page('a', link('') + link('')),
+      [/more than one alternate xhtml:link without hreflang/],
+    ],
+    [
+      'a second news:news in a page',
+      page('a', news('Story 0') + news('Story 1')),
+      [/second news:news/],
+    ],
+    [
+      'an xhtml:link outside <url>',
+      link('hreflang="de"') + page('a'),
+      [/xhtml:link outside <url>/],
+    ],
+  ];
+
+  for (const [name, content, warnings] of cases) {
+    it(`logs a warning, not an error, for ${name}`, async () => {
+      const { items, logged } = await parse(content);
+      assert.strictEqual(items.length, 1);
+      assert.strictEqual(logged.length, warnings.length);
+      for (const [i, warning] of warnings.entries()) {
+        assert.strictEqual(logged[i][0], 'warn');
+        assert.match(String(logged[i][1]), warning);
+      }
+    });
+  }
+
+  it('logs nothing with logger: false or ErrorLevel.SILENT', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => undefined);
+    const content = cases.map(([, xml]) => xml).join('');
+    await parse(content, { logger: false });
+    const { logged } = await parse(content, { level: ErrorLevel.SILENT });
+    assert.deepStrictEqual(logged, []);
+    assert.strictEqual(warn.mock.callCount(), 0);
+  });
+
+  it('logs nothing when nothing is dropped', async () => {
+    const { logged } = await parse(
+      video(PRICE + ID) +
+        video(PRICE + ID) +
+        page('b', news('Story 0') + link('') + link('hreflang="de"')) +
+        page('c', news('Story 1') + link(''))
+    );
+    assert.deepStrictEqual(logged, []);
+  });
+
+  it('keeps the first news:news of each page and ignores the others', async () => {
+    const { items } = await parse(
+      page('a', news('Story 0') + news('Story 1')) + page('b', news('Story 2'))
+    );
+    assert.deepStrictEqual(
+      items.map((item) => item.news),
+      ['Story 0', 'Story 2'].map((title) => ({
+        publication: { name: 'N', language: 'en' },
+        publication_date: '2026-12-01',
+        title,
+      }))
+    );
+  });
+
+  it('keeps links outside <url> out of every page', async () => {
+    const outside = link('hreflang="de"') + link('');
+    const { items } = await parse(
+      outside + page('a') + outside + page('b', link('hreflang="fr"')) + outside
+    );
+    assert.deepStrictEqual(
+      items.map(({ links, androidLink }) => ({ links, androidLink })),
+      [
+        { links: [], androidLink: undefined },
+        {
+          links: [{ lang: 'fr', url: 'https://example.com/x' }],
+          androidLink: undefined,
+        },
+      ]
+    );
+  });
+});
+
 describe('parseSitemap', () => {
   it('parses xml into sitemap-items', async () => {
     const urls = await parseSitemap(

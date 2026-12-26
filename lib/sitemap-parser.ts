@@ -103,6 +103,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   private currentImage: Img = { ...imageTemplate };
   private currentLink: LinkItem = { ...linkTemplate };
   private dontpushCurrentLink = false;
+  private inUrl = false;
+  private hasNews = false;
+  private inRepeatedNews = false;
+  /** Tags already seen in the current video, of those it can hold one of */
+  private seenVideoTags = new Set<string>();
   private warn = (message: string): void => this.report('warn', message);
 
   constructor(opts = defaultStreamOpts) {
@@ -124,10 +129,34 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     tag: QualifiedTag,
     resolvedName = resolveTagName(tag)
   ): void {
+    if (resolvedName === TagNames.url) {
+      this.inUrl = true;
+    } else if (resolvedName === TagNames['news:news']) {
+      if (this.hasNews) {
+        this.inRepeatedNews = true;
+        this.warnDropped('a second news:news in a <url> is ignored');
+      }
+      this.hasNews = true;
+    } else if (
+      resolvedName === TagNames['video:price'] ||
+      resolvedName === TagNames['video:id']
+    ) {
+      if (this.seenVideoTags.has(resolvedName)) {
+        this.warnDropped(
+          `a video has more than one ${resolvedName}; only the last one is kept`
+        );
+      }
+      this.seenVideoTags.add(resolvedName);
+    }
     if (resolvedName.startsWith('news:') && !this.currentItem.news) {
       this.currentItem.news = newsTemplate();
     }
     if (resolvedName === 'xhtml:link') {
+      if (!this.inUrl) {
+        this.warnDropped('xhtml:link outside <url> is ignored');
+        this.dontpushCurrentLink = true;
+        return;
+      }
       const rel = getAttrValue(tag.attributes.rel);
       const href = getAttrValue(tag.attributes.href);
       const hreflang = getAttrValue(tag.attributes.hreflang);
@@ -146,6 +175,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         this.currentLink.lang = hreflang;
       } else if (rel === 'alternate') {
         this.dontpushCurrentLink = true;
+        if (this.currentItem.androidLink !== undefined) {
+          this.warnDropped(
+            'a <url> has more than one alternate xhtml:link without hreflang; only the last one is kept'
+          );
+        }
         this.currentItem.androidLink = href;
       } else if (rel === 'amphtml') {
         this.dontpushCurrentLink = true;
@@ -156,11 +190,24 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         this.err(
           `unhandled attr for xhtml:link ${JSON.stringify(tag.attributes)}`
         );
+        return;
+      }
+
+      for (const name of ['media', 'type']) {
+        if (getAttrValue(tag.attributes[name]) !== undefined) {
+          this.warnDropped(`the ${name} attribute of xhtml:link is dropped`);
+        }
       }
     }
   }
 
+  /** Logs content that is valid but has no place in a SitemapItem. Not an error. */
+  private warnDropped(message: string): void {
+    this.logger('warn', message);
+  }
+
   protected onCharData(tag: string, text: string): void {
+    if (this.inRepeatedNews) return;
     switch (tag) {
       case 'mobile:mobile':
         break;
@@ -243,7 +290,15 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   }
 
   protected onAttribute(currentTag: string, attr: QualifiedAttribute): void {
+    if (this.inRepeatedNews) return;
     const row = FIELDS_BY_TAG.get(currentTag);
+    if (
+      currentTag === TagNames['video:id'] &&
+      attr.name === 'type' &&
+      attr.value !== row?.writeOnlyAttrs?.type
+    ) {
+      this.warnDropped(`the type "${attr.value}" of video:id is dropped`);
+    }
     if (
       currentTag === TagNames.urlset ||
       currentTag === TagNames['xhtml:link'] ||
@@ -293,6 +348,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
       case TagNames.url:
         this.emitEntry(this.currentItem);
         this.currentItem = tagTemplate();
+        this.inUrl = false;
+        this.hasNews = false;
+        break;
+      case TagNames['news:news']:
+        this.inRepeatedNews = false;
         break;
       case TagNames['video:video']:
         if (this.currentItem.video.length < LIMITS.MAX_VIDEOS_PER_URL) {
@@ -304,6 +364,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           );
         }
         this.currentVideo = videoTemplate();
+        this.seenVideoTags.clear();
         break;
       case TagNames['image:image']:
         if (this.currentItem.img.length < LIMITS.MAX_IMAGES_PER_URL) {
