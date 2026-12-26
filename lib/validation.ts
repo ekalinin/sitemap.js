@@ -313,6 +313,22 @@ export function validatePath(path: string, paramName: string): void {
   }
 }
 
+export function validateDestinationDir(destinationDir: string): void {
+  if (!destinationDir || typeof destinationDir !== 'string') {
+    throw new InvalidPathError(
+      destinationDir,
+      'destinationDir must be a non-empty string'
+    );
+  }
+
+  if (destinationDir.includes('\0')) {
+    throw new InvalidPathError(
+      destinationDir,
+      'destinationDir contains null byte character'
+    );
+  }
+}
+
 /**
  * Validates that a public base path is safe for URL construction
  *

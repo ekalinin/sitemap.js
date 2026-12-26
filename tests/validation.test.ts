@@ -10,7 +10,13 @@ import {
   isValidISODate,
   isValidYesNo,
 } from '../dist/lib/validation.js';
-import { ErrorLevel, type LinkItem, type SitemapItem } from '../dist/index.js';
+import {
+  ErrorLevel,
+  InvalidPathError,
+  validatePath,
+  type LinkItem,
+  type SitemapItem,
+} from '../dist/index.js';
 
 const nonFinite = [NaN, Infinity, -Infinity];
 
@@ -44,6 +50,33 @@ describe('getLinkHreflang', () => {
         undefined,
         String(lang)
       );
+  });
+});
+
+describe('validatePath', () => {
+  const nonEmpty = /dir must be a non-empty string/;
+  const traversal = /dir contains path traversal sequence/;
+  for (const [kind, paths, message] of [
+    ['an empty or non-string path', ['', undefined, null, 42], nonEmpty],
+    ['an absolute path', ['/', '/tmp/a'], /dir must be a relative path/],
+    ['..', ['..', '../a', 'a/..', 'a/../b', 'a\\..\\b', 'v1..2'], traversal],
+    ['a null byte', ['\0', 'a\0b'], /dir contains null byte character/],
+  ] as const) {
+    it(`rejects ${kind}`, () => {
+      for (const path of paths) {
+        assert.throws(
+          () => validatePath(path as string, 'dir'),
+          (err) => err instanceof InvalidPathError && message.test(err.message),
+          JSON.stringify(path)
+        );
+      }
+    });
+  }
+
+  it('accepts a relative path', () => {
+    for (const path of ['.', './', 'a', './a/b c', '.hidden/a.b']) {
+      validatePath(path, 'dir');
+    }
   });
 });
 
