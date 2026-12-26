@@ -57,9 +57,9 @@ https://example.com/
 {"url":"https://example.com/news","changefreq":"daily"}
 ```
 
-Start each JSON object with `{` in the first column. Don't add blank lines or
-wrap the entries in a JSON array. If you already have an array, convert it to
-lines first, e.g. `jq -cr '.[]' entries.json | npx sitemap`.
+The CLI skips blank lines and trims whitespace around each entry. Write each
+JSON object on its own line. If you already have an array, convert it to lines
+first, e.g. `jq -cr '.[]' entries.json | npx sitemap`.
 
 `npx sitemap --parse sitemap.xml` writes one JSON object per line, so you can
 feed its output back into the CLI. Add `--single-line-json` to get one JSON

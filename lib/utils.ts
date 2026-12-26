@@ -189,9 +189,25 @@ export function lineSeparatedURLsToSitemapOptions(
   return pipeInto(
     new Transform({
       objectMode: true,
-      transform: (line, encoding, cb): void => {
+      transform: (raw: string, encoding, cb): void => {
+        const line = raw.trim();
+        if (!line) {
+          cb();
+          return;
+        }
+        if (isJSON === undefined && (line[0] === '[' || line[0] === '"')) {
+          cb(new Error(`Expected a URL or JSON object, got ${line}`));
+          return;
+        }
         if (isJSON || (isJSON === undefined && line[0] === '{')) {
-          cb(null, JSON.parse(line));
+          let item: unknown;
+          try {
+            item = JSON.parse(line);
+          } catch (err) {
+            cb(toError(err));
+            return;
+          }
+          cb(null, item);
         } else {
           cb(null, line);
         }

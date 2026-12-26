@@ -960,6 +960,30 @@ describe('utils', () => {
       assert.deepStrictEqual(drain[1], osampleURLs[1]);
     });
 
+    it('respects explicit input modes after trimming and skipping blanks', async () => {
+      const input = () => Readable.from(['\ufeff {"url":"/a"} \n\n  \t\n']);
+      assert.deepEqual(
+        await lineSeparatedURLsToSitemapOptions(input(), {
+          isJSON: true,
+        }).toArray(),
+        [{ url: '/a' }]
+      );
+
+      assert.deepEqual(
+        await lineSeparatedURLsToSitemapOptions(input(), {
+          isJSON: false,
+        }).toArray(),
+        ['{"url":"/a"}']
+      );
+    });
+
+    it('reports malformed JSON on the returned stream', async () => {
+      await assert.rejects(
+        lineSeparatedURLsToSitemapOptions(Readable.from(['  {bad}'])).toArray(),
+        SyntaxError
+      );
+    });
+
     it('fails with the error of a missing input file', async () => {
       await assert.rejects(
         lineSeparatedURLsToSitemapOptions(
