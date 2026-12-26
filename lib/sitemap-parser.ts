@@ -7,33 +7,38 @@ import {
 } from 'node:stream';
 import { TagNames } from './types.js';
 import type {
-  EnumYesNo,
   SitemapItem,
   VideoItem,
   Img,
   LinkItem,
   NewsItem,
+  StringObj,
   XMLToSitemapItemStreamOptions,
 } from './types.js';
 import {
   isValidChangeFreq,
-  isValidYesNo,
-  isAllowDeny,
-  isPriceType,
-  isResolution,
   isValidPriority,
-  isValidVideoDuration,
-  isValidVideoRating,
-  isValidVideoViewCount,
   isValidISODate,
   getURLError,
 } from './validation.js';
 import { LIMITS } from './constants.js';
 import {
+  IMAGE_FIELDS,
+  NEWS_FIELDS,
+  PUBLICATION_FIELDS,
+  VIDEO_FIELDS,
+} from './item-fields.js';
+import {
   SaxParserStream,
   collectEntries,
   resolveTagName,
 } from './sax-parser-stream.js';
+
+const FIELDS_BY_TAG = new Map(
+  [...VIDEO_FIELDS, ...IMAGE_FIELDS, ...PUBLICATION_FIELDS, ...NEWS_FIELDS].map(
+    (row) => [row.tag as string, row]
+  )
+);
 
 function isValidTagName(tagName: string): tagName is TagNames {
   return tagName in TagNames;
@@ -98,6 +103,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   private currentImage: Img = { ...imageTemplate };
   private currentLink: LinkItem = { ...linkTemplate };
   private dontpushCurrentLink = false;
+  private warn = (message: string): void => this.report('warn', message);
 
   constructor(opts = defaultStreamOpts) {
     super(opts, {
@@ -198,391 +204,88 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         }
         break;
       case TagNames.expires:
-        if (isValidISODate(text)) {
-          this.currentItem.expires = text;
-        } else {
-          this.report(
-            'warn',
-            `Invalid expires date format "${text}" - expected ISO 8601 format`
-          );
-        }
-        break;
-      case TagNames['video:thumbnail_loc']:
-        this.currentVideo.thumbnail_loc = text;
-        break;
-      case TagNames['video:tag']:
-        if (this.currentVideo.tag.length < LIMITS.MAX_TAGS_PER_VIDEO) {
-          this.currentVideo.tag.push(text);
-        } else {
-          this.report(
-            'warn',
-            `video has too many tags (max ${LIMITS.MAX_TAGS_PER_VIDEO})`
-          );
-        }
-        break;
-      case TagNames['video:duration']:
         {
-          const duration = parseInt(text, 10);
-          if (!isValidVideoDuration(duration)) {
-            this.report(
-              'warn',
-              `Invalid video duration "${text}" - must be between ${LIMITS.MIN_VIDEO_DURATION} and ${LIMITS.MAX_VIDEO_DURATION} seconds`
-            );
+          // toJSON() returns null for a date such as 2024-13-45.
+          const expires = isValidISODate(text) && new Date(text).toJSON();
+          if (expires && isValidISODate(expires)) {
+            this.currentItem.expires = expires;
           } else {
-            this.currentVideo.duration = duration;
-          }
-        }
-        break;
-      case TagNames['video:player_loc']:
-        this.currentVideo.player_loc = text;
-        break;
-      case TagNames['video:content_loc']:
-        this.currentVideo.content_loc = text;
-        break;
-      case TagNames['video:requires_subscription']:
-        if (this.isYesNo('requires_subscription', text)) {
-          this.currentVideo.requires_subscription = text;
-        }
-        break;
-      case TagNames['video:publication_date']:
-        if (isValidISODate(text)) {
-          this.currentVideo.publication_date = text;
-        } else {
-          this.report(
-            'warn',
-            `Invalid video publication_date format "${text}" - expected ISO 8601 format`
-          );
-        }
-        break;
-      case TagNames['video:id']:
-        this.currentVideo.id = text;
-        break;
-      case TagNames['video:restriction']:
-        this.currentVideo.restriction = text;
-        break;
-      case TagNames['video:view_count']:
-        {
-          const viewCount = parseInt(text, 10);
-          if (!isValidVideoViewCount(viewCount)) {
             this.report(
               'warn',
-              `Invalid video view_count "${text}" - must be a positive integer`
-            );
-          } else {
-            this.currentVideo.view_count = viewCount;
-          }
-        }
-        break;
-      case TagNames['video:uploader']:
-        this.currentVideo.uploader = text;
-        break;
-      case TagNames['video:family_friendly']:
-        if (this.isYesNo('family_friendly', text)) {
-          this.currentVideo.family_friendly = text;
-        }
-        break;
-      case TagNames['video:expiration_date']:
-        if (isValidISODate(text)) {
-          this.currentVideo.expiration_date = text;
-        } else {
-          this.report(
-            'warn',
-            `Invalid video expiration_date format "${text}" - expected ISO 8601 format`
-          );
-        }
-        break;
-      case TagNames['video:platform']:
-        this.currentVideo.platform = text;
-        break;
-      case TagNames['video:price']:
-        this.currentVideo.price = text;
-        break;
-      case TagNames['video:rating']:
-        {
-          const rating = parseFloat(text);
-          if (!isValidVideoRating(rating)) {
-            this.report(
-              'warn',
-              `Invalid video rating "${text}" - must be between ${LIMITS.MIN_VIDEO_RATING} and ${LIMITS.MAX_VIDEO_RATING}`
-            );
-          } else {
-            this.currentVideo.rating = rating;
-          }
-        }
-        break;
-      case TagNames['video:category']:
-        this.currentVideo.category = text;
-        break;
-      case TagNames['video:live']:
-        if (this.isYesNo('live', text)) {
-          this.currentVideo.live = text;
-        }
-        break;
-      case TagNames['video:gallery_loc']:
-        this.currentVideo.gallery_loc = text;
-        break;
-      case TagNames['image:loc']:
-        this.currentImage.url = text;
-        break;
-      case TagNames['image:geo_location']:
-        this.currentImage.geoLocation = text;
-        break;
-      case TagNames['image:license']:
-        this.currentImage.license = text;
-        break;
-      case TagNames['news:access']:
-        if (!this.currentItem.news) {
-          this.currentItem.news = newsTemplate();
-        }
-        if (text === 'Registration' || text === 'Subscription') {
-          this.currentItem.news.access = text;
-        } else {
-          this.report(
-            'warn',
-            `Invalid news:access value "${text}" - must be "Registration" or "Subscription"`
-          );
-        }
-        break;
-      case TagNames['news:genres']:
-        if (!this.currentItem.news) {
-          this.currentItem.news = newsTemplate();
-        }
-        this.currentItem.news.genres = text;
-        break;
-      case TagNames['news:publication_date']:
-        if (!this.currentItem.news) {
-          this.currentItem.news = newsTemplate();
-        }
-        if (isValidISODate(text)) {
-          this.currentItem.news.publication_date = text;
-        } else {
-          this.report(
-            'warn',
-            `Invalid news publication_date format "${text}" - expected ISO 8601 format`
-          );
-        }
-        break;
-      case TagNames['news:keywords']:
-        if (!this.currentItem.news) {
-          this.currentItem.news = newsTemplate();
-        }
-        this.currentItem.news.keywords = text;
-        break;
-      case TagNames['news:stock_tickers']:
-        if (!this.currentItem.news) {
-          this.currentItem.news = newsTemplate();
-        }
-        this.currentItem.news.stock_tickers = text;
-        break;
-      case TagNames['news:language']:
-        if (!this.currentItem.news) {
-          this.currentItem.news = newsTemplate();
-        }
-        this.currentItem.news.publication.language = text;
-        break;
-      case TagNames['video:title']:
-        if (
-          this.currentVideo.title.length + text.length <=
-          LIMITS.MAX_VIDEO_TITLE_LENGTH
-        ) {
-          this.currentVideo.title += text;
-        } else {
-          this.report(
-            'warn',
-            `video title exceeds max length of ${LIMITS.MAX_VIDEO_TITLE_LENGTH}`
-          );
-        }
-        break;
-      case TagNames['video:description']:
-        if (
-          this.currentVideo.description.length + text.length <=
-          LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH
-        ) {
-          this.currentVideo.description += text;
-        } else {
-          this.report(
-            'warn',
-            `video description exceeds max length of ${LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH}`
-          );
-        }
-        break;
-      case TagNames['news:name']:
-        if (!this.currentItem.news) {
-          this.currentItem.news = newsTemplate();
-        }
-        if (
-          this.currentItem.news.publication.name.length + text.length <=
-          LIMITS.MAX_NEWS_NAME_LENGTH
-        ) {
-          this.currentItem.news.publication.name += text;
-        } else {
-          this.report(
-            'warn',
-            `news name exceeds max length of ${LIMITS.MAX_NEWS_NAME_LENGTH}`
-          );
-        }
-        break;
-      case TagNames['news:title']:
-        if (!this.currentItem.news) {
-          this.currentItem.news = newsTemplate();
-        }
-        if (
-          this.currentItem.news.title.length + text.length <=
-          LIMITS.MAX_NEWS_TITLE_LENGTH
-        ) {
-          this.currentItem.news.title += text;
-        } else {
-          this.report(
-            'warn',
-            `news title exceeds max length of ${LIMITS.MAX_NEWS_TITLE_LENGTH}`
-          );
-        }
-        break;
-      case TagNames['image:caption']:
-        if (!this.currentImage.caption) {
-          this.currentImage.caption =
-            text.length <= LIMITS.MAX_IMAGE_CAPTION_LENGTH
-              ? text
-              : text.substring(0, LIMITS.MAX_IMAGE_CAPTION_LENGTH);
-          if (text.length > LIMITS.MAX_IMAGE_CAPTION_LENGTH) {
-            this.report(
-              'warn',
-              `image caption exceeds max length of ${LIMITS.MAX_IMAGE_CAPTION_LENGTH}`
+              `Invalid expires date format "${text}" - expected ISO 8601 format`
             );
           }
-        } else if (
-          this.currentImage.caption.length + text.length <=
-          LIMITS.MAX_IMAGE_CAPTION_LENGTH
-        ) {
-          this.currentImage.caption += text;
-        } else {
-          this.report(
-            'warn',
-            `image caption exceeds max length of ${LIMITS.MAX_IMAGE_CAPTION_LENGTH}`
-          );
         }
         break;
-      case TagNames['image:title']:
-        if (!this.currentImage.title) {
-          this.currentImage.title =
-            text.length <= LIMITS.MAX_IMAGE_TITLE_LENGTH
-              ? text
-              : text.substring(0, LIMITS.MAX_IMAGE_TITLE_LENGTH);
-          if (text.length > LIMITS.MAX_IMAGE_TITLE_LENGTH) {
-            this.report(
-              'warn',
-              `image title exceeds max length of ${LIMITS.MAX_IMAGE_TITLE_LENGTH}`
-            );
-          }
-        } else if (
-          this.currentImage.title.length + text.length <=
-          LIMITS.MAX_IMAGE_TITLE_LENGTH
-        ) {
-          this.currentImage.title += text;
-        } else {
-          this.report(
-            'warn',
-            `image title exceeds max length of ${LIMITS.MAX_IMAGE_TITLE_LENGTH}`
-          );
+      default: {
+        const row = FIELDS_BY_TAG.get(tag);
+        if (!row) {
+          this.logger('log', 'unhandled text for tag:', tag, `'${text}'`);
+          this.err(`unhandled text for tag: ${tag} '${text}'`);
+          break;
         }
-        break;
-
-      default:
-        this.logger('log', 'unhandled text for tag:', tag, `'${text}'`);
-
-        this.err(`unhandled text for tag: ${tag} '${text}'`);
-        break;
+        const target = this.targetFor(row.part);
+        const value = row.read(text, this.warn, target[row.key]);
+        if (value !== undefined) {
+          target[row.key] = value;
+        }
+      }
     }
   }
 
-  private isYesNo(field: string, value: string): value is EnumYesNo {
-    if (isValidYesNo(value)) {
-      return true;
-    }
-    this.report(
-      'warn',
-      `Invalid video ${field} "${value}" - expected yes or no`
-    );
-    return false;
+  private targetFor(
+    part: 'video' | 'image' | 'news' | 'publication'
+  ): StringObj {
+    if (part === 'video') return this.currentVideo;
+    if (part === 'image') return this.currentImage;
+    const news = (this.currentItem.news ??= newsTemplate());
+    return part === 'news' ? news : news.publication;
   }
 
   protected onAttribute(currentTag: string, attr: QualifiedAttribute): void {
-    switch (currentTag) {
-      case TagNames['urlset']:
-      case TagNames['xhtml:link']:
-      case TagNames['video:id']:
-        break;
-      case TagNames['video:restriction']:
-        if (attr.name === 'relationship' && isAllowDeny(attr.value)) {
-          this.currentVideo['restriction:relationship'] = attr.value;
-        } else {
-          this.logger('log', 'unhandled attr', currentTag, attr.name);
-          this.err(`unhandled attr: ${currentTag} ${attr.name}`);
-        }
+    const row = FIELDS_BY_TAG.get(currentTag);
+    if (
+      currentTag === TagNames.urlset ||
+      currentTag === TagNames['xhtml:link'] ||
+      row?.writeOnlyAttrs
+    ) {
+      return;
+    }
+    const known = row?.attrs?.find(({ name }) => name === attr.name);
+    let warned = false;
+    const warn = (message: string): void => {
+      warned = true;
+      this.warn(message);
+    };
+    const value = known?.read(attr.value, warn);
+    if (row && known && value !== undefined) {
+      this.targetFor(row.part)[known.key] = value;
+    } else if (!warned) {
+      this.unhandledAttr(currentTag, attr);
+    }
+  }
+
+  private unhandledAttr(
+    tag: string,
+    { name, value }: QualifiedAttribute
+  ): void {
+    switch (tag) {
+      case TagNames['video:platform']:
+        this.logger('log', 'unhandled attr for video:platform', name, value);
+        this.err(`unhandled attr: ${tag} ${name} ${value}`);
+        return;
+      case TagNames['video:gallery_loc']:
+        this.logger('log', 'unhandled attr for video:galler_loc', name);
         break;
       case TagNames['video:price']:
-        if (attr.name === 'type' && isPriceType(attr.value)) {
-          this.currentVideo['price:type'] = attr.value;
-        } else if (attr.name === 'currency') {
-          this.currentVideo['price:currency'] = attr.value;
-        } else if (attr.name === 'resolution' && isResolution(attr.value)) {
-          this.currentVideo['price:resolution'] = attr.value;
-        } else {
-          this.logger('log', 'unhandled attr for video:price', attr.name);
-          this.err(`unhandled attr: ${currentTag} ${attr.name}`);
-        }
-        break;
       case TagNames['video:player_loc']:
-        if (attr.name === 'autoplay') {
-          this.currentVideo['player_loc:autoplay'] = attr.value;
-        } else if (attr.name === 'allow_embed') {
-          const allowEmbed = attr.value.trim();
-          if (this.isYesNo('allow_embed', allowEmbed)) {
-            this.currentVideo['player_loc:allow_embed'] = allowEmbed;
-          }
-        } else {
-          this.logger('log', 'unhandled attr for video:player_loc', attr.name);
-
-          this.err(`unhandled attr: ${currentTag} ${attr.name}`);
-        }
-        break;
-      case TagNames['video:platform']:
-        if (attr.name === 'relationship' && isAllowDeny(attr.value)) {
-          this.currentVideo['platform:relationship'] = attr.value;
-        } else {
-          this.logger(
-            'log',
-            'unhandled attr for video:platform',
-            attr.name,
-            attr.value
-          );
-
-          this.err(`unhandled attr: ${currentTag} ${attr.name} ${attr.value}`);
-        }
-        break;
-      case TagNames['video:gallery_loc']:
-        if (attr.name === 'title') {
-          this.currentVideo['gallery_loc:title'] = attr.value;
-        } else {
-          this.logger('log', 'unhandled attr for video:galler_loc', attr.name);
-
-          this.err(`unhandled attr: ${currentTag} ${attr.name}`);
-        }
-        break;
       case TagNames['video:uploader']:
-        if (attr.name === 'info') {
-          this.currentVideo['uploader:info'] = attr.value;
-        } else {
-          this.logger('log', 'unhandled attr for video:uploader', attr.name);
-
-          this.err(`unhandled attr: ${currentTag} ${attr.name}`);
-        }
+        this.logger('log', `unhandled attr for ${tag}`, name);
         break;
       default:
-        this.logger('log', 'unhandled attr', currentTag, attr.name);
-
-        this.err(`unhandled attr: ${currentTag} ${attr.name}`);
+        this.logger('log', 'unhandled attr', tag, name);
     }
+    this.err(`unhandled attr: ${tag} ${name}`);
   }
 
   protected onCloseTag(tag: string): void {

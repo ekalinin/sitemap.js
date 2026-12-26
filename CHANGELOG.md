@@ -47,6 +47,27 @@
 - `sitemap --prepend` exits with code 1 if it can't read any URL from the
   existing file, such as one with a wrong namespace URI or a sitemap index.
 
+#### The validator, the normalizer, the writer and the parsers follow the same field rules
+
+- `SitemapStream` and `validateSMIOptions` throw the new `InvalidFieldSize`
+  error at `ErrorLevel.THROW`, and warn at `ErrorLevel.WARN`, for a field or list
+  over one of these limits. They used to accept it, and the parsers then dropped
+  or cut it.
+  - News title: 200 characters. News publication name: 256.
+  - Image caption and image title: 512 characters each.
+  - Text of any other video, image or news element: 65,536 characters.
+  - For each URL: 1,000 images, 100 videos and 100 alternate links.
+- `SitemapStream` writes `<video:duration>0</video:duration>` for a video with
+  `duration: 0`. It used to leave the element out.
+- `parseSitemap` and `XMLToSitemapItemStream` set `expires` on items that have
+  `<expires>`, in the form `2019-01-01T00:00:00.000Z`. They used to leave it out
+  and report it as unhandled, which failed the stream at `ErrorLevel.THROW` on the
+  library's own output. Code that compares whole items now sees this property.
+- They report an `<expires>` that isn't a real date in ISO 8601 format as
+  invalid, and leave it out. They used to report it as unhandled.
+- `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
+  the value `undefined` if it isn't set. It used to leave the key out.
+
 ### Features
 
 - `renderSitemap`, `writeSitemap` and `serveSitemap` generate a sitemap as a
@@ -92,11 +113,8 @@
   namespace instead of by prefix (#533). A sitemap that used another prefix,
   such as `<ns0:loc>`, parsed to an empty list. If `<image>` declared the image
   namespace as its default, its `<loc>` replaced the page URL.
-- `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
-  `SitemapStream` writes for an item's `expires`. They used to drop it and
-  report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream
-  failed on the library's own output. An `<expires>` that is not an ISO 8601
-  date is reported like an invalid `<lastmod>`.
+- `player_loc:allow_embed` accepts `true` and `false`, which `SitemapStream`
+  writes as `yes` and `no`. A boolean used to fail the stream.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.
@@ -129,6 +147,16 @@
 - `xmlLint` rejects with the error of a stream that fails, such as a missing
   file. It used to crash the process. If `sitemap --validate` can't read the
   file, it prints the error on one line, and the exit code changes from 1 to 2.
+- `sitemap --validate` prints which schema could not be downloaded and exits with
+  code 2. It used to call the sitemap invalid and exit with code 1. `xmlLint`
+  rejects with `[error]` alone in that case, instead of `[error, stderr]`. If
+  a Google schema or `xhtml1-strict.xsd` returns an HTTP error, a sitemap that
+  is valid without it still passes. Other failures, such as a missing `xml.xsd`,
+  a web page in place of a schema, or a dropped connection, stop every sitemap
+  from passing.
+- `sitemap --validate` and `xmlLint` work if the path of the installed package
+  contains `#`, `?` or a percent escape such as `%41`. They used to reject every
+  sitemap.
 - `streamToPromise` rejects with `ERR_STREAM_PREMATURE_CLOSE` if the stream is
   destroyed before it ends. It used to never settle.
 - Stream constructors no longer change the options object that they are given,
