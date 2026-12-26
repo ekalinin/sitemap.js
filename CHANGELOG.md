@@ -54,6 +54,10 @@
   iterable of entries, split at 45,000 entries or 50 MB, and write an index when
   one is needed. If the entries fail partway, existing files stay unchanged. The
   stream classes and `simpleSitemapAndIndex` work as before.
+- `SitemapItemLoose` accepts `changefreq` as a string, such as `'daily'`, as
+  well as an `EnumChangefreq` member (#379). TypeScript still rejects a value
+  that the sitemap schema doesn't define. `SitemapItem`, which `parseSitemap`
+  returns, still uses the enum.
 
 ### Performance
 

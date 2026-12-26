@@ -14,7 +14,6 @@ import { closetag, SitemapStream } from './sitemap-stream.js';
 import type {
   RenderSitemapOptions,
   SitemapEntry,
-  SitemapItemLoose,
   SitemapOptions,
   SplitSitemapOptions,
   WriteSitemapOptions,
@@ -48,7 +47,7 @@ class SitemapRenderer extends SitemapStream {
 
   render(entry: SitemapEntry): string {
     validateEntry(entry);
-    return this.itemXML(entry as string | SitemapItemLoose);
+    return this.itemXML(entry);
   }
 }
 
