@@ -80,6 +80,17 @@
   It used to ignore `media`. It also fails if a link has `media` and a `lang`
   that isn't a string, where it used to drop the link with a warning.
 
+#### `simpleSitemapAndIndex` writes to any `destinationDir`
+
+- `destinationDir` can be an absolute path, contain `..`, or name a folder such
+  as `v1..2` (#478). Each of these used to throw `InvalidPathError`.
+- **If your app passes untrusted input to `destinationDir`, validate it first.**
+  The library no longer rejects absolute or `..` paths, so such input can now
+  write sitemap files to any folder that the process can write to. `api.md`
+  shows how to check a path against a base folder.
+- An empty value, a value that isn't a string, and a null byte still throw
+  `InvalidPathError`. `validatePath()` and `publicBasePath` work as before.
+
 ### Features
 
 - An item in `links` can have `media`, such as

@@ -15,7 +15,7 @@ import type { SitemapItemLoose, Logger } from './types.js';
 import { URL } from 'node:url';
 import {
   validateURL,
-  validatePath,
+  validateDestinationDir,
   validateLimit,
   validatePublicBasePath,
   validateXSLUrl,
@@ -41,8 +41,11 @@ export interface SimpleSitemapAndIndexOptions {
    */
   sourceData: SitemapItemLoose[] | string | Readable | string[];
   /**
-   * Where to write the sitemaps and index
-   * Must be a relative path without path traversal sequences
+   * Where to write the sitemaps and index: an absolute path, or a path relative
+   * to the working directory. Created if it doesn't exist.
+   *
+   * Security: this path is trusted, so absolute paths and `..` are allowed. If
+   * any part of it comes from untrusted input, validate it before the call.
    */
   destinationDir: string;
   /**
@@ -79,7 +82,8 @@ export interface SimpleSitemapAndIndexOptions {
  *
  * @returns A promise that resolves when all sitemaps and the index are written
  * @throws {InvalidHostnameError} If hostname or sitemapHostname is invalid
- * @throws {InvalidPathError} If destinationDir contains path traversal
+ * @throws {InvalidPathError} If destinationDir is empty, isn't a string, or
+ * contains a null byte
  * @throws {InvalidPublicBasePathError} If publicBasePath is invalid
  * @throws {InvalidLimitError} If limit is out of range
  * @throws {InvalidXSLUrlError} If xslUrl is invalid
@@ -98,7 +102,7 @@ export const simpleSitemapAndIndex = async ({
 }: SimpleSitemapAndIndexOptions): Promise<void> => {
   validateURL(hostname, 'hostname');
   validateURL(sitemapHostname, 'sitemapHostname');
-  validatePath(destinationDir, 'destinationDir');
+  validateDestinationDir(destinationDir);
   validateLimit(limit);
   validatePublicBasePath(publicBasePath);
   if (xslUrl) {
@@ -106,7 +110,7 @@ export const simpleSitemapAndIndex = async ({
   }
 
   try {
-    await promises.mkdir(destinationDir, { recursive: true });
+    await promises.mkdir(resolve(destinationDir), { recursive: true });
   } catch (err) {
     throw new Error(
       `Failed to create destination directory "${destinationDir}": ${errorMessage(err)}`,
