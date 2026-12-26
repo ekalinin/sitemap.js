@@ -123,7 +123,7 @@ class SitemapSplitter {
 
   async *nextSitemap(): AsyncGenerator<string, void, undefined> {
     await (this.opening ??= this.open());
-    const sitemap = this.newsCounts.push(0) - 1;
+    const position = this.newsCounts.push(0) - 1;
     let chunk = this.renderer.head;
     let bytes = Buffer.byteLength(chunk) + closetag.length;
     for (let entries = 0; this.pending !== undefined; entries++) {
@@ -136,7 +136,7 @@ class SitemapSplitter {
       chunk += xml;
       this.count++;
       if (hasNews) {
-        this.newsCounts[sitemap]++;
+        this.newsCounts[position]++;
       }
       if (chunk.length >= GZIP_INPUT_CHUNK_LENGTH) {
         yield chunk;
