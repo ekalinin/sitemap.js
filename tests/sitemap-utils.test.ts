@@ -119,7 +119,7 @@ describe('utils', () => {
         function () {
           validateSMIOptions(
             {
-              url: '/',
+              url: 'https://example.com/',
               // @ts-expect-error testing bad option
               changefreq: 'allllways',
             },
@@ -134,7 +134,7 @@ describe('utils', () => {
       assert.throws(
         function () {
           validateSMIOptions(
-            { ...itemTemplate, url: '/', priority: 1.1 },
+            { ...itemTemplate, url: 'https://example.com/', priority: 1.1 },
             ErrorLevel.THROW
           ).toString();
         },

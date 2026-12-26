@@ -164,27 +164,32 @@ class Disk {
   inside(p, dir) {
     return p === dir || p.startsWith(dir + path.sep);
   }
+
   mkdir(dir) {
     for (let d = dir; !this.dirs.has(d); d = path.dirname(d)) this.dirs.add(d);
   }
+
   mkdtemp(prefix) {
     if (!this.dirs.has(path.dirname(prefix))) throw systemError('ENOENT');
     const dir = `${prefix}${this.temporary++}`;
     this.dirs.add(dir);
     return dir;
   }
+
   create(p) {
     if (!this.dirs.has(path.dirname(p))) throw systemError('ENOENT');
     const file = { data: '' };
     this.files.set(p, file);
     return file;
   }
+
   rename(from, to) {
     const file = this.files.get(from);
     if (!file || !this.dirs.has(path.dirname(to))) throw systemError('ENOENT');
     this.files.delete(from);
     this.files.set(to, file);
   }
+
   remove(target) {
     for (const p of [...this.files.keys()]) {
       if (this.inside(p, target)) this.files.delete(p);
@@ -289,6 +294,7 @@ class World {
         controller.abort(new DOMException('timed out', 'TimeoutError'));
       return controller.signal;
     };
+
     this.handler = lib.serveSitemap({
       hostname: 'https://example.com',
       limit: 1,

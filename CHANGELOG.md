@@ -36,6 +36,23 @@
 - `SitemapStream` and `SitemapIndexStream` throw `InvalidXSLUrlError` if
   `xslUrl` has a character that XML doesn't allow, for the same reason.
 
+#### `SitemapStream` reports more values that the sitemap schemas reject
+
+- `SitemapStream` and `validateSMIOptions()` throw at `ErrorLevel.THROW`, and
+  warn at `ErrorLevel.WARN`, for:
+  - a video `duration` or `view_count` that isn't a whole number in plain
+    digits, such as `1.5` or `1e21`
+  - a video or news `publication_date`, or a video `expiration_date`, that isn't
+    a real W3C date, such as `yesterday` or `2026-02-30` (`InvalidDate`)
+  - a video `platform` without `platform:relationship`
+    (`InvalidVideoPlatformRelationship`)
+  - a malformed `lang` or `hreflang`, such as `en_US`
+  - a page `url` that isn't `http` or `https`, or isn't 12 to 2,048 characters
+    long after escaping (`InvalidURLError`)
+
+  They used to be written without a message. The output at `WARN` is the same as
+  before.
+
 #### The parsers match elements by namespace
 
 - `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element

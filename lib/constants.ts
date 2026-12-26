@@ -16,6 +16,7 @@
  * @see https://developers.google.com/search/docs/advanced/sitemaps/build-sitemap
  */
 export const LIMITS = {
+  MIN_URL_LENGTH: 12,
   MAX_URL_LENGTH: 2048,
   URL_PROTOCOL_REGEX: /^https?:\/\//i,
 
