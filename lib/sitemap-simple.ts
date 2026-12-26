@@ -51,7 +51,9 @@ export interface SimpleSitemapAndIndexOptions {
    */
   publicBasePath?: string;
   /**
-   * How many URLs to write before switching to a new file
+   * How many URLs to write before switching to a new file.
+   * A new file is also started before the uncompressed XML exceeds 50 MB
+   * (52,428,800 UTF-8 bytes), whichever comes first.
    * Must be between 1 and 50,000 per sitemaps.org spec
    * @default 45000
    */
@@ -75,7 +77,8 @@ export interface SimpleSitemapAndIndexOptions {
 
 /**
  * A simpler interface for creating sitemaps and indexes.
- * Automatically handles splitting large datasets into multiple sitemap files.
+ * Automatically splits large datasets into multiple sitemap files when either
+ * the URL `limit` or the 50 MB (52,428,800 uncompressed UTF-8 bytes) limit is reached.
  *
  * @returns A promise that resolves when all sitemaps and the index are written
  * @throws {InvalidHostnameError} If hostname or sitemapHostname is invalid

@@ -54,6 +54,13 @@
 
 ### Bug fixes
 
+- `SitemapAndIndexStream`, `simpleSitemapAndIndex` and `sitemap --index` now
+  start a new sitemap before the current one exceeds 50 MB (52,428,800
+  uncompressed UTF-8 bytes), in addition to the URL `limit` (#327). Sitemaps
+  with many localized links, images or videos used to exceed the sitemaps.org
+  50 MB limit when fewer than `limit` URLs were written. An entry that cannot
+  fit in any sitemap on its own is written to its own sitemap with a warning,
+  or fails the stream at `ErrorLevel.THROW`.
 - `parseSitemap`, `parseSitemapIndex` and the parser streams read every W3C
   Datetime form (#554). They used to drop a year, a year and month, a time
   without seconds, and fractional seconds that aren't three digits, and report
