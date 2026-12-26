@@ -79,6 +79,22 @@
 - `normalizeURL` returns the key `player_loc:allow_embed` for every video, with
   the value `undefined` if it isn't set. It used to leave the key out.
 
+#### Every URL is escaped and completed
+
+- `SitemapStream` and `normalizeURL` escape `ampLink`, `androidLink`, an image
+  `license`, and a video's `thumbnail_loc`, `content_loc`, `player_loc`,
+  `gallery_loc` and `uploader:info` the way they escape a page `url`, and
+  complete a relative path in them when `hostname` is set. They used to write
+  them unchanged. With `hostname`, any text that isn't an absolute URL counts as
+  a path, such as `cdn.example.com/a.jpg`. A value that can't be read as a URL is
+  still written unchanged, as is a relative path without `hostname` (#580).
+- `SitemapIndexStream` and `SitemapAndIndexStream` write each sitemap URL in the
+  same form. `https://www.example.com/ümlat a.xml` in an index is now
+  `https://www.example.com/%C3%BCmlat%20a.xml`, and `https://example.com` is
+  `https://example.com/`. The limit of 2,048 characters applies to the
+  escaped URL too. An index URL that grows past it is invalid: the stream skips
+  it with a warning, or fails at `ErrorLevel.THROW`.
+
 #### Alternate links can have `media` instead of a language
 
 - In the `LinkItem` type, `lang` is optional (#127). TypeScript code that reads
