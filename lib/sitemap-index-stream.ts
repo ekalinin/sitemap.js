@@ -80,6 +80,24 @@ export interface SitemapIndexStreamOptions extends TransformOptions {
 }
 const defaultStreamOpts: SitemapIndexStreamOptions = {};
 
+function resolveSitemapURL(url: string, hostname?: string): string {
+  const resolved = hostname
+    ? (URL.parse(url, hostname)?.toString() ?? url)
+    : url;
+  try {
+    validateURL(resolved, 'Sitemap index URL');
+    const escaped = escapeURL(resolved);
+    if (escaped !== resolved) {
+      validateURL(escaped, 'Sitemap index URL');
+    }
+    return escaped;
+  } catch (error) {
+    throw new Error(`Invalid URL in sitemap index: ${errorMessage(error)}`, {
+      cause: error,
+    });
+  }
+}
+
 /**
  * `SitemapIndexStream` is a Transform stream that takes `IndexItem`s or sitemap URL strings and outputs a stream of sitemap index XML.
  *
@@ -187,27 +205,13 @@ export class SitemapIndexStream extends Transform {
         return;
       }
 
-      if (this.hostname) {
-        url = URL.parse(url, this.hostname)?.toString() ?? url;
-      }
-
       try {
-        validateURL(url, 'Sitemap index URL');
-        const escaped = escapeURL(url);
-        if (escaped !== url) {
-          validateURL(escaped, 'Sitemap index URL');
-          url = escaped;
-        }
+        url = resolveSitemapURL(url, this.hostname);
       } catch (error) {
-        const validationMsg =
-          error instanceof Error ? error.message : String(error);
-        const err = new Error(`Invalid URL in sitemap index: ${validationMsg}`);
         if (this.level === ErrorLevel.THROW) {
-          callback(err);
-          return;
-        } else {
-          this.warn(err.message);
+          throw error;
         }
+        this.warn(errorMessage(error));
         callback();
         return;
       }
@@ -275,10 +279,11 @@ export class SitemapIndexStream extends Transform {
  * `createGzip()`, connect them with `pipeline()` from `node:stream` rather than
  * `pipe()`, so a failure in any of them also fails the WriteStream.
  *
- * The index item is checked only after this callback returns. If it is
- * rejected, the returned streams are destroyed, but a file the callback has
- * already created stays on disk, so validate the URL (for example with
- * `validateURL`) before opening the file.
+ * The index item is checked only after this callback returns. If its URL is
+ * invalid, the stream fails at every `ErrorLevel`, because the sitemap would be
+ * missing from the index. The returned streams are destroyed, but a file the
+ * callback has already created stays on disk, so validate the URL (for example
+ * with `validateURL`) before opening the file.
  *
  * @example
  * ```typescript
@@ -608,6 +613,15 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
         'getSitemapStream must return a WriteStream or undefined as the third element'
       );
     }
+
+    // The index can skip a bad URL, but here that would lose a whole sitemap
+    const url = typeof idxItem === 'string' ? idxItem : idxItem.url;
+    if (!url || typeof url !== 'string') {
+      throw new Error(
+        'getSitemapStream must return an index item with a non-empty URL string as the first element'
+      );
+    }
+    resolveSitemapURL(url, this.hostname);
 
     let indexItemError: Error | null | undefined;
     super._transform(idxItem, encoding, (err) => {

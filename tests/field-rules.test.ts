@@ -332,6 +332,24 @@ describe('values that the schemas allow', () => {
     assert.strictEqual(await write(item), xml);
   });
 
+  it('leave out an empty price, platform, or restriction with an invalid attribute', async () => {
+    for (const extra of [
+      { price: '', 'price:type': 'own' },
+      { price: '', 'price:currency': 'usd' },
+      { price: '', 'price:resolution': '4K' },
+      { price: '', 'price:type': 'rent', 'price:currency': 'usd' },
+      { platform: '', 'platform:relationship': 'maybe' },
+      { restriction: '', 'restriction:relationship': 'maybe' },
+    ]) {
+      const item = withVideo(extra as unknown as Partial<VideoItemLoose>);
+      assert.doesNotMatch(
+        await write(item, ErrorLevel.WARN),
+        /<video:(price|platform|restriction)/,
+        JSON.stringify(extra)
+      );
+    }
+  });
+
   it('leave out an empty price, platform, or restriction without attributes', async () => {
     const empty = { price: '', platform: '', restriction: '' };
     assert.doesNotMatch(

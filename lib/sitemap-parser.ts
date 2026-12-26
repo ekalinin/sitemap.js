@@ -110,6 +110,8 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   private ignoringNews = false;
   /** Tags already seen in the current video, of those it can hold one of */
   private seenVideoTags = new Set<string>();
+  /** The current video before a repeated video:price, which may be empty */
+  private earlierVideo?: VideoItem;
   private warn = (message: string): void => this.report('warn', message);
 
   constructor(opts = defaultStreamOpts) {
@@ -125,6 +127,16 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
    */
   get urlCount(): number {
     return this.entryCount;
+  }
+
+  protected beforeAttributes(tag: string): void {
+    if (tag === TagNames['video:price'] && this.seenVideoTags.has(tag)) {
+      this.earlierVideo = { ...this.currentVideo };
+      delete this.currentVideo.price;
+      delete this.currentVideo['price:currency'];
+      delete this.currentVideo['price:type'];
+      delete this.currentVideo['price:resolution'];
+    }
   }
 
   protected onOpenTag(
@@ -149,7 +161,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     ) {
       if (this.seenVideoTags.has(resolvedName)) {
         this.warnDropped(
-          `a video has more than one ${resolvedName}; only the last one is kept`
+          `a video has more than one ${resolvedName}; only the last one that isn't empty is kept`
         );
       }
       this.seenVideoTags.add(resolvedName);
@@ -373,6 +385,12 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         break;
       case TagNames['news:news']:
         this.ignoringNews = false;
+        break;
+      case TagNames['video:price']:
+        if (this.earlierVideo?.price && !this.currentVideo.price) {
+          this.currentVideo = this.earlierVideo;
+        }
+        this.earlierVideo = undefined;
         break;
       case TagNames['video:video']:
         if (this.currentItem.video.length < LIMITS.MAX_VIDEOS_PER_URL) {

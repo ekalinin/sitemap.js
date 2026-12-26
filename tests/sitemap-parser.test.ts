@@ -116,6 +116,43 @@ describe('valid content that a SitemapItem cannot hold', () => {
     });
   }
 
+  const lastPrices: [string, string, object][] = [
+    [
+      'has fewer attributes',
+      '<video:price currency="EUR" type="rent" resolution="HD">1.99</video:price><video:price currency="USD">2.99</video:price>',
+      { price: '2.99', 'price:currency': 'USD' },
+    ],
+    [
+      'is empty',
+      '<video:price currency="EUR">1.99</video:price><video:price type="purchase"/>',
+      { price: '1.99', 'price:currency': 'EUR' },
+    ],
+    [
+      'and the earlier one are empty',
+      '<video:price currency="EUR" type="rent"/><video:price type="purchase"/>',
+      { price: '', 'price:type': 'purchase' },
+    ],
+  ];
+  for (const [name, prices, expected] of lastPrices) {
+    it(`doesn't mix video:price elements when the last one ${name}`, async () => {
+      const { items } = await parse(video(prices));
+      const kept = Object.entries(items[0].video[0]).filter(([key]) =>
+        key.startsWith('price')
+      );
+      assert.deepStrictEqual(Object.fromEntries(kept), expected);
+    });
+  }
+
+  it('restores a price only in its own video', async () => {
+    const { items } = await parse(
+      video(PRICE + '<video:price/>') +
+        video('<video:price/>').replace('>T<', '>Second<')
+    );
+    assert.strictEqual(items[0].video[0].price, '1.99');
+    assert.strictEqual(items[1].video[0].title, 'Second');
+    assert.strictEqual(items[1].video[0].price, undefined);
+  });
+
   it('logs nothing with logger: false or ErrorLevel.SILENT', async (t) => {
     const warn = t.mock.method(console, 'warn', () => undefined);
     const content = cases.map(([, xml]) => xml).join('');

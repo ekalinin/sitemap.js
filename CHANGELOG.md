@@ -108,8 +108,15 @@
   same form. `https://www.example.com/ümlat a.xml` in an index is now
   `https://www.example.com/%C3%BCmlat%20a.xml`, and `https://example.com` is
   `https://example.com/`. The limit of 2,048 characters applies to the
-  escaped URL too. An index URL that grows past it is invalid: the stream skips
-  it with a warning, or fails at `ErrorLevel.THROW`.
+  escaped URL too. An index URL that grows past it is invalid:
+  `SitemapIndexStream` skips it with a warning, or fails at `ErrorLevel.THROW`.
+
+#### `SitemapAndIndexStream` fails if it can't list a sitemap
+
+- If `getSitemapStream` returns an invalid sitemap URL, the stream fails at
+  every `ErrorLevel`. At `ErrorLevel.WARN` (the default) and
+  `ErrorLevel.SILENT`, it used to write the sitemap and leave it out of the
+  index. A path without a `hostname` is one such URL.
 
 #### Alternate links can have `media` instead of a language
 
@@ -184,6 +191,10 @@
   and ignore any other, with a warning. They used to join the text of both. They
   also ignore a `news:news` or `xhtml:link` outside `<url>`, which used to move
   into the next page (#586).
+- `parseSitemap` and `XMLToSitemapItemStream` don't mix several `video:price`
+  elements of a video. They keep the last one that has a price, or the last one
+  if all are empty. They used to fill in what it left out, such as `type`, from
+  an earlier one, which gave a price that isn't in the sitemap.
 - `SitemapAndIndexStream`, `simpleSitemapAndIndex` and `sitemap --index` now
   start a new sitemap before the current one exceeds 50 MB (52,428,800
   uncompressed UTF-8 bytes), in addition to the URL `limit` (#327). Sitemaps
@@ -295,9 +306,9 @@
   `stock_tickers` accepts letters and digits of any script, as `\w` does in the
   news schema. As in the schema, `_` isn't one of them, so a ticker with `_` is
   now reported. An empty `price`, `platform` or `restriction` with an attribute
-  is written, and the parsers read it back. A price without a `price:type` is
-  still an error, so an empty one that has only a currency is now reported when
-  you parse a sitemap and write it again.
+  is written if all its attributes are valid, and the parsers read it back. A
+  price without a `price:type` is still an error, so an empty one that has only
+  a currency is now reported when you parse a sitemap and write it again.
 
 ## 10.0.0 - 2026-10-19
 
