@@ -16,7 +16,7 @@ import {
   VIDEO_FIELDS,
 } from './item-fields.js';
 import { element, otag, ctag, text } from './sitemap-xml.js';
-import { toError } from './utils.js';
+import { formatSitemapDate, toError } from './utils.js';
 import { getLinkHreflang } from './validation.js';
 
 function pushFields(
@@ -104,7 +104,7 @@ export function sitemapItemToXML(item: SitemapItem): string {
   });
 
   if (item.expires) {
-    parts.push(element(TagNames.expires, new Date(item.expires).toISOString()));
+    parts.push(element(TagNames.expires, formatSitemapDate(item.expires)));
   }
 
   if (item.androidLink) {
