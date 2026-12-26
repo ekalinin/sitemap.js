@@ -6,6 +6,7 @@ import {
   ErrorLevel,
   EnumChangefreq,
   SitemapStream,
+  type SitemapStreamOptions,
 } from '../dist/index.js';
 import * as testUtil from './util.ts';
 import {
@@ -401,6 +402,71 @@ describe('utils', () => {
         },
         { message: /must be an integer of seconds/ }
       );
+    });
+
+    describe('a video without content_loc and player_loc', () => {
+      const item = (fields = {}) => ({
+        url: 'https://example.com/',
+        video: [
+          {
+            title: 'title',
+            description: 'description',
+            thumbnail_loc: 'https://example.com/t.jpg',
+            ...fields,
+          },
+        ],
+      });
+      const warnings = async (options: SitemapStreamOptions, fields = {}) => {
+        const logged: unknown[][] = [];
+        const stream = new SitemapStream({
+          logger: (...message) => logged.push(message),
+          ...options,
+        });
+        stream.end(item(fields));
+        const xml = (await streamToPromise(stream)).toString();
+        assert.ok(xml.includes('<video:title>title</video:title>'));
+        return logged;
+      };
+
+      it('is a warning at WARN and at THROW', async () => {
+        for (const level of [ErrorLevel.WARN, ErrorLevel.THROW]) {
+          const logged = await warnings({ level });
+          assert.strictEqual(logged.length, 1);
+          assert.deepStrictEqual(logged[0].slice(0, 2), [
+            'warn',
+            'MissingVideoLocation',
+          ]);
+        }
+      });
+
+      it('is not reported if one of them is set', async () => {
+        const url = 'https://example.com/v';
+        assert.deepStrictEqual(await warnings({}, { content_loc: url }), []);
+        assert.deepStrictEqual(await warnings({}, { player_loc: url }), []);
+      });
+
+      it('is not reported at SILENT or with logger: false', async (t) => {
+        const warn = t.mock.method(console, 'warn');
+        assert.deepStrictEqual(
+          await warnings({ level: ErrorLevel.SILENT }),
+          []
+        );
+        await warnings({ logger: false });
+        assert.strictEqual(warn.mock.callCount(), 0);
+      });
+
+      it('reaches a custom errorHandler with ErrorLevel.WARN', () => {
+        const calls: [string, ErrorLevel][] = [];
+        validateSMIOptions(
+          normalizeURL(item()),
+          ErrorLevel.THROW,
+          (error, level) => calls.push([error.name, level])
+        );
+
+        assert.deepStrictEqual(calls, [
+          ['MissingVideoLocation', ErrorLevel.WARN],
+        ]);
+      });
     });
 
     it('rejects non-finite video duration, rating and view_count', () => {
