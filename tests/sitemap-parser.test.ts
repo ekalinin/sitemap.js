@@ -13,6 +13,7 @@ import { parseSitemapIndex } from '../dist/lib/sitemap-index-parser.js';
 import type { SitemapStreamOptions } from '../dist/lib/sitemap-stream.js';
 import { ErrorLevel } from '../dist/lib/types.js';
 import type { SitemapItem } from '../dist/lib/types.js';
+import type { QualifiedTag } from 'sax';
 const pipeline = promisify(pipe);
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
 
@@ -473,6 +474,22 @@ describe('XMLToSitemapItemStream', () => {
       }
     });
   }
+
+  it('lets a subclass call super.onOpenTag() with only the tag', async () => {
+    class Subclass extends XMLToSitemapItemStream {
+      protected override onOpenTag(tag: QualifiedTag): void {
+        super.onOpenTag(tag);
+      }
+    }
+    const xml =
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:h="http://www.w3.org/1999/xhtml"><url><loc>https://example.com/a</loc><h:link rel="alternate" hreflang="en" href="https://example.com/en"/></url></urlset>';
+    const items: SitemapItem[] = await Readable.from([xml])
+      .compose(new Subclass({ level: ErrorLevel.THROW }))
+      .toArray();
+    assert.deepStrictEqual(items[0].links, [
+      { lang: 'en', url: 'https://example.com/en' },
+    ]);
+  });
 
   it('ignores a recognized name that has a second colon', async () => {
     const xml =

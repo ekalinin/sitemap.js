@@ -39,7 +39,8 @@
 #### The parsers match elements by namespace
 
 - `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
-  in a namespace that they don't recognize, and report it as an unhandled tag.
+  in a namespace that they don't recognize, and report it as an unhandled tag,
+  such as `{unrecognized}x:loc`.
   They used to match it by its name or prefix. A sitemap with a wrong namespace
   URI, such as one that starts with `https://` instead of `http://`, loses those
   entries. A sitemap that declares no namespace parses as before.

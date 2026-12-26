@@ -11,7 +11,7 @@ import { LIMITS, PREFIX_BY_NAMESPACE_URI } from './constants.js';
 import { createCharDataBuffer } from './utils.js';
 import { resolveLogger } from './logger.js';
 
-function resolveTagName(tag: QualifiedTag): string {
+export function resolveTagName(tag: QualifiedTag): string {
   const { name, uri, local } = tag;
   if (!uri) {
     return name;
@@ -105,7 +105,7 @@ export abstract class SaxParserStream<T> extends Transform {
     return this.errors[0] ?? null;
   }
 
-  protected onOpenTag(tag: QualifiedTag, resolvedName: string): void {}
+  protected onOpenTag(tag: QualifiedTag, resolvedName?: string): void {}
   protected abstract onCharData(tag: string, text: string): void;
   protected abstract onAttribute(tag: string, attr: QualifiedAttribute): void;
   protected abstract onCloseTag(tag: string): void;
