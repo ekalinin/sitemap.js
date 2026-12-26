@@ -62,6 +62,39 @@ describe('sitemapIndex', () => {
       );
     });
 
+    it('checks the length of a URL after it escapes it', async () => {
+      const start = 'https://www.example.com/';
+      const longest = start + '日'.repeat(224) + 'a'.repeat(8);
+      assert.equal(new URL(longest).href.length, 2048);
+
+      const write = async (url: string) => {
+        const smis = new SitemapIndexStream({ level: ErrorLevel.THROW });
+        smis.end(url);
+        return (await streamToPromise(smis)).toString();
+      };
+
+      assert.ok((await write(longest)).includes(new URL(longest).href));
+      await assert.rejects(
+        write(longest + 'a'),
+        /Sitemap index URL exceeds maximum length of 2048 characters/
+      );
+    });
+
+    it('escapes URLs once', async () => {
+      const smis = new SitemapIndexStream({ level: ErrorLevel.THROW });
+      smis.write('https://www.example.com/ümlat a.xml');
+      smis.write({ url: 'https://www.example.com/%C3%BCmlat%20b.xml' });
+      smis.end();
+      const result = (await streamToPromise(smis)).toString();
+      assert.ok(
+        result.includes('<loc>https://www.example.com/%C3%BCmlat%20a.xml</loc>')
+      );
+
+      assert.ok(
+        result.includes('<loc>https://www.example.com/%C3%BCmlat%20b.xml</loc>')
+      );
+    });
+
     it('should skip invalid URL in WARN mode', async (t) => {
       const warnMock = t.mock.method(console, 'warn');
       const smis = new SitemapIndexStream({ level: ErrorLevel.WARN });
@@ -312,7 +345,7 @@ describe('sitemapIndex', () => {
       const { bytes: emptyBytes } = await writeIndex([], THROW);
       const urlOfEntry = (bytes: number): string =>
         'https://example.com/é'.padEnd(
-          bytes - Buffer.byteLength('<sitemap><loc></loc></sitemap>') - 1,
+          bytes - Buffer.byteLength('<sitemap><loc></loc></sitemap>') - 5,
           'x'
         );
       function* urlsFilling(total: number): Generator<string> {

@@ -187,7 +187,7 @@ The example has these limits:
 - It adds URLs. It doesn't change or remove existing URLs, and it doesn't detect duplicates.
 - You must not run it in two processes at once on the same folder. The URLs that one process adds can be lost.
 - The files must be uncompressed and named `sitemap-0.xml`, `sitemap-1.xml`, and so on. `sitemap-index.xml` must list all of them in that order, or the example stops. `writeSitemap()` names its index `sitemap.xml`, so change `indexName` in the example to add to those files.
-- When it rewrites the last sitemap and the index, it drops comments and the link to a stylesheet, and writes `<lastmod>` and `<expires>` in UTC. In the last sitemap, it also drops an invalid `<changefreq>`, `<mobile:mobile>`, the `title` and `type` of an `<xhtml:link>`, and an empty `<video:price>`, `<video:restriction>`, or `<video:platform>` without attributes. It keeps only the last of several `<video:price>` or `<video:id>` elements, and of several `<xhtml:link>` elements that are `amphtml`, or `alternate` without `hreflang` or `media`. It also changes the `type` of `<video:id>` to `url`, and rounds `<priority>` to one decimal place. It doesn't warn you.
+- When it rewrites the last sitemap and the index, it drops comments and the link to a stylesheet, and writes `<lastmod>` and `<expires>` in UTC. In the last sitemap, it also drops an invalid `<changefreq>`, `<mobile:mobile>`, the `title` and `type` of an `<xhtml:link>`, and an empty `<video:price>`, `<video:restriction>`, or `<video:platform>` without attributes. It keeps only the last of several `<video:price>` or `<video:id>` elements, and of several `<xhtml:link>` elements that are `amphtml`, or `alternate` without `hreflang` or `media`. It also changes the `type` of `<video:id>` to `url`, and rounds `<priority>` to one decimal place. It logs a warning for only some of these.
 
 If reading or writing fails, the existing files are unchanged. If you stop the example, for example with Ctrl+C, it can leave a folder whose name starts with `.add-urls-`. Delete that folder before you publish the files.
 
@@ -344,7 +344,8 @@ smStream.write({
     {
       thumbnail_loc: 'http://test.com/tmbn1.jpg',
       title: 'A video title',
-      description: 'This is a video'
+      description: 'This is a video',
+      content_loc: 'http://test.com/video1.mp4'
     },
     {
       thumbnail_loc: 'http://test.com/tmbn2.jpg',

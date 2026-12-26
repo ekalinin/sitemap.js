@@ -178,6 +178,14 @@ The parser enforces the sitemaps.org limits while it reads, so untrusted input c
 - After `maxEntries` `<url>` entries (default 50,000) it stops emitting items. The first time it drops an entry it records one error and emits `'maxEntriesExceeded'` with the cap. If nothing listens for that event, it logs the overflow through `logger` instead. `entryCount` counts every `<url>` seen, including dropped ones.
 - It keeps at most 100 errors (`LIMITS.MAX_PARSER_ERRORS`) in its `errors` array; `errorCount` holds the full count, and `error` is the first error, or `null`.
 
+A `SitemapItem` can't hold everything that a valid sitemap can contain. The parser logs a warning, which it doesn't add to `errors`, when it drops one of these:
+
+- All but the last `video:price` or `video:id` of a video, or a `video:id` type other than `url`
+- The `type` of an `xhtml:link`, or the `media` of an `amphtml` link
+- All but the last alternate link without `hreflang` or `media`
+- All but the first `news:news` of a page
+- A `news:news` or `xhtml:link` outside `<url>`
+
 ## SitemapAndIndexStream
 
 Use this to take a stream which may go over the sitemaps.org limits of 50,000 URLs or 50 MB (52,428,800 uncompressed UTF-8 bytes) and split it into an index and sitemaps.
@@ -540,7 +548,8 @@ await pipeline(
 |url|string|`http://example.com/some/path`|The only required property for every sitemap entry|
 |lastmod|string|'2019-07-29' or '2019-07-22T05:58:37.037Z'|When the page was last modified, in the W3C Datetime subset of ISO 8601. If you include a time, include a time zone. Use the date of the last significant change to the page, not the time you generated the sitemap: Google uses this value only if it's consistently accurate. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>|
 |changefreq|string|'weekly'|How frequently the page is likely to change. For the acceptable values, see <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
-|priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. The default priority of a page is 0.5. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|priority|number|0.6|The priority of this URL relative to other URLs on your site. Valid values range from 0.0 to 1.0. The default priority of a page is 0.5. It is written with one decimal place, so `0.25` becomes `0.3`, unless `fullPrecisionPriority` is `true`. <https://www.sitemaps.org/protocol.html#xmlTagDefinitions>. Google and Bing ignore this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|fullPrecisionPriority|boolean|true|Write `priority` with all of its decimal places, so `0.25` stays `0.25`. The parser doesn't set this field, so set it on each item if you parse a sitemap and write it again. Otherwise the priorities are rounded.|
 |img|object[]|see [#SitemapImage](#sitemapimage)|<https://support.google.com/webmasters/answer/178636?hl=en&ref_topic=4581190>|
 |video|object[]|see [#VideoItem](#videoitem)|<https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190>|
 |links|object[]|see [#LinkItem](#linkitem)|Tell search engines about localized versions <https://support.google.com/webmasters/answer/189077> and separate mobile pages|
@@ -587,8 +596,8 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |thumbnail_loc|string|`"https://rtv3-img-roosterteeth.akamaized.net/store/0e841100-289b-4184-ae30-b6a16736960a.jpg/sm/thumb3.jpg"`|A URL pointing to the video thumbnail image file|
 |title|string|'2018:E6 - GoldenEye: Source'|The title of the video. Maximum 100 characters.|
 |description|string|'We play gun game in GoldenEye: Source with a good friend of ours. His name is Gruchy. Dan Gruchy.'|A description of the video. Maximum 2048 characters. |
-|content_loc|string - optional|`"http://streamserver.example.com/video123.mp4"`|A URL pointing to the actual video media file. Should be one of the supported formats. HTML is not a supported format. Flash is allowed, but no longer supported on most mobile platforms, and so may be indexed less well. Must not be the same as the `<loc>` URL.|
-|player_loc|string - optional|`"https://roosterteeth.com/embed/rouletsplay-2018-goldeneye-source"`|A URL pointing to a player for a specific video. Usually this is the information in the src element of an `<embed>` tag. Must not be the same as the `<loc>` URL|
+|content_loc|string - optional|`"http://streamserver.example.com/video123.mp4"`|A URL pointing to the actual video media file. Should be one of the supported formats. HTML is not a supported format. Flash is allowed, but no longer supported on most mobile platforms, and so may be indexed less well. Must not be the same as the `<loc>` URL. Google requires this field or `player_loc`. Without both, `SitemapStream` logs a warning.|
+|player_loc|string - optional|`"https://roosterteeth.com/embed/rouletsplay-2018-goldeneye-source"`|A URL pointing to a player for a specific video. Usually this is the information in the src element of an `<embed>` tag. Must not be the same as the `<loc>` URL. Google requires this field or `content_loc`. Without both, `SitemapStream` logs a warning.|
 |'player_loc:autoplay'|string - optional|'ap=1'|a string the search engine can append as a query param to enable automatic playback. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |'player_loc:allow_embed'|string 'YES'\|'NO' or boolean - optional|'yes'|Whether the search engine can embed the video in search results. Allowed values are yes or no. `true` is written as yes, and `false` as no. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |duration|number - optional| 600| duration of video in seconds, from 0 to 28800|
@@ -603,7 +612,7 @@ Sitemap video. <https://support.google.com/webmasters/answer/80471?hl=en&ref_top
 |price|string - optional|"1.99"|The price to download or view the video. Omit this tag for free videos. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |price:resolution|string - optional|"HD"|Specifies the resolution of the purchased version. Supported values are hd and sd. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |price:currency| string - optional|"USD"|currency [Required] Specifies the currency in ISO 4217 format. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
-|price:type|string - optional|"rent"|type [Optional] Specifies the purchase option. Supported values are rent and own. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
+|price:type|string - optional|"rent"|type [Optional] Specifies the purchase option. Supported values are `rent` and `purchase`. Google ignores this field. See [Fields that search engines ignore](#fields-that-search-engines-ignore).|
 |uploader|string - optional|"GrillyMcGrillerson"|The video uploader's name. Only one <video:uploader> is allowed per video. String value, max 255 characters.|
 |uploader:info|string - optional|"https://example.com/about"|Specifies the URL of a webpage with additional information about this uploader. This URL must be in the same domain as the `<loc>` tag.
 |platform|string - optional|"tv"|Whether to show or hide your video in search results on specified platform types. This is a list of space-delimited platform types. See <https://support.google.com/webmasters/answer/80471?hl=en&ref_topic=4581190> for more detail|

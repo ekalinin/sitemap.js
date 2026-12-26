@@ -82,6 +82,7 @@ describe('public API', () => {
       'InvalidXMLAttributeNameError',
       'InvalidXSLUrlError',
       'LIMITS',
+      'MissingVideoLocation',
       'NoConfigError',
       'NoURLError',
       'ObjectStreamToJSON',

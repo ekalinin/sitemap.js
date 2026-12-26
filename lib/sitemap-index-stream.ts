@@ -13,7 +13,12 @@ import {
   IndexTagNames,
 } from './types.js';
 import { resolveLogger } from './logger.js';
-import { errorMessage, formatSitemapDate, toError } from './utils.js';
+import {
+  errorMessage,
+  escapeURL,
+  formatSitemapDate,
+  toError,
+} from './utils.js';
 import {
   closetag as sitemapCloseTag,
   RenderedEntry,
@@ -188,6 +193,11 @@ export class SitemapIndexStream extends Transform {
 
       try {
         validateURL(url, 'Sitemap index URL');
+        const escaped = escapeURL(url);
+        if (escaped !== url) {
+          validateURL(escaped, 'Sitemap index URL');
+          url = escaped;
+        }
       } catch (error) {
         const validationMsg =
           error instanceof Error ? error.message : String(error);
