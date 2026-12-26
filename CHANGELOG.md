@@ -54,6 +54,10 @@
 
 ### Bug fixes
 
+- `parseSitemap`, `parseSitemapIndex` and the parser streams read every W3C
+  Datetime form (#554). They used to drop a year, a year and month, a time
+  without seconds, and fractional seconds that aren't three digits, and report
+  each as an invalid date.
 - `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
   `SitemapStream` writes for an item's `expires`. They used to drop it and
   report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream
