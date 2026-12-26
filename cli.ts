@@ -220,6 +220,8 @@ Use XMLLib to validate your sitemap (requires xmllib)
   }
   pipeToStdout(streams, { quietEPIPE: false });
 } else {
+  const SPLIT_ADVICE =
+    'To split them across sitemaps, pass both the existing and the new URLs to --index, which ignores --prepend';
   const sources: (() => Readable)[] = [];
   const prepend = argv.prepend;
   if (prepend) {
@@ -228,7 +230,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
       parser.once('maxEntriesExceeded', (max: number) => {
         parser.destroy(
           new Error(
-            `--prepend file ${prepend} has more than ${max} URLs, the most a sitemap may hold; use --index to split across multiple sitemaps`
+            `--prepend file ${prepend} has more than ${max} URLs, the most a sitemap may hold. ${SPLIT_ADVICE}`
           )
         );
       });
@@ -254,7 +256,7 @@ Use XMLLib to validate your sitemap (requires xmllib)
           if (total > LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
             callback(
               new Error(
-                `--prepend file ${prepend} and the new URLs together have more than ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs, the most a sitemap may hold; use --index to split across multiple sitemaps`
+                `--prepend file ${prepend} and the new URLs together have more than ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs, the most a sitemap may hold. ${SPLIT_ADVICE}`
               )
             );
             return;

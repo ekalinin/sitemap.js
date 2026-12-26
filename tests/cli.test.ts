@@ -213,7 +213,7 @@ describe('cli', () => {
           (err: { code: number; stderr: string }) => {
             assert.strictEqual(err.code, 1);
             assert.ok(err.stderr.includes('more than 50000 URLs'));
-            assert.ok(err.stderr.includes('--index'));
+            assert.ok(err.stderr.includes('--index, which ignores --prepend'));
             assert.ok(!err.stderr.includes('Unhandled'));
             return true;
           }
@@ -245,7 +245,7 @@ describe('cli', () => {
           (err: { code: number; stderr: string }) => {
             assert.strictEqual(err.code, 1);
             assert.ok(err.stderr.includes('more than 50000 URLs'));
-            assert.ok(err.stderr.includes('--index'));
+            assert.ok(err.stderr.includes('--index, which ignores --prepend'));
             assert.ok(!err.stderr.includes('Unhandled'));
             return true;
           }

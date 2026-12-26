@@ -1,8 +1,7 @@
-// Slurp in an xml file, update/append to it and write it back out
+// Reads a sitemap, updates its entries, adds new ones, and writes it back
 import { createReadStream, createWriteStream } from 'node:fs';
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { mkdtemp, rename, rm } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { compose, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
@@ -12,8 +11,6 @@ import {
   XMLToSitemapItemStream,
 } from 'sitemap';
 
-// Sample data that is a list of all dbUpdates.
-// we'll use this to update data as it passes through the stream.
 const dbUpdates = {
   'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310': {
     url: 'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310',
@@ -37,27 +34,22 @@ const dbUpdates = {
 
 const smPath = resolve('./sitemap.xml');
 
-// New entries to append after the existing sitemap entries.
 const newEntries = [
   { url: 'http://example.com/foo/bir' },
   { url: 'http://example.com/foo/bar' },
 ];
 
-// our updater stream
 const updateEntries = new Transform({
   objectMode: true,
   transform(chunk, encoding, callback) {
-    // single hard-coded item example
     if (
       chunk.url ===
       'https://roosterteeth.com/episode/rouletsplay-2018-goldeneye-source'
     ) {
       callback(undefined, { ...chunk, changefreq: 'daily' });
     } else if (chunk.url in dbUpdates) {
-      // replaces entry as it passes through the stream
       callback(undefined, dbUpdates[chunk.url]);
     } else {
-      // not somethine we're looking to update
       callback(undefined, chunk);
     }
   },
@@ -94,7 +86,7 @@ async function* updatedEntries() {
 }
 
 async function main() {
-  const tmpDir = await mkdtemp(join(tmpdir(), 'sitemap-update-'));
+  const tmpDir = await mkdtemp(join(dirname(smPath), '.sitemap-update-'));
   const tmpPath = join(tmpDir, 'sitemap.xml');
   try {
     await pipeline(
@@ -102,8 +94,8 @@ async function main() {
       new SitemapStream(),
       createWriteStream(tmpPath)
     );
-    // overwrite original with temp file only after the whole sitemap is written
-    await copyFile(tmpPath, smPath);
+    // Replaces the original in one step, and only after the whole sitemap is written
+    await rename(tmpPath, smPath);
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
   }

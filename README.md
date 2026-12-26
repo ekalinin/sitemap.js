@@ -118,16 +118,28 @@ To append in code, stream the existing entries first, then yield the new ones, a
 import { createReadStream, createWriteStream } from 'node:fs'
 import { compose } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { ErrorLevel, SitemapStream, XMLToSitemapItemStream } from 'sitemap'
+import {
+  ErrorLevel,
+  LIMITS,
+  SitemapStream,
+  XMLToSitemapItemStream,
+} from 'sitemap'
+
+const newEntries = [{ url: 'https://example.com/new-page' }]
 
 async function* entries() {
+  let count = newEntries.length
   for await (const entry of compose(
     createReadStream('./sitemap.xml'),
     new XMLToSitemapItemStream({ level: ErrorLevel.THROW })
   )) {
+    count++
     yield entry
   }
-  yield { url: 'https://example.com/new-page' }
+  if (count > LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
+    throw new Error('Too many URLs for one sitemap')
+  }
+  yield* newEntries
 }
 
 await pipeline(
@@ -137,7 +149,12 @@ await pipeline(
 )
 ```
 
-A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 when the existing entries and the new URLs together exceed that limit. For more than 50,000 URLs, use `SitemapAndIndexStream` or the CLI's `--index` mode (see [Write more than 50,000 URLs](#write-more-than-50000-urls)).
+A sitemap can hold at most 50,000 URLs. `sitemap --prepend` exits with code 1 when the existing entries and the new URLs together exceed that limit. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so pass it the existing entries too:
+
+```sh
+{ npx sitemap --parse ./sitemap.xml; echo; cat ./new-urls.txt; } > ./all-urls.txt
+npx sitemap --index --index-base-url https://example.com/ ./all-urls.txt > ./sitemap-index.xml
+```
 
 ## Control each step with streams
 
