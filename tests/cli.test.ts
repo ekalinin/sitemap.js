@@ -311,6 +311,29 @@ describe('cli', () => {
     }
   );
 
+  describe('without --index', () => {
+    const generate = (count: number) =>
+      spawnSync(process.execPath, ['./dist/cli.js'], {
+        encoding: 'utf8',
+        input: 'https://example.com/\n'.repeat(count),
+        maxBuffer: 64 * 1024 * 1024,
+      });
+
+    it('exits with code 1 when the input has more than 50,000 urls', () => {
+      const { status, stderr } = generate(50001);
+      assert.match(stderr, /The input has more than 50000 URLs.*use --index/);
+      assert.doesNotMatch(stderr, /Unhandled|--prepend/);
+      assert.strictEqual(status, 1);
+    });
+
+    it('writes exactly 50,000 urls', () => {
+      const { status, stdout } = generate(50000);
+      assert.strictEqual(status, 0);
+      assert.strictEqual(stdout.split('<url>').length - 1, 50000);
+      assert.ok(stdout.endsWith('</url></urlset>'));
+    });
+  });
+
   for (const { args, code, skip = false } of [
     { args: 'no-such-file.txt', code: 1 },
     {
