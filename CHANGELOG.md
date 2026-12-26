@@ -57,6 +57,12 @@
   - Image caption and image title: 512 characters each.
   - Text of any other video, image or news element: 65,536 characters.
   - For each URL: 1,000 images, 100 videos and 100 alternate links.
+- `SitemapStream` and `validateSMIOptions` warn with the new
+  `MissingVideoLocation` error for a video that has neither `content_loc` nor
+  `player_loc`, because Google requires one of the two. The output doesn't
+  change. It's a warning at `ErrorLevel.THROW` too, and an `errorHandler` gets
+  it with `ErrorLevel.WARN`. A custom handler that throws whatever the level is
+  now throws for these videos.
 - `SitemapStream` writes `<video:duration>0</video:duration>` for a video with
   `duration: 0`. It used to leave the element out.
 - `parseSitemap` and `XMLToSitemapItemStream` set `expires` on items that have

@@ -19,6 +19,7 @@ import {
   InvalidVideoDescription,
   InvalidVideoDuration,
   InvalidVideoFormat,
+  MissingVideoLocation,
   InvalidVideoRating,
   NoURLError,
   NoConfigError,
@@ -793,6 +794,12 @@ export function validateSMIOptions(
         !vid.description
       ) {
         errorHandler(new InvalidVideoFormat(url), level);
+      }
+
+      if (!vid.content_loc && !vid.player_loc) {
+        // Only Google's documentation requires this, so it's a warning even at
+        // ErrorLevel.THROW
+        errorHandler(new MissingVideoLocation(url, vid.title), ErrorLevel.WARN);
       }
 
       if (vid.title.length > LIMITS.MAX_VIDEO_TITLE_LENGTH) {
