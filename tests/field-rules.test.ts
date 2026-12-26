@@ -1,5 +1,3 @@
-// The validator, normalizer, writer and parser must treat a field the same way:
-// what one accepts, the next keeps.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
@@ -73,6 +71,32 @@ describe('video duration', () => {
         String(duration)
       );
     }
+  });
+});
+
+describe('video rating', () => {
+  it('fails if it is null, so that the text "null" is not written', async () => {
+    await assert.rejects(
+      write(
+        withVideo({ rating: null as unknown as number }),
+        ErrorLevel.SILENT
+      ),
+      TypeError
+    );
+  });
+});
+
+describe('news', () => {
+  it('is parsed when a nested </url> comes before its text', async () => {
+    const parser = new XMLToSitemapItemStream({ logger: false });
+    const items: SitemapItem[] = await Readable.from([
+      urlWith(
+        '<news:news xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"><news:title><url></url>late</news:title></news:news>'
+      ),
+    ])
+      .compose(parser)
+      .toArray();
+    assert.ok(items.some(({ news }) => news?.title === 'late'));
   });
 });
 

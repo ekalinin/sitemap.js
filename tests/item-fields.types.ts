@@ -1,5 +1,3 @@
-// Type-only checks, enforced by `npm run test:typecheck`: a table passed to
-// fieldRows() must not compile when it disagrees with the type that it lists.
 import { fieldRows } from '../dist/lib/item-fields.js';
 import { TagNames } from '../dist/lib/types.js';
 

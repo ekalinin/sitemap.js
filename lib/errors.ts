@@ -108,7 +108,6 @@ export class InvalidAttrValue extends Error {
   }
 }
 
-// Nothing throws InvalidAttr now. It stays because index.ts exports it.
 export class InvalidAttr extends Error {
   constructor(key: string) {
     super('"' + key + '" is malformed');

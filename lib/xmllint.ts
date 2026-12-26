@@ -24,9 +24,6 @@ function findSchema(): string {
  * xmllint prints its messages about the schemas, then `control.xml validates`,
  * then its messages about the XML. Those quote the XML, so only the text before
  * the control file's result can be trusted.
- *
- * @returns what xmlLint rejects with: the messages about the XML are left out
- * if validation could not run
  */
 function toRejection(error: Error, stderr: string): [Error, string?] {
   const control = /^.*control\.xml validates\r?\n/m.exec(stderr);
@@ -78,8 +75,8 @@ export function xmlLint(xml: string | Readable): Promise<void> {
       '--schema',
       pathToFileURL(schema).href, // A path with #, ? or % breaks its imports
       '--noout',
-      join(dirname(schema), 'control.xml'), // See toRejection
-      '-', // Always read from stdin for security
+      join(dirname(schema), 'control.xml'),
+      '-',
     ];
 
     const xmllint = execFile('xmllint', args, (error, stdout, stderr): void => {

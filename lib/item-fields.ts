@@ -18,31 +18,20 @@ import {
   isValidYesNo,
 } from './validation.js';
 
-/** The attributes of element `K`: `price:type` is an attribute of `price` */
 type AttrKey<T, K extends keyof T> = Extract<
   keyof T,
   `${K & string}:${string}`
 >;
 type ElementKey<T> = Exclude<keyof T, AttrKey<T, keyof T>>;
 
-/**
- * Turns parsed text into the value to store. Returns undefined to store
- * nothing, and passes `warn` the reason. `current` is the value from an
- * earlier element with the same tag.
- */
 type Read<V> = (
   text: string,
   warn: (message: string) => void,
   current?: V
 ) => V | undefined;
 
-/** How one field is written and parsed */
 type Field<T, K extends ElementKey<T>> = {
   tag: TagNames;
-  /**
-   * When to write the element. `each` writes one for each array entry. A number
-   * can't be `ifTruthy`, because that drops 0.
-   */
   write: T[K] extends string[]
     ? 'each'
     : undefined extends T[K]
@@ -51,15 +40,13 @@ type Field<T, K extends ElementKey<T>> = {
         : 'ifTruthy' | 'ifDefined'
       : 'always';
   read: Read<NonNullable<T[K]>>;
-  /** Always written. The parser ignores every attribute of such an element. */
-  fixedAttrs?: Record<string, string>;
+  writeOnlyAttrs?: Record<string, string>;
 } & (T[K] extends string | string[] | undefined
   ? unknown
   : { toText: (value: NonNullable<T[K]>) => string }) &
   ([AttrKey<T, K>] extends [never]
     ? unknown
     : {
-        /** Written in this order, each unless it is undefined */
         attrs: { [A in AttrKey<T, K>]-?: Read<NonNullable<T[A]>> };
       });
 
@@ -74,18 +61,12 @@ interface FieldRow {
   write: 'always' | 'ifTruthy' | 'ifTruthyOrZero' | 'ifDefined' | 'each';
   read: Read<unknown>;
   toText?: (value: unknown) => string;
-  fixedAttrs?: Record<string, string>;
+  writeOnlyAttrs?: Record<string, string>;
   attrs?: { key: string; name: string; read: Read<unknown> }[];
-  /** The tags of an element without attributes, built once for speed */
   open: string;
   close: string;
 }
 
-/**
- * Lists the fields of `T` for the writer, which writes them in this order, and
- * for the parser. A missing row, a row for an unknown field, or a reader for
- * another type of value does not compile.
- */
 export function fieldRows<T>(
   part: FieldRow['part'],
   table: { [K in ElementKey<T>]-?: Field<T, K> }
@@ -98,7 +79,7 @@ export function fieldRows<T>(
       write: field.write,
       read: field.read,
       toText: field.toText,
-      fixedAttrs: field.fixedAttrs,
+      writeOnlyAttrs: field.writeOnlyAttrs,
       attrs:
         field.attrs &&
         Object.entries(field.attrs).map(([attrKey, read]) => ({
@@ -114,10 +95,6 @@ export function fieldRows<T>(
 
 const anyText = (text: string): string => text;
 
-/**
- * Text of at most `max` characters, counting repeated elements, which are
- * joined. Text over the limit is dropped, or cut if it is the first.
- */
 const textUpTo =
   (
     max: number,
@@ -167,8 +144,7 @@ const number =
     warn(`Invalid ${label} "${text}" - must be ${expected}`);
   };
 
-/** For an attribute: the parser reports any other value as unhandled */
-const only =
+const allowedOrUnhandled =
   <V extends string>(isAllowed: (text: string) => text is V) =>
   (text: string): V | undefined =>
     isAllowed(text) ? text : undefined;
@@ -222,7 +198,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   rating: {
     tag: TagNames['video:rating'],
     write: 'ifDefined',
-    toText: (rating) => rating.toString(), // throws on null, unlike view_count
+    toText: (rating) => rating.toString(),
     read: number(
       parseFloat,
       isValidVideoRating,
@@ -261,7 +237,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   category: {
     tag: TagNames['video:category'],
     write: 'ifTruthy',
-    read: anyText, // only validateSMIOptions checks the length
+    read: anyText,
   },
   family_friendly: {
     tag: TagNames['video:family_friendly'],
@@ -272,7 +248,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
     tag: TagNames['video:restriction'],
     write: 'ifTruthy',
     read: anyText,
-    attrs: { 'restriction:relationship': only(isAllowDeny) },
+    attrs: { 'restriction:relationship': allowedOrUnhandled(isAllowDeny) },
   },
   gallery_loc: {
     tag: TagNames['video:gallery_loc'],
@@ -285,9 +261,9 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
     write: 'ifTruthy',
     read: anyText,
     attrs: {
-      'price:resolution': only(isResolution),
+      'price:resolution': allowedOrUnhandled(isResolution),
       'price:currency': anyText,
-      'price:type': only(isPriceType),
+      'price:type': allowedOrUnhandled(isPriceType),
     },
   },
   requires_subscription: {
@@ -305,7 +281,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
     tag: TagNames['video:platform'],
     write: 'ifTruthy',
     read: anyText,
-    attrs: { 'platform:relationship': only(isAllowDeny) },
+    attrs: { 'platform:relationship': allowedOrUnhandled(isAllowDeny) },
   },
   live: {
     tag: TagNames['video:live'],
@@ -315,7 +291,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   id: {
     tag: TagNames['video:id'],
     write: 'ifTruthy',
-    fixedAttrs: { type: 'url' },
+    writeOnlyAttrs: { type: 'url' },
     read: anyText,
   },
 });

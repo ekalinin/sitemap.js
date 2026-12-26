@@ -205,7 +205,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         break;
       case TagNames.expires:
         {
-          // As the writer gives it, so a second round trip changes nothing.
           // toJSON() returns null for a date such as 2024-13-45.
           const expires = isValidISODate(text) && new Date(text).toJSON();
           if (expires && isValidISODate(expires)) {
@@ -234,13 +233,11 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     }
   }
 
-  /** The object that stores the fields of one table in item-fields.ts */
   private targetFor(
     part: 'video' | 'image' | 'news' | 'publication'
   ): StringObj {
     if (part === 'video') return this.currentVideo;
     if (part === 'image') return this.currentImage;
-    // Missing if a nested </url> has replaced the item that onOpenTag set it on
     const news = (this.currentItem.news ??= newsTemplate());
     return part === 'news' ? news : news.publication;
   }
@@ -250,7 +247,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     if (
       currentTag === TagNames.urlset ||
       currentTag === TagNames['xhtml:link'] ||
-      row?.fixedAttrs
+      row?.writeOnlyAttrs
     ) {
       return;
     }
@@ -268,7 +265,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     }
   }
 
-  /** Reports an attribute that was not stored, in words that depend on the tag */
   private unhandledAttr(
     tag: string,
     { name, value }: QualifiedAttribute

@@ -19,14 +19,13 @@ import { element, otag, ctag, text } from './sitemap-xml.js';
 import { toError } from './utils.js';
 import { getLinkHreflang } from './validation.js';
 
-/** Writes the fields of one video, image, news or publication */
 function pushFields(
   parts: string[],
   rows: typeof VIDEO_FIELDS,
   values: StringObj
 ): void {
   for (const row of rows) {
-    const { tag, write, toText, attrs, fixedAttrs } = row;
+    const { tag, write, toText, attrs, writeOnlyAttrs } = row;
     const value = values[row.key];
     if (write === 'each') {
       if (value && value.length > 0) {
@@ -45,7 +44,7 @@ function pushFields(
       continue;
     }
     const content = toText ? toText(value) : value;
-    if (!attrs && !fixedAttrs) {
+    if (!attrs && !writeOnlyAttrs) {
       parts.push(
         typeof content === 'string'
           ? row.open + text(content) + row.close
@@ -53,7 +52,7 @@ function pushFields(
       );
       continue;
     }
-    const attributes: StringObj = { ...fixedAttrs };
+    const attributes: StringObj = { ...writeOnlyAttrs };
     for (const attr of attrs ?? []) {
       if (values[attr.key] !== undefined) {
         attributes[attr.name] = values[attr.key];

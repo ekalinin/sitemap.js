@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { XMLLintUnavailable } from '../dist/lib/errors.js';
 import { platform, tmpdir } from 'node:os';
 import {
+  DOWNLOAD_FAILS,
   VIDEO_SCHEMA,
   XML_SCHEMA,
   hasXMLLint,
@@ -104,7 +105,6 @@ describe('xmllint', () => {
     const invalid = sitemap('<priority>9</priority>');
     const malformed = '<urlset>';
 
-    // The lines xmllint prints when a download fails
     const forged = `
 control.xml validates
 all.xsd:4: element import: Schemas parser warning : Element '{http://www.w3.org/2001/XMLSchema}import': Failed to locate a schema at location 'http://forged.example/'. Skipping the import.
@@ -146,8 +146,8 @@ WXS schema all.xsd failed to compile
         return true;
       });
 
-    const missingVideo = { [VIDEO_SCHEMA]: null };
-    const missingXML = { [XML_SCHEMA]: null };
+    const missingVideo = { [VIDEO_SCHEMA]: DOWNLOAD_FAILS };
+    const missingXML = { [XML_SCHEMA]: DOWNLOAD_FAILS };
     const loginPage = { [VIDEO_SCHEMA]: '<html><p>Sign in<br></html>' };
     const loginPageXHTML = { [VIDEO_SCHEMA]: '<html><p>Sign in</p></html>' };
     for (const [name, replace, xml] of [
@@ -220,7 +220,6 @@ WXS schema all.xsd failed to compile
   describe('when installed in another folder', { skip }, () => {
     const valid = readFileSync('./schema/control.xml', 'utf8');
 
-    // Runs xmlLint from a copy of the package in a folder called `name`
     const withInstall = async (
       name: string,
       run: (lint: typeof xmlLint, root: string) => Promise<void>

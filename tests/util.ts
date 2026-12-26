@@ -49,22 +49,16 @@ const STUB_SCHEMAS: Record<string, string> = {
   ),
 };
 
-/**
- * Write stubs of the schemas that xmllint downloads, and an XML catalog that
- * makes it read them from `dir`, so that a test needs no network.
- *
- * @param replace what to serve at an address in place of its stub, or null to
- * make that download fail
- * @returns the value to set the XML_CATALOG_FILES environment variable to
- */
+export const DOWNLOAD_FAILS = null;
+
 export function writeSchemaCatalog(
   dir: string,
-  replace: Record<string, string | null> = {}
+  replace: Record<string, string | typeof DOWNLOAD_FAILS> = {}
 ): string {
   const entries = Object.entries({ ...STUB_SCHEMAS, ...replace }).map(
     ([address, content], i) => {
       const file = path.join(dir, `${i}.xsd`);
-      if (content !== null) {
+      if (content !== DOWNLOAD_FAILS) {
         fs.writeFileSync(file, content);
       }
       return `<system systemId="${address}" uri="${pathToFileURL(file)}"/>`;

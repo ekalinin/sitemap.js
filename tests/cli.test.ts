@@ -8,7 +8,12 @@ import zlib from 'node:zlib';
 import { exec as execCb, execFileSync, spawnSync } from 'node:child_process';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
-import { VIDEO_SCHEMA, hasXMLLint, writeSchemaCatalog } from './util.ts';
+import {
+  DOWNLOAD_FAILS,
+  VIDEO_SCHEMA,
+  hasXMLLint,
+  writeSchemaCatalog,
+} from './util.ts';
 
 const exec = util.promisify(execCb);
 
@@ -624,7 +629,7 @@ describe('cli', () => {
     async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
       const XML_CATALOG_FILES = writeSchemaCatalog(dir, {
-        [VIDEO_SCHEMA]: null,
+        [VIDEO_SCHEMA]: DOWNLOAD_FAILS,
       });
       try {
         await assert.rejects(
