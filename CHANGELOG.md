@@ -147,6 +147,16 @@
 - `xmlLint` rejects with the error of a stream that fails, such as a missing
   file. It used to crash the process. If `sitemap --validate` can't read the
   file, it prints the error on one line, and the exit code changes from 1 to 2.
+- `sitemap --validate` prints which schema could not be downloaded and exits with
+  code 2. It used to call the sitemap invalid and exit with code 1. `xmlLint`
+  rejects with `[error]` alone in that case, instead of `[error, stderr]`. If
+  a Google schema or `xhtml1-strict.xsd` returns an HTTP error, a sitemap that
+  is valid without it still passes. Other failures, such as a missing `xml.xsd`,
+  a web page in place of a schema, or a dropped connection, stop every sitemap
+  from passing.
+- `sitemap --validate` and `xmlLint` work if the path of the installed package
+  contains `#`, `?` or a percent escape such as `%41`. They used to reject every
+  sitemap.
 - `streamToPromise` rejects with `ERR_STREAM_PREMATURE_CLOSE` if the stream is
   destroyed before it ends. It used to never settle.
 - Stream constructors no longer change the options object that they are given,

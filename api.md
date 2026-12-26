@@ -334,7 +334,12 @@ smis.end()
 
 Resolve or reject depending on whether the passed in xml is a valid sitemap.
 This is just a wrapper around the xmlLint command line tool and thus requires
-xmlLint to be installed on the system.
+xmlLint to be installed on the system. It also needs network access, because
+xmlLint downloads the Google and W3C schemas each time.
+
+It rejects with `[error, stderr]` when the xml is invalid, and with `[error]`
+alone when validation could not run, such as when a schema could not be
+downloaded.
 
 **Security Note:** This function accepts XML content as a string or Readable stream
 and always pipes it via stdin to xmllint. It does NOT accept file paths to prevent
@@ -347,14 +352,17 @@ import { xmlLint } from 'sitemap';
 // Validate using a stream
 xmlLint(createReadStream('./example.xml')).then(
   () => console.log('xml is valid'),
-  ([err, stderr]) => console.error('xml is invalid', stderr)
+  ([err, stderr]) =>
+    stderr === undefined
+      ? console.error(err.message)
+      : console.error('xml is invalid', stderr)
 )
 
 // Validate using a string
 const xmlContent = readFileSync('./example.xml', 'utf8');
 xmlLint(xmlContent).then(
   () => console.log('xml is valid'),
-  ([err, stderr]) => console.error('xml is invalid', stderr)
+  ([err, stderr]) => console.error(stderr ?? err.message)
 )
 ```
 
