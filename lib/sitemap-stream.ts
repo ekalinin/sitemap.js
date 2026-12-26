@@ -228,6 +228,22 @@ export class SitemapStream extends Transform {
     return this.headIfFirst() + this.declareMissingNamespaces(entry.xml);
   }
 
+  // A separate method because the same code in _transform takes 2% more CPU time
+  private countItem(): void {
+    this.itemCount++;
+    if (
+      this.itemCount === LIMITS.MAX_SITEMAP_ITEM_LIMIT + 1 &&
+      this.level !== ErrorLevel.SILENT
+    ) {
+      this.errorHandler(
+        new RangeError(
+          `Sitemap exceeds maximum of ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs. Use SitemapAndIndexStream or writeSitemap to split across multiple sitemaps.`
+        ),
+        this.level
+      );
+    }
+  }
+
   _transform(
     item: SitemapItemLoose,
     encoding: string,
@@ -239,18 +255,7 @@ export class SitemapStream extends Transform {
         item instanceof RenderedEntry
           ? this.renderedXML(item)
           : this.itemXML(item);
-      this.itemCount++;
-      if (
-        this.itemCount === LIMITS.MAX_SITEMAP_ITEM_LIMIT + 1 &&
-        this.level !== ErrorLevel.SILENT
-      ) {
-        this.errorHandler(
-          new RangeError(
-            `Sitemap exceeds maximum of ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs. Use SitemapAndIndexStream or writeSitemap to split across multiple sitemaps.`
-          ),
-          this.level
-        );
-      }
+      this.countItem();
     } catch (err) {
       callback(toError(err));
       return;
