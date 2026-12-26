@@ -1,10 +1,10 @@
 // Bounded, exhaustive check of sitemap rotation in SitemapAndIndexStream.
 // Runs the compiled code in dist/ under every order of outside events within
-// the bounds in CONFIGS. See SKILL.md for the properties and the scope.
+// the bounds in CONFIGS. One step is one outside event plus everything Node.js
+// runs before the next setImmediate. Run `npm run build` first.
 //
-//   node check.mjs              check the code, then the broken variants
-//   node check.mjs --code       check the code only
-//   node check.mjs --variants   check only that each broken variant fails
+// Not covered: calls made in the middle of a step, two faults in one run, and
+// streams between the sitemap and the write stream, such as createGzip().
 import { createWriteStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,14 +12,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../..'
+  '../..'
 );
 const DIST = path.join(ROOT, 'dist');
 const TARGET = 'lib/sitemap-index-stream.js';
 
-// highWaterMark 1 makes every sitemap.write() return false, so writeItem waits
-// for 'drain'. The default (16 items) never does at these sizes.
-// `faults` is how many failures one run may contain.
+// `faults` is how many failures one run may contain. Not covered: a wait for
+// 'drain', because write() returns true at both of these high-water marks.
 const CONFIGS = [];
 for (const faults of [0, 1]) {
   for (const items of [0, 1, 2, 3, 4]) {
@@ -31,26 +30,22 @@ for (const faults of [0, 1]) {
   }
 }
 
-// Limits a JavaScript caller might pass. The constructor must either reject
-// one or honor it.
+// The constructor must either reject a limit or honor it.
 const LIMIT_VALUES = [1, 2, 3, 1.5, 2.5, 0, 0.5, -1, 50001, Infinity, NaN];
 const LIMIT_ITEMS = 7;
 
-// Violations, as "property | fault", that the current code is known to have.
 const KNOWN_FINDINGS = [];
 
-// Limits that the current code is known to mishandle. Reported on every run,
-// with exit code 2. Remove an entry once the code rejects or honors it.
 const KNOWN_LIMIT_FINDINGS = [];
 
-// Each variant breaks one step of the protocol. `find` must occur exactly once
-// in the compiled file, so a variant that no longer applies fails loudly.
+// Each variant breaks one step of the protocol. Add one for each new step that
+// a mistake could break. `find` must occur exactly once in the compiled file, so
+// a variant that no longer applies fails loudly.
 const VARIANTS = [
   {
     name: 'rotation does not wait for the closing sitemap to finish',
     find: 'await current.finished;',
     replace: '',
-    // The second applies if the code checks the file itself and fails.
     expect: ['finish-before-next', 'no-false-failure'],
   },
   {
@@ -104,7 +99,6 @@ class Violation extends Error {
   }
 }
 
-/** Replays a prefix of choices, then takes the first option at each new one. */
 class Chooser {
   constructor(prefix) {
     this.taken = prefix;
@@ -122,7 +116,6 @@ class Chooser {
     return options[this.taken[i]];
   }
 
-  /** The next path in depth-first order, or undefined when all are done. */
   next() {
     const path = this.taken.slice(0, this.position);
     while (path.length) {
@@ -142,12 +135,10 @@ const pageURL = (n) => `https://example.com/page-${n}`;
 const sitemapURL = (i) => `https://example.com/sitemap-${i}.xml`;
 const locs = (xml) => [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
 
-// Errors that escape the stream would crash a user's process.
 let escaped = [];
 process.on('uncaughtException', (err) => escaped.push(err));
 process.on('unhandledRejection', (err) => escaped.push(err));
 
-/** Runs one order of events and throws a Violation if a property breaks. */
 async function runOnce(lib, config, chooser, trace, injected) {
   const { items, limit, highWaterMark } = config;
   let faults = config.faults;
@@ -162,8 +153,6 @@ async function runOnce(lib, config, chooser, trace, injected) {
   const errors = [];
   escaped = [];
 
-  // A real fs.WriteStream over an fs whose operations finish when the
-  // explorer says so.
   const openFile = (i) => {
     const file = { i, xml: '', opened: false, closed: false };
     const op = (name, onSuccess, cb) =>
@@ -296,7 +285,6 @@ async function runOnce(lib, config, chooser, trace, injected) {
       list.push({ name: `${op.name} finishes`, run: take('finish') });
       if (faults > 0) list.push(fault(`${op.name} fails`, take('fail')));
     }
-    // Once every other event is done, a late fault has nothing to disturb.
     if (faults > 0 && list.length) {
       if (!stream.destroyed) {
         list.push(
@@ -353,7 +341,6 @@ async function runOnce(lib, config, chooser, trace, injected) {
     if (sawEnd) checkComplete();
   };
 
-  // A stream that reports success must have written everything.
   const checkComplete = () => {
     const fail = (message) => {
       throw new Violation(
@@ -389,7 +376,6 @@ async function runOnce(lib, config, chooser, trace, injected) {
     checkStep();
   }
 
-  // Nothing outside is left to happen, so the stream must be done.
   if (!stream.closed) {
     throw new Violation(
       'no-hang',
@@ -422,10 +408,6 @@ async function runOnce(lib, config, chooser, trace, injected) {
   }
 }
 
-/**
- * Checks every order for one config. Adds to `found` the shortest violation
- * for each pair of property and injected fault.
- */
 async function explore(lib, config, found, stopWhen = () => false) {
   let runs = 0;
   let prefix = [];
@@ -438,7 +420,6 @@ async function explore(lib, config, found, stopWhen = () => false) {
       await runOnce(lib, config, chooser, trace, injected);
     } catch (err) {
       if (!(err instanceof Violation)) throw err;
-      // Let the abandoned run settle so it cannot disturb the next one.
       await settle();
       const { property, message } = err;
       const key = `${property} | ${injected.join(' + ') || 'no fault'}`;
@@ -462,7 +443,6 @@ function describe({ property, message, trace, config }) {
   ].join('\n');
 }
 
-/** Returns why `limit` is mishandled, or undefined if it is fine. */
 async function checkLimitValue(lib, limit) {
   const config = {
     items: LIMIT_ITEMS,
@@ -473,7 +453,7 @@ async function checkLimitValue(lib, limit) {
   try {
     new lib.SitemapAndIndexStream({ limit, getSitemapStream: () => undefined });
   } catch {
-    return undefined; // Rejected up front, which is fine.
+    return undefined;
   }
   try {
     await runOnce(lib, config, new Chooser([]), [], []);
@@ -556,7 +536,6 @@ async function checkVariants() {
       const lib = await import(pathToFileURL(path.join(dir, 'index.js')).href);
       let ok = false;
       const found = new Map();
-      // A finding that the unbroken code also has does not count as a catch.
       const catches = (key, property) =>
         (ok ||=
           variant.expect.includes(property) && !KNOWN_FINDINGS.includes(key));
@@ -577,13 +556,15 @@ async function checkVariants() {
 
 const only = process.argv[2];
 let code = 0;
-if (only !== '--variants') {
-  code = await checkCode(
-    await import(pathToFileURL(path.join(DIST, 'index.js')).href)
-  );
-}
-if (only !== '--code') {
-  const variants = await checkVariants();
-  if (variants) code = 1;
+try {
+  if (only !== '--variants') {
+    code = await checkCode(
+      await import(pathToFileURL(path.join(DIST, 'index.js')).href)
+    );
+  }
+  if (only !== '--code' && (await checkVariants())) code = 1;
+} catch (err) {
+  console.error(err);
+  code = 1;
 }
 process.exit(code);

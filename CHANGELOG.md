@@ -54,6 +54,11 @@
 
 ### Bug fixes
 
+- `parseSitemap` and `XMLToSitemapItemStream` read `<expires>`, which
+  `SitemapStream` writes for an item's `expires`. They used to drop it and
+  report "unhandled text for tag: expires", so at `ErrorLevel.THROW` the stream
+  failed on the library's own output. An `<expires>` that is not an ISO 8601
+  date is reported like an invalid `<lastmod>`.
 - If an item uses a namespace that the `xmlns` option turned off, such as
   `links` with `xhtml: false`, `SitemapStream` declares it on that item's
   `<url>`. The prefix used to be undeclared, which made the file invalid.
@@ -385,7 +390,7 @@ base class, so they report errors and cap entries the same way.
   in every tag. Previously only the 8 tags from issue #445 (`loc`, `image:loc`,
   `video:title`, `video:description`, `news:name`, `news:title`,
   `image:caption`, `image:title`) accepted CDATA; content in any other tag was
-  logged as unhandled. See `docs/adr/0001-cdata-is-character-data.md`.
+  logged as unhandled.
 - `xmlLint()` no longer probes for the binary with `which`, which is not a
   command on Windows and made validation report `XMLLintUnavailable` there even
   when xmllint was installed. A missing binary is now detected via `ENOENT` from

@@ -1,19 +1,38 @@
+// Checks that what SitemapStream and SitemapIndexStream write at
+// ErrorLevel.THROW is well-formed XML, and that the parsers read back the same
+// items, however the bytes are split. Runs the compiled code in dist/ on every
+// input in GROUPS. Run `npm run build` first.
+//
+// A new field goes in FIELDS, a new limit in the `sizes` group, and a new
+// option that reaches the XML in the `options` group. Describe a change that
+// the library makes to a value on purpose in expectedItem.
+//
+// Not covered: the other error levels, the entry cap, malformed input,
+// `hostname`, `lastmodfile`, `lastmodDateOnly`, and three or more fields that
+// interact.
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 import { assertWellFormedWriterOutput } from './strict-xml.mjs';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../..'
+  '../..'
 );
 const DIST = path.join(ROOT, 'dist');
 
+// Bugs that the current code is known to have. A `key` also hides any other
+// violation that it matches, so match as little as possible.
 const KNOWN_FINDINGS = [
   {
-    name: 'SitemapStream writes page URLs that are not valid Sitemap URLs',
-    key: /^read-back \| (values \| item\.url = "(ftp|mailto):|sizes \| item\.url, characters = 2049$)/,
+    name: 'SitemapStream writes page URLs that are not http or https',
+    key: /^read-back \| values \| item\.url = "(ftp|mailto):/,
+  },
+  {
+    name: 'SitemapStream writes page URLs over 2,048 characters',
+    key: /^read-back \| sizes \| item\.url, characters = 2049$/,
   },
   {
     name: 'the parser drops dates that the writer accepts',
@@ -22,10 +41,6 @@ const KNOWN_FINDINGS = [
   {
     name: 'the parser drops or cuts values over a limit that the writer does not check',
     key: /^read-back \| sizes \| (img\.(caption|title), characters = 513|img\.geoLocation, characters = 65537|news\.title, characters = 201|news\.publication\.name, characters = 257|img, elements = 1001|(video|links), elements = 101)$/,
-  },
-  {
-    name: 'the parser does not read <expires>',
-    key: /^read-back \| values \| item\.expires = /,
   },
   {
     name: 'the writer drops a video duration of 0',
@@ -41,6 +56,8 @@ const KNOWN_FINDINGS = [
   },
 ];
 
+// Each variant breaks one step. Add one for each new step that a mistake could
+// break.
 const VARIANTS = [
   {
     name: 'text() does not escape "&"',
@@ -133,7 +150,7 @@ const VARIANTS = [
   {
     name: 'the parser skips every link after an androidLink or ampLink',
     file: 'lib/sitemap-parser.js',
-    find: 'this.dontpushCurrentLink = false; // Reset flag for next link',
+    find: 'this.dontpushCurrentLink = false;',
     replace: '',
     group: 'fields',
     property: 'read-back',
@@ -143,6 +160,14 @@ const VARIANTS = [
     file: 'lib/sitemap-item-stream.js',
     find: 'if (video.rating !== undefined) {',
     replace: 'if (video.rating) {',
+    group: 'values',
+    property: 'read-back',
+  },
+  {
+    name: 'the parser does not read <expires>',
+    file: 'lib/sitemap-parser.js',
+    find: 'this.currentItem.expires = text;',
+    replace: '',
     group: 'values',
     property: 'read-back',
   },
@@ -662,6 +687,8 @@ const FIELDS = [
   values: [f.typical, ...f.values],
   takesAnyText: f.values.includes(HOSTILE),
 }));
+const TAGS_ONLY_READ = ['mobile:mobile'];
+
 const fieldNamed = (name) => FIELDS.find((f) => f.name === name);
 
 function addField(item, { element, field, beside }, value, inNewElement) {
@@ -873,6 +900,27 @@ const GROUPS = {
   },
 
   async fields(report, lib) {
+    const all = FIELDS.map((f) => withField(f, f.typical));
+    let xml = '';
+    try {
+      xml = String(await SITEMAP.write(lib, all));
+    } catch (err) {
+      report.notes.push(`looking for unlisted tags: ${err.message}`);
+    }
+    const missing = Object.values(lib.TagNames).filter(
+      (tag) =>
+        !TAGS_ONLY_READ.includes(tag) && !new RegExp(`<${tag}[ />]`).test(xml)
+    );
+    if (xml && missing.length) {
+      report.add(
+        'fields',
+        `unwritten tags ${missing}`,
+        new Violation(
+          'coverage',
+          'If the writer is right, add a field that writes them to FIELDS in tests/exhaustive/round-trip.mjs.'
+        )
+      );
+    }
     const usable = [];
     for (const f of FIELDS) {
       try {
@@ -1153,7 +1201,30 @@ const GROUPS = {
 
 const load = (dir) => import(pathToFileURL(path.join(dir, 'index.js')).href);
 
+function loadsModules(source) {
+  const visit = (node) =>
+    ts.isImportDeclaration(node) ||
+    (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined) ||
+    (ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword) ||
+    (ts.isIdentifier(node) &&
+      ['require', 'createRequire', 'getBuiltinModule'].includes(node.text)) ||
+    ts.forEachChild(node, visit) === true;
+  return visit(
+    ts.createSourceFile('judge.mjs', source, ts.ScriptTarget.Latest)
+  );
+}
+
 async function checkCode(lib) {
+  const judge = await fs.readFile(
+    new URL('strict-xml.mjs', import.meta.url),
+    'utf8'
+  );
+  if (loadsModules(judge)) {
+    throw new Error(
+      'strict-xml.mjs judges the XML that lib/ writes, so it must not import anything, or a bug shared with lib/ or sax would pass.'
+    );
+  }
   let code = 0;
   const seen = new Map(KNOWN_FINDINGS.map((f) => [f, []]));
   for (const [group, run] of Object.entries(GROUPS)) {

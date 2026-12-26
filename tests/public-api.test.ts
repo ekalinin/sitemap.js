@@ -2,8 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import * as sitemap from '../dist/index.js';
-// Type-only checks, enforced by `npm run test:typecheck`: internal types in
-// lib/types.ts must not leak into the public API.
 // @ts-expect-error internal, not re-exported by index.ts
 import type { SitemapFileOptions } from '../dist/index.js';
 // @ts-expect-error internal, not re-exported by index.ts
@@ -14,6 +12,8 @@ import type {
   Logger,
   SaxParserStreamOptions,
   SitemapItemLoose,
+  XMLToSitemapIndexItemStreamOptions,
+  XMLToSitemapItemStreamOptions,
 } from '../dist/index.js';
 
 describe('public API', () => {
@@ -26,8 +26,6 @@ describe('public API', () => {
     assert.strictEqual(sitemap.IndexTagNames.sitemap, 'sitemap');
   });
 
-  // A runtime export added or removed here is a public API change: update
-  // this list, and the CHANGELOG, on purpose
   it('exports exactly the public runtime API', () => {
     assert.deepStrictEqual(Object.keys(sitemap).sort(), [
       'ChangeFreqInvalidError',
@@ -108,7 +106,6 @@ describe('public API', () => {
   });
 });
 
-// Checked by `npm run test:typecheck`, never called
 export async function entriesTypes(): Promise<void> {
   const hostname = 'https://example.com';
   async function* cursor(): AsyncGenerator<{ url: string }> {
@@ -119,7 +116,6 @@ export async function entriesTypes(): Promise<void> {
   await sitemap.writeSitemap({ hostname, dir: 'out', entries: cursor });
   createServer(sitemap.serveSitemap({ hostname, entries: cursor }));
   createServer(sitemap.serveSitemap({ hostname, entries: async () => ['/'] }));
-  // As in README.md
   const readme = { url: '/blog', changefreq: 'daily', priority: 0.7 } as const;
   await sitemap.renderSitemap({ hostname, entries: ['/', readme] });
   await sitemap.renderSitemap({
@@ -141,7 +137,22 @@ export async function entriesTypes(): Promise<void> {
   await sitemap.renderSitemap({ hostname, entries: ['/'], limit: 10 });
 }
 
-// Keep the public type imports referenced so they are checked, not elided
+declare module '../dist/index.js' {
+  interface XMLToSitemapItemStreamOptions {
+    addedByCaller?: true;
+  }
+  interface XMLToSitemapIndexItemStreamOptions {
+    addedByCaller?: true;
+  }
+}
+export const mergedOptions: [
+  XMLToSitemapItemStreamOptions,
+  XMLToSitemapIndexItemStreamOptions,
+] = [
+  { maxEntries: 1, addedByCaller: true },
+  { maxEntries: 1, addedByCaller: true },
+];
+
 export type PublicTypes = [Logger, SaxParserStreamOptions, SitemapItemLoose];
 export type InternalTypes = [
   SitemapFileOptions,
