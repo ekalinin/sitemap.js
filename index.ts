@@ -43,6 +43,8 @@ export {
   InvalidLinkHreflang,
   InvalidVideoRestriction,
   InvalidVideoRestrictionRelationship,
+  InvalidVideoPlatformRelationship,
+  InvalidDate,
   InvalidVideoPriceType,
   InvalidVideoResolution,
   InvalidVideoPriceCurrency,

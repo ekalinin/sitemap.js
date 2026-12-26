@@ -79,6 +79,95 @@ describe('validateSMIOptions', () => {
     assert.deepEqual(reported(item({ links: [{ url: 'u', lang: 'en' }] })), []);
   });
 
+  const video = (extra: object): Partial<SitemapItem> => ({
+    video: [
+      {
+        title: 't',
+        description: 'd',
+        thumbnail_loc: 'https://example.com/t.jpg',
+        tag: [],
+        ...extra,
+      },
+    ],
+  });
+  const news = (publication_date: string): Partial<SitemapItem> => ({
+    news: {
+      publication: { name: 'n', language: 'en' },
+      publication_date,
+      title: 't',
+    },
+  });
+  const link = (hreflang: string): Partial<SitemapItem> => ({
+    links: [{ url: 'https://example.com/en', lang: '', hreflang }],
+  });
+  const page = (length: number): Partial<SitemapItem> => ({
+    url: 'http://a.co/'.padEnd(length, 'x'),
+  });
+
+  it('reports each value that the sitemap schemas reject, once', () => {
+    const cases: [Partial<SitemapItem>, string][] = [
+      [video({ duration: 1.5 }), 'InvalidVideoDuration'],
+      [video({ view_count: 1.5 }), 'InvalidVideoViewCount'],
+      [video({ view_count: 1e21 }), 'InvalidVideoViewCount'],
+      [video({ publication_date: 'yesterday' }), 'InvalidDate'],
+      [video({ expiration_date: 'yesterday' }), 'InvalidDate'],
+      [video({ expiration_date: '2026-02-30' }), 'InvalidDate'],
+      [news('yesterday'), 'InvalidDate'],
+      [news('2026-02-30'), 'InvalidDate'],
+      [video({ platform: 'web' }), 'InvalidVideoPlatformRelationship'],
+      [link('en_US'), 'InvalidLinkHreflang'],
+      [link('en-'), 'InvalidLinkHreflang'],
+      [{ url: 'ftp://a.com/x' }, 'InvalidURLError'],
+      [{ url: 'http://a.co' }, 'InvalidURLError'],
+      [page(2049), 'InvalidURLError'],
+      // 2,048 characters, but 2,053 once é is escaped as %C3%A9
+      [{ url: page(2047).url + 'é' }, 'InvalidURLError'],
+    ];
+    for (const [extra, name] of cases) {
+      const shown = JSON.stringify(extra).slice(0, 200);
+      assert.deepEqual(reported(item(extra)), [name], shown);
+      assert.throws(
+        () => validateSMIOptions(item(extra), ErrorLevel.THROW),
+        { name },
+        shown
+      );
+
+      validateSMIOptions(item(extra), ErrorLevel.SILENT, () =>
+        assert.fail(`checked at SILENT: ${shown}`)
+      );
+    }
+  });
+
+  it('accepts the values that the sitemap schemas and Google accept', () => {
+    const dates = [
+      '2026',
+      '2026-12',
+      '2026-12-01',
+      '2026-12-01T10:20Z',
+      '9999-12-31T23:59:59-08:00',
+    ];
+    const cases = [
+      ...dates.map(news),
+      ...dates.map((date) =>
+        video({ publication_date: date, expiration_date: date })
+      ),
+      ...['x-default', 'en-GB', 'zh-Hant-TW', 'es-419'].map(link),
+      video({ duration: 0, view_count: 0 }),
+      video({ duration: 28800, view_count: 1e20 }),
+      video({ platform: 'web', 'platform:relationship': 'deny' }),
+      page(12),
+      page(2048),
+      { url: page(2042).url + 'é' },
+    ];
+    for (const extra of cases) {
+      assert.deepEqual(
+        reported(item(extra)),
+        [],
+        JSON.stringify(extra).slice(0, 200)
+      );
+    }
+  });
+
   it('ignores links that are not an array', () => {
     assert.deepEqual(
       reported(

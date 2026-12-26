@@ -32,6 +32,8 @@ import {
   InvalidLinkHreflang,
   InvalidVideoRestriction,
   InvalidVideoRestrictionRelationship,
+  InvalidVideoPlatformRelationship,
+  InvalidDate,
   InvalidVideoPriceType,
   InvalidVideoResolution,
   InvalidVideoPriceCurrency,
@@ -119,9 +121,12 @@ export function isValidPriority(priority: unknown): boolean {
   );
 }
 
+/** Whether a number is written in digits only, unlike 1.5 or 1e+21 */
+const isWholeNumber = (value: number): boolean => /^\d+$/.test(String(value));
+
 export function isValidVideoDuration(duration: number): boolean {
   return (
-    isFinite(duration) &&
+    isWholeNumber(duration) &&
     duration >= LIMITS.MIN_VIDEO_DURATION &&
     duration <= LIMITS.MAX_VIDEO_DURATION
   );
@@ -136,7 +141,7 @@ export function isValidVideoRating(rating: number): boolean {
 }
 
 export function isValidVideoViewCount(count: number): boolean {
-  return isFinite(count) && count >= LIMITS.MIN_VIDEO_VIEW_COUNT;
+  return isWholeNumber(count) && count >= LIMITS.MIN_VIDEO_VIEW_COUNT;
 }
 
 const isRealDate = (date: string): boolean => {
@@ -148,11 +153,11 @@ const isRealDate = (date: string): boolean => {
   );
 };
 
+const isW3CDate = (date: string): boolean =>
+  W3C_DATE_REGEX.test(date) && isRealDate(date);
+
 export function isValidISODate(date: string): boolean {
-  return (
-    LIMITS.ISO_DATE_REGEX.test(date) ||
-    (W3C_DATE_REGEX.test(date) && isRealDate(date))
-  );
+  return LIMITS.ISO_DATE_REGEX.test(date) || isW3CDate(date);
 }
 
 export function getLinkHreflang(link: LinkItem): string | undefined {
@@ -636,6 +641,54 @@ export function validateCustomNamespaces(xmlns: NSArgs): void {
 
 type Report = (error: Error) => void;
 
+const HREFLANG_REGEX = /^[a-z]{1,8}(?:-[a-z\d]{1,8})*$/i;
+const NEEDS_URL_ESCAPE_REGEX = /[^\w\-.~:/?#[\]@!$&'()*+,;=%]/;
+
+// One UTF-16 code unit is at most three bytes, each escaped as %XX
+const MAX_ESCAPED_LENGTH = 9;
+
+function reportPageURL(url: string, report: Report): void {
+  const { MIN_URL_LENGTH, MAX_URL_LENGTH, URL_PROTOCOL_REGEX } = LIMITS;
+  if (
+    !url.startsWith('https://') &&
+    !url.startsWith('http://') &&
+    !URL_PROTOCOL_REGEX.test(url)
+  ) {
+    report(new InvalidURLError(url, 'must use http:// or https:// protocol'));
+    return;
+  }
+  // Most URLs are too short for escaping to matter, so skip the slow part
+  if (
+    url.length >= MIN_URL_LENGTH &&
+    url.length * MAX_ESCAPED_LENGTH <= MAX_URL_LENGTH
+  ) {
+    return;
+  }
+  const { length } =
+    NEEDS_URL_ESCAPE_REGEX.test(url) && URL.canParse(url)
+      ? new URL(url).href
+      : url;
+  if (length < MIN_URL_LENGTH || length > MAX_URL_LENGTH) {
+    report(
+      new InvalidURLError(
+        url,
+        `must be ${MIN_URL_LENGTH} to ${MAX_URL_LENGTH} characters long, is ${length}`
+      )
+    );
+  }
+}
+
+function reportDate(
+  field: string,
+  date: string | undefined,
+  url: string,
+  report: Report
+): void {
+  if (date && !isW3CDate(date)) {
+    report(new InvalidDate(url, field, date));
+  }
+}
+
 const MAX_TEXT = LIMITS.MAX_PARSER_CHAR_DATA_LENGTH;
 const NEWS_LENGTHS = { title: LIMITS.MAX_NEWS_TITLE_LENGTH };
 const PUBLICATION_LENGTHS = { name: LIMITS.MAX_NEWS_NAME_LENGTH };
@@ -727,6 +780,8 @@ export function validateSMIOptions(
 
   if (!url) {
     errorHandler(new NoURLError(), level);
+  } else {
+    reportPageURL(url, report);
   }
 
   if (changefreq) {
@@ -743,7 +798,8 @@ export function validateSMIOptions(
 
   if (Array.isArray(conf.links)) {
     conf.links.forEach((link): void => {
-      if (getLinkHreflang(link) === undefined) {
+      const hreflang = getLinkHreflang(link);
+      if (hreflang === undefined || !HREFLANG_REGEX.test(hreflang)) {
         errorHandler(
           new InvalidLinkHreflang(url, link.url, link.lang || link.hreflang),
           level
@@ -770,6 +826,7 @@ export function validateSMIOptions(
     ) {
       errorHandler(new InvalidNewsFormat(url), level);
     }
+    reportDate('news publication_date', news.publication_date, url, report);
 
     validate(news, 'news', NEWS_LENGTHS, url, report);
     validate(news.publication, 'news', PUBLICATION_LENGTHS, url, report);
@@ -811,6 +868,10 @@ export function validateSMIOptions(
         !isValidVideoViewCount(vid.view_count)
       ) {
         errorHandler(new InvalidVideoViewCount(url, vid.view_count), level);
+      }
+
+      for (const field of ['publication_date', 'expiration_date'] as const) {
+        reportDate(`video ${field}`, vid[field], url, report);
       }
 
       if (vid.tag.length > LIMITS.MAX_TAGS_PER_VIDEO) {
@@ -864,6 +925,13 @@ export function validateSMIOptions(
             level
           );
         }
+      }
+
+      if (vid.platform && vid['platform:relationship'] === undefined) {
+        errorHandler(
+          new InvalidVideoPlatformRelationship(url, vid.platform),
+          level
+        );
       }
 
       if (

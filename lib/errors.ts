@@ -156,7 +156,9 @@ export class InvalidVideoTitle extends Error {
 
 export class InvalidVideoViewCount extends Error {
   constructor(url: string, count: number) {
-    super(`${url}: video view count must be positive, view count was ${count}`);
+    super(
+      `${url}: video view count must be positive and a whole number, view count was ${count}`
+    );
     this.name = 'InvalidVideoViewCount';
     Error.captureStackTrace(this, InvalidVideoViewCount);
   }
@@ -211,12 +213,12 @@ export class InvalidFieldSize extends Error {
 }
 
 /**
- * An alternate link has no `lang` or `hreflang`
+ * An alternate link has no `lang` or `hreflang`, or one that isn't a language code
  */
 export class InvalidLinkHreflang extends Error {
   constructor(url: string, href: string, value: unknown) {
     super(
-      `${url}: alternate link to "${href}" needs a lang or hreflang string, was passed "${String(value)}"`
+      `${url}: alternate link to "${href}" needs a lang or hreflang such as "en-GB" or "x-default", was passed "${String(value)}"`
     );
     this.name = 'InvalidLinkHreflang';
     Error.captureStackTrace(this, InvalidLinkHreflang);
@@ -240,6 +242,27 @@ export class InvalidVideoRestrictionRelationship extends Error {
     );
     this.name = 'InvalidVideoRestrictionRelationship';
     Error.captureStackTrace(this, InvalidVideoRestrictionRelationship);
+  }
+}
+
+export class InvalidVideoPlatformRelationship extends Error {
+  constructor(url: string, platform: string) {
+    super(
+      `${url}: video platform "${platform}" needs a platform:relationship of allow or deny`
+    );
+    this.name = 'InvalidVideoPlatformRelationship';
+    Error.captureStackTrace(this, InvalidVideoPlatformRelationship);
+  }
+}
+
+/** A date of a video or news item is not a real W3C Datetime */
+export class InvalidDate extends Error {
+  constructor(url: string, field: string, value: string) {
+    super(
+      `${url}: ${field} must be a W3C date, such as 2026-12-01 or 2026-12-01T10:20:00Z, was passed "${value}"`
+    );
+    this.name = 'InvalidDate';
+    Error.captureStackTrace(this, InvalidDate);
   }
 }
 
