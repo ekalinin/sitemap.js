@@ -1294,6 +1294,13 @@ describe('utils', () => {
         assert.deepStrictEqual(urls('/ü a'), all('/ü a'));
       });
 
+      it('are unchanged if they cannot be read as a URL', () => {
+        assert.deepStrictEqual(
+          urls('https://[x', 'https://example.com'),
+          all('https://[x')
+        );
+      });
+
       it('keep the scheme of an app link', () => {
         const url = 'android-app://com.example/https/example.com/a';
         assert.deepStrictEqual(urls(url, 'https://example.com'), all(url));

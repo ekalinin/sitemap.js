@@ -262,9 +262,6 @@ export function formatSitemapDate(value: string | Date): string {
   return date.toISOString();
 }
 
-/**
- * Converts the passed in sitemap entry into one capable of being consumed by SitemapItem
- */
 const VIDEO_URL_FIELDS = [
   'thumbnail_loc',
   'content_loc',
@@ -284,6 +281,9 @@ function toURLIfPossible(value: string, hostname?: string): string {
   }
 }
 
+/**
+ * Converts the passed in sitemap entry into one capable of being consumed by SitemapItem
+ */
 export function normalizeURL(
   elem: string | SitemapItemLoose,
   hostname?: string,

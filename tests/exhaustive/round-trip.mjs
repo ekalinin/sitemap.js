@@ -263,6 +263,22 @@ const VARIANTS = [
     group: 'index',
     property: 'read-back',
   },
+  {
+    name: 'the index writer does not escape URLs',
+    file: 'lib/sitemap-index-stream.js',
+    find: 'new URL(url).toString()',
+    replace: 'url',
+    group: 'index',
+    property: 'read-back',
+  },
+  {
+    name: 'the writer does not escape URLs other than the page, image and link URLs',
+    file: 'lib/utils.js',
+    find: 'return new URL(value, hostname).toString();',
+    replace: 'return value;',
+    group: 'values',
+    property: 'read-back',
+  },
 ];
 
 const print = (line) => process.stdout.write(`${line}\n`);
@@ -497,13 +513,13 @@ const FIELDS = [
     element: 'item',
     field: 'androidLink',
     typical: 'android-app://com.example/https/a',
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'item',
     field: 'ampLink',
     typical: `${PAGE}amp`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   { element: 'img', field: 'url', typical: `${PAGE}j.jpg`, values: URLS },
   { element: 'img', field: 'caption', typical: 'caption', values: [HOSTILE] },
@@ -518,13 +534,13 @@ const FIELDS = [
     element: 'img',
     field: 'license',
     typical: `${PAGE}license`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
     field: 'thumbnail_loc',
     typical: `${PAGE}u.jpg`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
@@ -542,13 +558,13 @@ const FIELDS = [
     element: 'video',
     field: 'content_loc',
     typical: `${PAGE}v.mp4`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
     field: 'player_loc',
     typical: `${PAGE}player`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
@@ -619,7 +635,7 @@ const FIELDS = [
     element: 'video',
     field: 'gallery_loc',
     typical: `${PAGE}gallery`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
   },
   {
     element: 'video',
@@ -666,7 +682,7 @@ const FIELDS = [
     element: 'video',
     field: 'uploader:info',
     typical: `${PAGE}users/g`,
-    values: [HOSTILE],
+    values: [HOSTILE, ...URLS],
     beside: { uploader: 'u' },
   },
   {

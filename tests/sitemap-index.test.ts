@@ -327,7 +327,7 @@ describe('sitemapIndex', () => {
       const { bytes: emptyBytes } = await writeIndex([], THROW);
       const urlOfEntry = (bytes: number): string =>
         'https://example.com/é'.padEnd(
-          bytes - Buffer.byteLength('<sitemap><loc></loc></sitemap>') - 1,
+          bytes - Buffer.byteLength('<sitemap><loc></loc></sitemap>') - 5,
           'x'
         );
       function* urlsFilling(total: number): Generator<string> {
