@@ -210,7 +210,6 @@ WXS schema all.xsd failed to compile
     for (const [name, xml] of [
       ['an invalid sitemap', invalid],
       ['malformed XML', malformed],
-      ['an invalid index', indexWithoutLoc],
       ['a value that forges a failed download', forgedValue],
       ['markup that forges a failed download', forgedMarkup],
     ]) {

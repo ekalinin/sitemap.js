@@ -52,7 +52,7 @@ function toRejection(error: Error, stderr: string): [Error, string?] {
 
 /**
  * Verify the passed in xml is a valid sitemap or sitemap index. Requires
- * xmllib be installed
+ * xmllint to be installed
  *
  * Security: This function always pipes XML content via stdin to prevent
  * command injection vulnerabilities. Never pass user-controlled strings
