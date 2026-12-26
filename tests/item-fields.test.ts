@@ -98,7 +98,6 @@ const expected: Partial<SitemapItem> = {
   links: item.links.map(({ lang, url }) => ({ lang, url })),
 };
 delete expected.fullPrecisionPriority;
-delete expected.expires;
 
 type MustBeNever<T extends never> = T;
 export type MissingFromLooseTypes = MustBeNever<

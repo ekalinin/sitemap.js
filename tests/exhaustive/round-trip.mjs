@@ -43,10 +43,6 @@ const KNOWN_FINDINGS = [
     key: /^read-back \| sizes \| (img\.(caption|title), characters = 513|img\.geoLocation, characters = 65537|news\.title, characters = 201|news\.publication\.name, characters = 257|img, elements = 1001|(video|links), elements = 101)$/,
   },
   {
-    name: 'the parser does not read <expires>',
-    key: /^read-back \| values \| item\.expires = /,
-  },
-  {
     name: 'the writer drops a video duration of 0',
     key: /^read-back \| values \| video\.duration = 0$/,
   },
@@ -164,6 +160,14 @@ const VARIANTS = [
     file: 'lib/sitemap-item-stream.js',
     find: 'if (video.rating !== undefined) {',
     replace: 'if (video.rating) {',
+    group: 'values',
+    property: 'read-back',
+  },
+  {
+    name: 'the parser does not read <expires>',
+    file: 'lib/sitemap-parser.js',
+    find: 'this.currentItem.expires = text;',
+    replace: '',
     group: 'values',
     property: 'read-back',
   },
