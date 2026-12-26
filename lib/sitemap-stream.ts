@@ -7,6 +7,7 @@ import {
   pipeline,
 } from 'node:stream';
 import {
+  type SitemapItem,
   type SitemapItemLoose,
   ErrorLevel,
   type ErrorHandler,
@@ -66,6 +67,17 @@ const getURLSetNs = (xmlns: NSArgs, xslURL?: string): string => {
 };
 
 export const closetag = '</urlset>';
+
+export class RenderedEntry {
+  constructor(
+    readonly item: SitemapItemLoose,
+    readonly smi: SitemapItem,
+    readonly xml: string,
+    readonly hostname: string | undefined,
+    readonly lastmodDateOnly: boolean
+  ) {}
+}
+
 export interface SitemapStreamOptions extends TransformOptions {
   hostname?: string;
   level?: ErrorLevel;
@@ -176,19 +188,13 @@ export class SitemapStream extends Transform {
     this.hasHeadOutput = true;
     const { xmlns } = this;
     const head = getURLSetNs(xmlns, this.xslUrl);
-    this.undeclaredPrefixes = NAMESPACE_PREFIXES.filter(
-      (p) =>
-        !xmlns[p] && !xmlns.custom?.some((ns) => ns.startsWith(`xmlns:${p}=`))
-    );
+    this.undeclaredPrefixes = findUndeclaredPrefixes(xmlns);
     return head;
   }
 
   private declareMissingNamespaces(urlXML: string): string {
-    const missing = this.undeclaredPrefixes.filter((p) =>
-      hasTagWithPrefix(urlXML, p)
-    );
-    if (!missing.length) return urlXML;
-    const declarations = missing.map((p) => ` ${NAMESPACES[p]}`).join('');
+    const declarations = missingDeclarations(urlXML, this.undeclaredPrefixes);
+    if (!declarations) return urlXML;
     return `<url${declarations}${urlXML.slice('<url'.length)}`;
   }
 
@@ -198,15 +204,26 @@ export class SitemapStream extends Transform {
    * `ErrorLevel.THROW`
    */
   protected itemXML(item: SitemapItemLoose | string): string {
-    const xml = sitemapItemToXML(
-      validateSMIOptions(
-        normalizeURL(item, this.hostname, this.lastmodDateOnly),
-        this.level,
-        this.errorHandler
-      )
-    );
-    const head = this.hasHeadOutput ? '' : this.headXML();
-    return head + this.declareMissingNamespaces(xml);
+    const smi = normalizeURL(item, this.hostname, this.lastmodDateOnly);
+    const xml = sitemapItemToXML(this.checked(smi));
+    return this.headIfFirst() + this.declareMissingNamespaces(xml);
+  }
+
+  private checked(smi: SitemapItem): SitemapItem {
+    return validateSMIOptions(smi, this.level, this.errorHandler);
+  }
+
+  private headIfFirst(): string {
+    return this.hasHeadOutput ? '' : this.headXML();
+  }
+
+  private renderedXML(entry: RenderedEntry): string {
+    const isCurrent =
+      entry.hostname === this.hostname &&
+      entry.lastmodDateOnly === this.lastmodDateOnly;
+    if (!isCurrent) return this.itemXML(entry.item);
+    this.checked(entry.smi);
+    return this.headIfFirst() + this.declareMissingNamespaces(entry.xml);
   }
 
   _transform(
@@ -216,7 +233,10 @@ export class SitemapStream extends Transform {
   ): void {
     let xml: string;
     try {
-      xml = this.itemXML(item);
+      xml =
+        item instanceof RenderedEntry
+          ? this.renderedXML(item)
+          : this.itemXML(item);
     } catch (err) {
       callback(toError(err));
       return;
@@ -230,6 +250,68 @@ export class SitemapStream extends Transform {
     }
     this.push(closetag);
     cb();
+  }
+}
+
+function findUndeclaredPrefixes(xmlns: NSArgs) {
+  return NAMESPACE_PREFIXES.filter(
+    (p) =>
+      !xmlns[p] && !xmlns.custom?.some((ns) => ns.startsWith(`xmlns:${p}=`))
+  );
+}
+
+function missingDeclarations(
+  urlXML: string,
+  undeclared: ReturnType<typeof findUndeclaredPrefixes>
+): string {
+  return undeclared
+    .filter((p) => hasTagWithPrefix(urlXML, p))
+    .map((p) => ` ${NAMESPACES[p]}`)
+    .join('');
+}
+
+const ENTRY_METHODS = [
+  'write',
+  '_write',
+  '_writev',
+  '_transform',
+  '_construct',
+  'itemXML',
+] as const;
+
+export function usesOwnEntryMethods(sitemap: SitemapStream): boolean {
+  return (
+    sitemap instanceof SitemapStream &&
+    ENTRY_METHODS.every(
+      (name) => sitemap[name] === SitemapStream.prototype[name]
+    )
+  );
+}
+
+export function measureHead({ xmlns, xslUrl }: SitemapStream): number {
+  try {
+    return Buffer.byteLength(getURLSetNs(xmlns, xslUrl));
+  } catch {
+    return 0;
+  }
+}
+
+export function renderAhead(
+  sitemap: SitemapStream,
+  item: SitemapItemLoose
+): { chunk: RenderedEntry; bytes: number } | undefined {
+  try {
+    const { hostname, lastmodDateOnly } = sitemap;
+    const smi = normalizeURL(item, hostname, lastmodDateOnly);
+    const xml = sitemapItemToXML(smi);
+    const undeclared = findUndeclaredPrefixes(sitemap.xmlns);
+    const bytes = Buffer.byteLength(xml + missingDeclarations(xml, undeclared));
+    return {
+      chunk: new RenderedEntry(item, smi, xml, hostname, lastmodDateOnly),
+      bytes,
+    };
+  } catch {
+    return undefined;
   }
 }
 

@@ -31,6 +31,7 @@ describe('serveSitemap', () => {
   });
 
   async function listen(handler: SitemapHandler): Promise<number> {
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises -- callers pass the handler directly, and a rejection fails the test
     const server = createServer(handler).listen(0, '127.0.0.1');
     servers.push(server);
     await once(server, 'listening');
@@ -100,6 +101,33 @@ describe('serveSitemap', () => {
       return handler(req, res);
     });
     assert.strictEqual((await mounted('/maps/sitemap-2.xml')).status, 200);
+  });
+
+  it('warns about a served sitemap that has more than 1,000 news entries', async () => {
+    const logged: string[] = [];
+    const get = await serve(
+      serveSitemap({
+        hostname,
+        publicBasePath: '/maps',
+        limit: 1001,
+        entries: Array.from({ length: 1002 }, (_, i) => ({
+          url: `/n/${i}`,
+          news: {
+            title: 'Merger talks',
+            publication: { name: 'The Example Times', language: 'en' },
+            publication_date: '2026-12-25',
+          },
+        })),
+        logger: (level, ...message) =>
+          logged.push(`${level}: ${message.join(' ')}`),
+      })
+    );
+    assert.strictEqual((await get('/maps/sitemap.xml')).status, 200);
+    assert.strictEqual(logged.length, 1);
+    assert.match(
+      logged[0],
+      /^warn: https:\/\/example\.com\/maps\/sitemap-0\.xml /
+    );
   });
 
   it('keeps the headers that the app set', async () => {

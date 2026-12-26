@@ -22,6 +22,7 @@ import {
   getURLError,
 } from './validation.js';
 import { LIMITS } from './constants.js';
+import { formatSitemapDate } from './utils.js';
 import {
   IMAGE_FIELDS,
   NEWS_FIELDS,
@@ -74,7 +75,6 @@ const imageTemplate: Img = {
 };
 
 const linkTemplate: LinkItem = {
-  lang: '',
   url: '',
 };
 
@@ -160,6 +160,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
       const rel = getAttrValue(tag.attributes.rel);
       const href = getAttrValue(tag.attributes.href);
       const hreflang = getAttrValue(tag.attributes.hreflang);
+      const media = getAttrValue(tag.attributes.media);
 
       if (!rel || !href) {
         this.report(
@@ -170,14 +171,17 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         return;
       }
 
-      if (rel === 'alternate' && hreflang) {
-        this.currentLink.url = href;
-        this.currentLink.lang = hreflang;
+      if (rel === 'alternate' && (hreflang || media)) {
+        this.currentLink = {
+          ...(hreflang && { lang: hreflang }),
+          url: href,
+          ...(media && { media }),
+        };
       } else if (rel === 'alternate') {
         this.dontpushCurrentLink = true;
         if (this.currentItem.androidLink !== undefined) {
           this.warnDropped(
-            'a <url> has more than one alternate xhtml:link without hreflang; only the last one is kept'
+            'a <url> has more than one alternate xhtml:link without hreflang or media; only the last one is kept'
           );
         }
         this.currentItem.androidLink = href;
@@ -193,7 +197,8 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         return;
       }
 
-      for (const name of ['media', 'type']) {
+      // An alternate link keeps its media
+      for (const name of rel === 'alternate' ? ['type'] : ['media', 'type']) {
         if (getAttrValue(tag.attributes[name]) !== undefined) {
           this.warnDropped(`the ${name} attribute of xhtml:link is dropped`);
         }
@@ -251,17 +256,13 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         }
         break;
       case TagNames.expires:
-        {
-          // toJSON() returns null for a date such as 2024-13-45.
-          const expires = isValidISODate(text) && new Date(text).toJSON();
-          if (expires && isValidISODate(expires)) {
-            this.currentItem.expires = expires;
-          } else {
-            this.report(
-              'warn',
-              `Invalid expires date format "${text}" - expected ISO 8601 format`
-            );
-          }
+        if (isValidISODate(text) && !Number.isNaN(Date.parse(text))) {
+          this.currentItem.expires = formatSitemapDate(text);
+        } else {
+          this.report(
+            'warn',
+            `Invalid expires date format "${text}" - expected ISO 8601 format`
+          );
         }
         break;
       default: {
