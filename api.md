@@ -250,7 +250,7 @@ await simpleSitemapAndIndex({
 
 - **hostname** (required): The base URL for all sitemap entries. Must be a valid `http://` or `https://` URL.
 - **sitemapHostname** (optional): The base URL for sitemap index entries if different from `hostname`. Must be a valid `http://` or `https://` URL.
-- **destinationDir** (required): Directory where sitemaps and index will be written, relative to the current working directory. Absolute paths are rejected, as are path traversal sequences (`..`). If you need to write to an absolute path, use [SitemapAndIndexStream](#sitemapandindexstream) and validate the destination yourself.
+- **destinationDir** (required): Directory where sitemaps and index will be written. Pass an absolute path, or a path relative to the current working directory, such as `../public`. It's created if it doesn't exist. This path must be trusted. If any part of it comes from untrusted input, [check it first](#security).
 - **sourceData** (required): URL source data. Can be:
   - Array of strings (URLs)
   - Array of `SitemapItemLoose` objects
@@ -270,9 +270,24 @@ await simpleSitemapAndIndex({
 - Maximum URL length enforced at 2048 characters per sitemaps.org specification
 - URLs are parsed and validated to ensure they are well-formed
 
+**Destination Directory:**
+
+`destinationDir` must be trusted. `simpleSitemapAndIndex` writes to any folder that it names, including through an absolute path or `..`. It rejects only a value that is empty, isn't a string, or contains a null byte. If any part of the path comes from untrusted input, check that the result is inside a base folder that you choose:
+
+```js
+import { resolve, sep } from 'node:path';
+
+const base = resolve('./sitemaps');
+const destinationDir = resolve(base, untrustedFolder);
+if (!destinationDir.startsWith(base + sep)) {
+  throw new Error('The folder must be inside ./sitemaps');
+}
+```
+
+This check doesn't follow symbolic links, so don't let untrusted users create links in the base folder.
+
 **Path Traversal Protection:**
-- `destinationDir` must be a relative path; absolute paths such as `/tmp/sitemaps` or `C:\sitemaps` are rejected
-- `destinationDir` and `publicBasePath` are checked for path traversal sequences (`..`)
+- `publicBasePath` is checked for path traversal sequences (`..`)
 - Validation detects `..` in all positions (beginning, middle, end, standalone)
 - Both Unix-style (`/`) and Windows-style (`\`) path separators are normalized and checked
 - Null bytes (`\0`) are rejected to prevent path manipulation attacks
@@ -299,7 +314,7 @@ await simpleSitemapAndIndex({
 May throw:
 
 - `InvalidHostnameError`: Invalid or malformed hostname/sitemapHostname
-- `InvalidPathError`: destinationDir is absolute, or contains path traversal or invalid characters
+- `InvalidPathError`: destinationDir is empty, isn't a string, or contains a null byte
 - `InvalidPublicBasePathError`: publicBasePath contains path traversal or invalid characters
 - `InvalidLimitError`: limit is out of range (not 1-50,000)
 - `InvalidXSLUrlError`: xslUrl is invalid or potentially malicious
