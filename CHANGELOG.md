@@ -195,6 +195,8 @@
   is valid without it still passes. Other failures, such as a missing `xml.xsd`,
   a web page in place of a schema, or a dropped connection, stop every sitemap
   from passing.
+- `sitemap --validate` and `xmlLint` accept a valid sitemap index (#581). They
+  used to reject every index with `No matching global declaration available`.
 - `sitemap --validate` and `xmlLint` work if the path of the installed package
   contains `#`, `?` or a percent escape such as `%41`. They used to reject every
   sitemap.
