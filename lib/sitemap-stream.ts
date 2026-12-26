@@ -7,6 +7,7 @@ import {
   pipeline,
 } from 'node:stream';
 import {
+  type SitemapItem,
   type SitemapItemLoose,
   ErrorLevel,
   type ErrorHandler,
@@ -203,13 +204,14 @@ export class SitemapStream extends Transform {
    * `ErrorLevel.THROW`
    */
   protected itemXML(item: SitemapItemLoose | string): string {
-    const xml = sitemapItemToXML(
-      validateSMIOptions(
-        normalizeURL(item, this.hostname, this.lastmodDateOnly),
-        this.level,
-        this.errorHandler
-      )
+    const smi = normalizeURL(item, this.hostname, this.lastmodDateOnly);
+    return this.entryXML(
+      validateSMIOptions(smi, this.level, this.errorHandler)
     );
+  }
+
+  private entryXML(smi: SitemapItem): string {
+    const xml = sitemapItemToXML(smi);
     const head = this.hasHeadOutput ? '' : this.headXML();
     return head + this.declareMissingNamespaces(xml);
   }
@@ -238,32 +240,38 @@ export class SitemapStream extends Transform {
   }
 }
 
-const WRITE_METHODS = ['write', '_write', '_transform'] as const;
+const ENTRY_METHODS = [
+  'write',
+  '_write',
+  '_writev',
+  '_transform',
+  'itemXML',
+] as const;
 
-export function rendersItsOwnEntries(sitemap: SitemapStream): boolean {
+export function usesOwnEntryMethods(sitemap: SitemapStream): boolean {
   return (
     sitemap instanceof SitemapStream &&
-    WRITE_METHODS.every(
+    ENTRY_METHODS.every(
       (name) => sitemap[name] === SitemapStream.prototype[name]
     )
   );
 }
 
-export function renderEntry(
+export function renderAhead(
   sitemap: SitemapStream,
-  item: SitemapItemLoose,
-  level = sitemap.level
-): string {
-  const original = sitemap.level;
-  sitemap.level = level;
+  item: SitemapItemLoose
+): { smi: SitemapItem; xml: string } {
+  const smi = normalizeURL(item, sitemap.hostname, sitemap.lastmodDateOnly);
   try {
-    return sitemap['itemXML'](item);
+    return { smi, xml: sitemap['entryXML'](smi) };
   } catch (err) {
-    sitemap.destroy(toError(err));
+    reportInvalid(sitemap, smi);
     throw err;
-  } finally {
-    sitemap.level = original;
   }
+}
+
+export function reportInvalid(sitemap: SitemapStream, smi: SitemapItem): void {
+  validateSMIOptions(smi, sitemap.level, sitemap.errorHandler);
 }
 
 /**

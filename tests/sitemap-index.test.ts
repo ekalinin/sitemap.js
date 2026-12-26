@@ -6,6 +6,7 @@ import {
   InvalidLimitError,
   LIMITS,
   SitemapStream,
+  type SitemapStreamOptions,
 } from '../dist/index.js';
 import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -24,6 +25,7 @@ import {
 } from '../dist/lib/sitemap-index-stream.js';
 import { streamToPromise } from '../dist/lib/sitemap-stream.js';
 import {
+  type DuplexOptions,
   finished as finishedCallback,
   PassThrough,
   Readable,
@@ -1511,9 +1513,6 @@ describe('sitemapAndIndex', () => {
     });
 
     it('counts multibyte UTF-8 bytes accurately', async () => {
-      // Each '漢' is 1 UTF-16 code unit (.length) but 3 UTF-8 bytes.
-      // 9,000,000 chars = 9M code units (< 50M), 27 MB UTF-8.
-      // Two entries = 18M code units (< 50M), 54 MB UTF-8 (> 52,428,800).
       const multibyteCaption = '漢'.repeat(9_000_000);
       const result = await writeEntriesToMemory([
         {
@@ -1565,13 +1564,12 @@ describe('sitemapAndIndex', () => {
       const wrapperBytes = Buffer.byteLength(emptyProbe);
       const entryOverheadWithInline = Buffer.byteLength(probe) - wrapperBytes;
 
-      // Without counting the two inline xmlns:image attributes, two entries would fit;
-      // with them counted, total exceeds LIMITS.MAX_SITEMAP_BYTES by 10 bytes.
+      const bytesOverLimit = 10;
       const totalCaptionBudget =
         LIMITS.MAX_SITEMAP_BYTES -
         wrapperBytes -
         2 * entryOverheadWithInline +
-        10;
+        bytesOverLimit;
       const half = Math.floor(totalCaptionBudget / 2);
       assert.ok(
         wrapperBytes +
@@ -1824,24 +1822,179 @@ describe('sitemapAndIndex', () => {
       ]);
     });
 
-    it('splits by size for a subclass that overrides itemXML', async () => {
-      class CommentedSitemap extends SitemapStream {
+    const bigEntry = (n: number): SitemapItemLoose => ({
+      url: `https://example.com/${n}`,
+      img: [
+        { url: 'https://example.com/a.jpg', caption: 'a'.repeat(30_000_000) },
+      ],
+    });
+
+    it('writes every entry when itemXML remembers what it has seen', async () => {
+      const seen = new Set<unknown>();
+      class UniqueSitemap extends SitemapStream {
         protected itemXML(item: SitemapItemLoose | string): string {
-          return super.itemXML(item).replace('</url>', '<!--custom--></url>');
+          const xml = super.itemXML(item);
+          const isNew = !seen.has(item);
+          seen.add(item);
+          return isNew ? xml : '';
         }
       }
-      const caption = 'a'.repeat(30_000_000);
       const { sitemaps } = await writeEntriesToMemory(
-        [1, 2].map((n) => ({
+        [bigEntry(1), bigEntry(2)],
+        { makeSitemap: () => new UniqueSitemap({ level: ErrorLevel.SILENT }) }
+      );
+      const xml = Buffer.concat(sitemaps).toString();
+      assert.ok(xml.includes('/1</loc>') && xml.includes('/2</loc>'));
+    });
+
+    for (const method of ['_write', '_transform'] as const) {
+      it(`gives the original items to a subclass that overrides ${method}`, async () => {
+        const received: unknown[] = [];
+        class Recorder extends SitemapStream {}
+        Recorder.prototype[method] = function (
+          item: SitemapItemLoose,
+          encoding: string,
+          callback: () => void
+        ): void {
+          received.push(item);
+          SitemapStream.prototype[method].call(
+            this,
+            item,
+            encoding as BufferEncoding,
+            callback
+          );
+        };
+        const items = ['https://example.com/1', 'https://example.com/2'];
+        await writeEntriesToMemory(items, {
+          makeSitemap: () => new Recorder(),
+        });
+        assert.deepStrictEqual(received, items);
+      });
+    }
+
+    it('gives the original items to a sitemap with a writev option', async () => {
+      const received: unknown[] = [];
+      const options: DuplexOptions = {
+        writev: (chunks, callback) => {
+          received.push(...chunks.map(({ chunk }) => chunk));
+          callback();
+        },
+      };
+      const items = ['https://example.com/1', 'https://example.com/2'];
+      await writeEntriesToMemory(items, {
+        makeSitemap: () => {
+          const sitemap = new SitemapStream(options as SitemapStreamOptions);
+          sitemap.cork();
+          setImmediate(() => sitemap.uncork());
+          return sitemap;
+        },
+      });
+      assert.deepStrictEqual(received, items);
+    });
+
+    it('checks an entry with the options of the sitemap that it is written to', async () => {
+      const entries = [
+        bigEntry(1),
+        { ...bigEntry(2), changefreq: 'nope' as EnumChangefreq },
+      ];
+      const levels = [ErrorLevel.SILENT, ErrorLevel.THROW];
+      const write = (order: ErrorLevel[]): Promise<{ sitemaps: Buffer[] }> =>
+        writeEntriesToMemory(entries, {
+          makeSitemap: (i) =>
+            new SitemapStream({
+              level: order[i],
+              errorHandler: (err, level) => {
+                if (
+                  level === ErrorLevel.THROW &&
+                  err instanceof ChangeFreqInvalidError
+                ) {
+                  throw err;
+                }
+              },
+            }),
+        });
+      await assert.rejects(write(levels), ChangeFreqInvalidError);
+      assert.strictEqual((await write(levels.reverse())).sitemaps.length, 2);
+    });
+
+    it('emits an Error when errorHandler throws something else', async () => {
+      await assert.rejects(
+        writeEntriesToMemory(
+          [
+            {
+              url: 'https://example.com/',
+              changefreq: 'nope' as EnumChangefreq,
+            },
+          ],
+          {
+            makeSitemap: () =>
+              new SitemapStream({
+                errorHandler: () => {
+                  throw 'plain string';
+                },
+              }),
+          }
+        ),
+        new Error('plain string')
+      );
+    });
+
+    it('lets errorHandler change the level of its sitemap', async () => {
+      let reports = 0;
+      await writeEntriesToMemory(
+        [1, 2, 3].map((n) => ({
           url: `https://example.com/${n}`,
-          img: [{ url: 'https://example.com/a.jpg', caption }],
+          changefreq: 'nope' as EnumChangefreq,
         })),
         {
-          makeSitemap: () => new CommentedSitemap({ level: ErrorLevel.SILENT }),
+          makeSitemap: () => {
+            const sitemap: SitemapStream = new SitemapStream({
+              errorHandler: () => {
+                reports++;
+                sitemap.level = ErrorLevel.SILENT;
+              },
+            });
+            return sitemap;
+          },
         }
       );
-      assert.strictEqual(sitemaps.length, 2);
-      assert.ok(sitemaps.every((xml) => xml.includes('<!--custom--></url>')));
+      assert.strictEqual(reports, 1);
+    });
+
+    it('writes the head first when the caller has corked its own entry', async () => {
+      const { sitemaps } = await writeEntriesToMemory(
+        ['https://example.com/a'],
+        {
+          makeSitemap: () => {
+            const sitemap = new SitemapStream();
+            sitemap.cork();
+            sitemap.write('https://example.com/home');
+            process.nextTick(() => sitemap.uncork());
+            return sitemap;
+          },
+        }
+      );
+      assert.match(
+        sitemaps[0].toString(),
+        /^<\?xml.*<urlset.*home<\/loc>.*\/a<\/loc>.*<\/urlset>$/
+      );
+    });
+
+    it('calls getSitemapStream during the first write', () => {
+      let calls = 0;
+      const stream = new SitemapAndIndexStream({
+        getSitemapStream: () => {
+          calls++;
+          return [
+            'https://example.com/sitemap-0.xml',
+            new SitemapStream(),
+            new PassThrough() as unknown as WriteStream,
+          ];
+        },
+      });
+      stream.write('https://example.com/a');
+      assert.strictEqual(calls, 1);
+      stream.destroy();
     });
 
     for (const items of [

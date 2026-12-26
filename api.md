@@ -180,7 +180,7 @@ Use this to take a stream which may go over the sitemaps.org limits of 50,000 UR
 SitemapAndIndexStream consumes a stream of urls and streams out index entries while writing individual urls to the streams you give it.
 Provide it with a function which when provided with an index returns a url where the sitemap will ultimately be hosted and a stream to write the current sitemap to. This function will be called every time the next item in the stream would exceed either the provided `limit` or 52,428,800 uncompressed UTF-8 bytes (including the XML header, `<urlset>`, inline namespace declarations, and closing `</urlset>` tag), whichever comes first.
 An entry that exceeds 52,428,800 bytes on its own is written to its own sitemap with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
-If `getSitemapStream` returns a stream that isn't a `SitemapStream`, or a subclass that overrides `write`, `_write`, or `_transform`, the size of its entries is unknown, so that sitemap splits only at `limit`. A subclass that overrides `itemXML` still splits at 50 MB.
+If `getSitemapStream` returns a stream that isn't a `SitemapStream`, or a subclass that overrides `itemXML`, `write`, `_write`, `_writev`, or `_transform`, the size of its entries is unknown, so that sitemap splits only at `limit`. The size also leaves out anything that you write to the sitemap yourself, or add in `_flush` or `push`.
 
 ```js
 import { createReadStream, createWriteStream } from 'fs';
