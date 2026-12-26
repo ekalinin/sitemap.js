@@ -317,6 +317,49 @@ describe('cli', () => {
     }
   );
 
+  describe('without --index', () => {
+    const generate = (count: number, ...args: string[]) =>
+      spawnSync(process.execPath, ['./dist/cli.js', ...args], {
+        encoding: 'utf8',
+        input: 'https://example.com/\n'.repeat(count),
+        maxBuffer: 64 * 1024 * 1024,
+      });
+
+    it('exits with code 1 when the input has more than 50,000 urls', () => {
+      const { status, stderr } = generate(50001);
+      assert.match(stderr, /The input has more than 50000 URLs.*use --index/);
+      assert.doesNotMatch(stderr, /Unhandled|--prepend/);
+      assert.strictEqual(status, 1);
+    });
+
+    it('has the same limit with --gzip', () => {
+      const { status, stderr } = generate(50001, '--gzip');
+      assert.match(stderr, /The input has more than 50000 URLs/);
+      assert.strictEqual(status, 1);
+    });
+
+    it('has the same limit for a file', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      const file = path.join(dir, 'urls.txt');
+      try {
+        fs.writeFileSync(file, 'https://example.com/\n'.repeat(50001));
+        const { status, stderr } = generate(0, file);
+        assert.match(stderr, /The input has more than 50000 URLs/);
+        assert.strictEqual(status, 1);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('writes exactly 50,000 urls', () => {
+      const { status, stdout, stderr } = generate(50000);
+      assert.strictEqual(stderr, '');
+      assert.strictEqual(status, 0);
+      assert.strictEqual(stdout.split('<url>').length - 1, 50000);
+      assert.ok(stdout.endsWith('</url></urlset>'));
+    });
+  });
+
   for (const { args, code, skip = false } of [
     { args: 'no-such-file.txt', code: 1 },
     {

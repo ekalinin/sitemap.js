@@ -218,6 +218,10 @@
 - `sitemap --prepend` exits with code 1 when the existing sitemap and the new
   URLs together exceed 50,000 URLs, and its limit error points to `--index`.
   It used to write a sitemap with more than 50,000 URLs and exit 0.
+- `sitemap` without `--index` exits with code 1 when its input has more than
+  50,000 URLs, and the error points to `--index` (#584). It used to write them
+  all to one sitemap and exit 0. The output can already be partly written when
+  the error appears.
 - The `update-sitemap` example appends new URLs after the existing entries,
   respects backpressure, and leaves the original file untouched when parsing,
   size limits, or writing fail. The README now describes how to append to an

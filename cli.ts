@@ -220,10 +220,11 @@ Use XMLLib to validate your sitemap (requires xmllib)
   }
   pipeToStdout(streams, { quietEPIPE: false });
 } else {
-  const SPLIT_ADVICE =
-    'To split them across sitemaps, pass both the existing and the new URLs to --index, which ignores --prepend';
-  const sources: (() => AsyncIterable<unknown>)[] = [];
   const prepend = argv.prepend;
+  const SPLIT_ADVICE = prepend
+    ? 'To split them across sitemaps, pass both the existing and the new URLs to --index, which ignores --prepend'
+    : 'To split them across sitemaps, use --index';
+  const sources: (() => AsyncIterable<unknown>)[] = [];
   if (prepend) {
     sources.push(async function* () {
       const parser = new XMLToSitemapItemStream();
@@ -244,34 +245,33 @@ Use XMLLib to validate your sitemap (requires xmllib)
   }
   sources.push(() => lineSeparatedURLsToSitemapOptions(pickStreamOrArg()));
 
+  const tooMany = prepend
+    ? `--prepend file ${prepend} and the new URLs together have`
+    : 'The input has';
+  let total = 0;
   const streams: [Readable, ...Writable[]] = [
     Readable.from(concatSources(...sources)),
+    new Transform({
+      objectMode: true,
+      transform(
+        item: unknown,
+        _encoding: string,
+        callback: (error?: Error | null, data?: unknown) => void
+      ): void {
+        total++;
+        if (total > LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
+          callback(
+            new Error(
+              `${tooMany} more than ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs, the most a sitemap may hold. ${SPLIT_ADVICE}`
+            )
+          );
+          return;
+        }
+        callback(null, item);
+      },
+    }),
+    new SitemapStream(),
   ];
-  if (prepend) {
-    let total = 0;
-    streams.push(
-      new Transform({
-        objectMode: true,
-        transform(
-          item: unknown,
-          _encoding: string,
-          callback: (error?: Error | null, data?: unknown) => void
-        ): void {
-          total++;
-          if (total > LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
-            callback(
-              new Error(
-                `--prepend file ${prepend} and the new URLs together have more than ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URLs, the most a sitemap may hold. ${SPLIT_ADVICE}`
-              )
-            );
-            return;
-          }
-          callback(null, item);
-        },
-      })
-    );
-  }
-  streams.push(new SitemapStream());
   if (argv.gzip) {
     streams.push(...createGzipStreams());
   }
