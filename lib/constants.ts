@@ -57,7 +57,7 @@ export const LIMITS = {
   MAX_URL_ENTRIES: 50000,
 
   ISO_DATE_REGEX:
-    /^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[+-]\d{2}:\d{2}|Z)?)?)?)?$/,
+    /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d{3})?([+-]\d{2}:\d{2}|Z)?)?$/,
 
   MAX_CUSTOM_NAMESPACES: 20,
   MAX_NAMESPACE_LENGTH: 512,
@@ -84,6 +84,9 @@ export const GZIP_INPUT_CHUNK_LENGTH = 64 * 1024;
 export const INVALID_XML_CHARS_REGEX =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u0084\u0086-\u009F\uD800-\uDFFF\p{NChar}]/gu;
+
+export const W3C_DATE_REGEX =
+  /^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[+-]\d{2}:\d{2}|Z)?)?)?)?$/;
 
 export const MAX_CODE_POINT = 0x10ffff;
 

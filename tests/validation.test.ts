@@ -144,4 +144,18 @@ describe('remaining value guards', () => {
     ])
       assert.equal(isValidISODate(bad), false, bad);
   });
+
+  it('isValidISODate rejects dates that do not exist in the short W3C forms', () => {
+    for (const bad of [
+      '2030-00',
+      '2030-13',
+      '2030-02-30T10:00Z',
+      '2030-01-01T25:00Z',
+      '2030-01-01T10:61Z',
+      '2030-01-01T10:00+99:00',
+      '2030-01-01T10:00:61.5Z',
+    ])
+      assert.equal(isValidISODate(bad), false, bad);
+    assert.equal(isValidISODate('2028-02-29T10:00Z'), true);
+  });
 });

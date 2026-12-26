@@ -36,7 +36,7 @@ const KNOWN_FINDINGS = [
   },
   {
     name: 'the parser drops dates that the writer accepts',
-    key: /^read-back \| values \| (video|news)\.(expiration|publication)_date = "(2012|2012-07|2012-07-16T19:20(Z|\+08:00)|2012-07-16T19:20:30\.45?Z|yesterday)"$/,
+    key: /^read-back \| values \| (video|news)\.(expiration|publication)_date = "yesterday"$/,
   },
   {
     name: 'the parser drops or cuts values over a limit that the writer does not check',
@@ -59,6 +59,14 @@ const KNOWN_FINDINGS = [
 // Each variant breaks one step. Add one for each new step that a mistake could
 // break.
 const VARIANTS = [
+  {
+    name: 'the parser drops the short W3C date forms',
+    file: 'lib/validation.js',
+    find: 'W3C_DATE_REGEX.test(date)',
+    replace: 'false',
+    group: 'values',
+    property: 'read-back',
+  },
   {
     name: 'text() does not escape "&"',
     file: 'lib/sitemap-xml.js',
