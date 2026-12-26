@@ -18,6 +18,7 @@ import { SitemapStream, stylesheetInclude } from './sitemap-stream.js';
 import { element, otag, ctag } from './sitemap-xml.js';
 import {
   DEFAULT_SITEMAP_ITEM_LIMIT,
+  LIMITS,
   SITEMAP_NAMESPACE_URI,
 } from './constants.js';
 import { validateLimit, validateURL, validateXSLUrl } from './validation.js';
@@ -46,7 +47,8 @@ export interface SitemapIndexStreamOptions extends TransformOptions {
   lastmodDateOnly?: boolean;
 
   /**
-   * How to handle errors in passed in urls
+   * How to handle errors in passed in urls, and an index over 50,000 sitemaps
+   * or 50 MB
    *
    * @default ErrorLevel.WARN
    */
@@ -58,8 +60,8 @@ export interface SitemapIndexStreamOptions extends TransformOptions {
   xslUrl?: string;
 
   /**
-   * Receives warnings about invalid index items. Defaults to the console;
-   * pass `false` to silence.
+   * Receives warnings about invalid index items, and an index over 50,000
+   * sitemaps or 50 MB. Defaults to the console; pass `false` to silence.
    */
   logger?: Logger | false;
 }
@@ -80,6 +82,8 @@ export class SitemapIndexStream extends Transform {
   xslUrl?: string;
   logger: Logger;
   private hasHeadOutput: boolean;
+  private indexedSitemaps = 0;
+  private indexBytes = closetag.length;
 
   /**
    * `SitemapIndexStream` is a Transform stream that takes `IndexItem`s or sitemap URL strings and outputs a stream of sitemap index XML.
@@ -119,7 +123,30 @@ export class SitemapIndexStream extends Transform {
     if (this.xslUrl) {
       stylesheet = stylesheetInclude(this.xslUrl);
     }
-    this.push(xmlDec + stylesheet + sitemapIndexTagStart);
+    const head = xmlDec + stylesheet + sitemapIndexTagStart;
+    this.indexBytes += Buffer.byteLength(head);
+    this.push(head);
+  }
+
+  private countIndexEntry(xml: string): void {
+    const { MAX_SITEMAPS_PER_INDEX, MAX_SITEMAP_BYTES } = LIMITS;
+    if (this.indexedSitemaps === MAX_SITEMAPS_PER_INDEX) {
+      this.reportOverLimit(`${MAX_SITEMAPS_PER_INDEX} sitemaps`);
+    }
+    const bytes = this.indexBytes + Buffer.byteLength(xml);
+    if (this.indexBytes <= MAX_SITEMAP_BYTES && bytes > MAX_SITEMAP_BYTES) {
+      this.reportOverLimit(`${MAX_SITEMAP_BYTES} bytes`);
+    }
+    this.indexedSitemaps++;
+    this.indexBytes = bytes;
+  }
+
+  private reportOverLimit(limit: string): void {
+    const message = `Sitemap index exceeds the limit of ${limit}`;
+    if (this.level === ErrorLevel.THROW) {
+      throw new RangeError(message);
+    }
+    this.warn(message);
   }
 
   _transform(
@@ -187,12 +214,14 @@ export class SitemapIndexStream extends Transform {
         }
       }
 
-      this.push(otag(IndexTagNames.sitemap));
-      this.push(element(IndexTagNames.loc, url));
-      if (lastmod) {
-        this.push(element(IndexTagNames.lastmod, lastmod));
-      }
-      this.push(ctag(IndexTagNames.sitemap));
+      const entry = [
+        otag(IndexTagNames.sitemap),
+        element(IndexTagNames.loc, url),
+        ...(lastmod ? [element(IndexTagNames.lastmod, lastmod)] : []),
+        ctag(IndexTagNames.sitemap),
+      ];
+      this.countIndexEntry(entry.join(''));
+      entry.forEach((part) => this.push(part));
       callback();
     } catch (error) {
       callback(toError(error));
