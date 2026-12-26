@@ -7,7 +7,6 @@ import {
 import { finished } from 'node:stream/promises';
 import {
   type IndexItem,
-  type SitemapItem,
   type SitemapItemLoose,
   type Logger,
   ErrorLevel,
@@ -18,8 +17,8 @@ import { errorMessage, toError } from './utils.js';
 import {
   closetag as sitemapCloseTag,
   RenderedEntry,
+  measureHead,
   renderAhead,
-  reportInvalid,
   SitemapStream,
   stylesheetInclude,
   usesOwnEntryMethods,
@@ -291,7 +290,16 @@ interface OpenSitemap {
 interface MeasuredEntry {
   chunk: SitemapItemLoose | RenderedEntry;
   bytes: number;
-  smi?: SitemapItem;
+}
+
+function measure(
+  { sitemap, rendersAhead }: OpenSitemap,
+  item: SitemapItemLoose
+): MeasuredEntry {
+  const rendered = rendersAhead ? renderAhead(sitemap, item) : undefined;
+  return rendered
+    ? { chunk: rendered, bytes: Buffer.byteLength(rendered.xml) }
+    : { chunk: item, bytes: 0 };
 }
 
 /**
@@ -352,10 +360,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       return;
     }
     if (current.items < this.limit) {
-      const entry = this.measure(current, item, callback);
-      if (!entry) {
-        return;
-      }
+      const entry = measure(current, item);
       if (current.bytes + entry.bytes <= LIMITS.MAX_SITEMAP_BYTES) {
         this.writeMeasured(current, entry, callback);
         return;
@@ -380,10 +385,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       callback(err as Error);
       return;
     }
-    const entry = this.measure(next, item, callback);
-    if (!entry) {
-      return;
-    }
+    const entry = measure(next, item);
     const total = next.bytes + entry.bytes;
     if (total > LIMITS.MAX_SITEMAP_BYTES) {
       const message = `Sitemap entry produces a ${total}-byte sitemap, exceeding the ${LIMITS.MAX_SITEMAP_BYTES}-byte limit`;
@@ -394,35 +396,6 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       this['warn'](message);
     }
     this.writeMeasured(next, entry, callback);
-  }
-
-  private measure(
-    { sitemap, rendersAhead }: OpenSitemap,
-    item: SitemapItemLoose,
-    callback: TransformCallback
-  ): MeasuredEntry | undefined {
-    const headIsFirst = sitemap.hasHeadOutput || sitemap.writableLength === 0;
-    if (!rendersAhead || !headIsFirst) {
-      return { chunk: item, bytes: 0 };
-    }
-    try {
-      const { smi, xml } = renderAhead(sitemap, item);
-      const bytes = Buffer.byteLength(xml);
-      return { chunk: new RenderedEntry(xml), bytes, smi };
-    } catch (err) {
-      this.failSitemap(sitemap, err, callback);
-      return undefined;
-    }
-  }
-
-  private failSitemap(
-    sitemap: SitemapStream,
-    err: unknown,
-    callback: TransformCallback
-  ): void {
-    const error = toError(err);
-    sitemap.destroy(error);
-    callback(error);
   }
 
   private async closeCurrentSitemap(): Promise<void> {
@@ -437,17 +410,14 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
 
   private writeMeasured(
     current: OpenSitemap,
-    { chunk, bytes, smi }: MeasuredEntry,
+    { chunk, bytes }: MeasuredEntry,
     callback: TransformCallback
   ): void {
     let writable: boolean;
     try {
-      if (smi) {
-        reportInvalid(current.sitemap, smi);
-      }
       writable = current.sitemap.write(chunk);
     } catch (err) {
-      this.failSitemap(current.sitemap, err, callback);
+      callback(err as Error);
       return;
     }
     current.items++;
@@ -535,13 +505,14 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     });
     finishedBoth.catch((err: Error) => this.destroy(err));
     this.sitemapCount++;
+    const rendersAhead = usesOwnEntryMethods(sitemap);
     const current = {
       sitemap,
       target,
       finished: finishedBoth,
-      rendersAhead: usesOwnEntryMethods(sitemap),
+      rendersAhead,
       items: 0,
-      bytes: sitemapCloseTag.length,
+      bytes: sitemapCloseTag.length + (rendersAhead ? measureHead(sitemap) : 0),
     };
     this.current = current;
 

@@ -69,7 +69,10 @@ const getURLSetNs = (xmlns: NSArgs, xslURL?: string): string => {
 export const closetag = '</urlset>';
 
 export class RenderedEntry {
-  constructor(readonly xml: string) {}
+  constructor(
+    readonly smi: SitemapItem,
+    readonly xml: string
+  ) {}
 }
 
 export interface SitemapStreamOptions extends TransformOptions {
@@ -205,15 +208,21 @@ export class SitemapStream extends Transform {
    */
   protected itemXML(item: SitemapItemLoose | string): string {
     const smi = normalizeURL(item, this.hostname, this.lastmodDateOnly);
-    return this.entryXML(
-      validateSMIOptions(smi, this.level, this.errorHandler)
-    );
+    const xml = sitemapItemToXML(this.checked(smi));
+    return this.headIfFirst() + this.declareMissingNamespaces(xml);
   }
 
-  private entryXML(smi: SitemapItem): string {
-    const xml = sitemapItemToXML(smi);
-    const head = this.hasHeadOutput ? '' : this.headXML();
-    return head + this.declareMissingNamespaces(xml);
+  private checked(smi: SitemapItem): SitemapItem {
+    return validateSMIOptions(smi, this.level, this.errorHandler);
+  }
+
+  private headIfFirst(): string {
+    return this.hasHeadOutput ? '' : this.headXML();
+  }
+
+  private renderedXML({ smi, xml }: RenderedEntry): string {
+    this.checked(smi);
+    return this.headIfFirst() + xml;
   }
 
   _transform(
@@ -223,7 +232,10 @@ export class SitemapStream extends Transform {
   ): void {
     let xml: string;
     try {
-      xml = item instanceof RenderedEntry ? item.xml : this.itemXML(item);
+      xml =
+        item instanceof RenderedEntry
+          ? this.renderedXML(item)
+          : this.itemXML(item);
     } catch (err) {
       callback(toError(err));
       return;
@@ -257,21 +269,24 @@ export function usesOwnEntryMethods(sitemap: SitemapStream): boolean {
   );
 }
 
+export function measureHead(sitemap: SitemapStream): number {
+  const { hasHeadOutput } = sitemap;
+  const head = sitemap['headXML']();
+  sitemap.hasHeadOutput = hasHeadOutput;
+  return Buffer.byteLength(head);
+}
+
 export function renderAhead(
   sitemap: SitemapStream,
   item: SitemapItemLoose
-): { smi: SitemapItem; xml: string } {
-  const smi = normalizeURL(item, sitemap.hostname, sitemap.lastmodDateOnly);
+): RenderedEntry | undefined {
   try {
-    return { smi, xml: sitemap['entryXML'](smi) };
-  } catch (err) {
-    reportInvalid(sitemap, smi);
-    throw err;
+    const smi = normalizeURL(item, sitemap.hostname, sitemap.lastmodDateOnly);
+    const xml = sitemap['declareMissingNamespaces'](sitemapItemToXML(smi));
+    return new RenderedEntry(smi, xml);
+  } catch {
+    return undefined;
   }
-}
-
-export function reportInvalid(sitemap: SitemapStream, smi: SitemapItem): void {
-  validateSMIOptions(smi, sitemap.level, sitemap.errorHandler);
 }
 
 /**

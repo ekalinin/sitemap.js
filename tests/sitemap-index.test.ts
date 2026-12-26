@@ -1980,6 +1980,29 @@ describe('sitemapAndIndex', () => {
       );
     });
 
+    it('keeps the order when errorHandler writes to its own sitemap', async () => {
+      const { sitemaps } = await writeEntriesToMemory(
+        [
+          {
+            url: 'https://example.com/1',
+            changefreq: 'nope' as EnumChangefreq,
+          },
+        ],
+        {
+          makeSitemap: () => {
+            const sitemap: SitemapStream = new SitemapStream({
+              errorHandler: () => sitemap.write('https://example.com/extra'),
+            });
+            return sitemap;
+          },
+        }
+      );
+      assert.match(
+        sitemaps[0].toString(),
+        /^<\?xml.*<urlset.*\/1<\/loc>.*\/extra<\/loc>/
+      );
+    });
+
     it('calls getSitemapStream during the first write', () => {
       let calls = 0;
       const stream = new SitemapAndIndexStream({
