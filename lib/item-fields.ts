@@ -8,6 +8,7 @@ import {
 import { LIMITS } from './constants.js';
 import { ctag, otag } from './sitemap-xml.js';
 import {
+  characterCount,
   isAllowDeny,
   isPriceType,
   isResolution,
@@ -102,11 +103,13 @@ const textUpTo =
     overLimit: 'drop' | 'cut' = 'drop'
   ): Read<string> =>
   (text, warn, current = '') => {
-    if (current.length + text.length <= max) {
+    if (characterCount(current + text) <= max) {
       return current + text;
     }
     warn(`${label} exceeds max length of ${max}`);
-    return overLimit === 'cut' && !current ? text.slice(0, max) : undefined;
+    return overLimit === 'cut' && !current
+      ? [...text].slice(0, max).join('')
+      : undefined;
   };
 
 const isoDate =
@@ -246,7 +249,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   restriction: {
     tag: TagNames['video:restriction'],
-    write: 'ifTruthy',
+    write: 'ifDefined',
     read: anyText,
     attrs: { 'restriction:relationship': allowedOrUnhandled(isAllowDeny) },
   },
@@ -258,7 +261,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   price: {
     tag: TagNames['video:price'],
-    write: 'ifTruthy',
+    write: 'ifDefined',
     read: anyText,
     attrs: {
       'price:resolution': allowedOrUnhandled(isResolution),
@@ -279,7 +282,7 @@ export const VIDEO_FIELDS = fieldRows<VideoItem>('video', {
   },
   platform: {
     tag: TagNames['video:platform'],
-    write: 'ifTruthy',
+    write: 'ifDefined',
     read: anyText,
     attrs: { 'platform:relationship': allowedOrUnhandled(isAllowDeny) },
   },

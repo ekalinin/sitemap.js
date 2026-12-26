@@ -127,6 +127,10 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     if (resolvedName.startsWith('news:') && !this.currentItem.news) {
       this.currentItem.news = newsTemplate();
     }
+    const row = FIELDS_BY_TAG.get(resolvedName);
+    if (row?.write === 'ifDefined' && !row.toText) {
+      this.targetFor(row.part)[row.key] = '';
+    }
     if (resolvedName === 'xhtml:link') {
       const rel = getAttrValue(tag.attributes.rel);
       const href = getAttrValue(tag.attributes.href);
