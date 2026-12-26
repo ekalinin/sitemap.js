@@ -22,7 +22,7 @@ import { streamToPromise } from '../dist/lib/sitemap-stream.js';
 import { finished as finishedCallback, Writable } from 'node:stream';
 import { readFileSync, WriteStream } from 'node:fs';
 import { promisify } from 'node:util';
-import { ErrorLevel, type IndexItem } from '../dist/lib/types.js';
+import { ErrorLevel, type IndexItem, type Logger } from '../dist/lib/types.js';
 
 const finished = promisify(finishedCallback);
 type SitemapWrite = (item: string, cb: (err?: Error | null) => void) => void;
@@ -199,6 +199,91 @@ describe('sitemapIndex', () => {
           InvalidURLError
         );
       }
+    });
+  });
+
+  describe('limits', () => {
+    const { MAX_SITEMAPS_PER_INDEX, MAX_SITEMAP_BYTES } = LIMITS;
+    const { THROW, WARN, SILENT } = ErrorLevel;
+    const xslUrl = 'https://example.com/ü.xsl';
+
+    const writeIndex = async (urls: Iterable<string>, level: ErrorLevel) => {
+      const warnings: string[] = [];
+      let sitemaps = 0;
+      let bytes = 0;
+      await pipeline(
+        Readable.from(urls),
+        new SitemapIndexStream({
+          level,
+          xslUrl,
+          logger: (_level, message) => warnings.push(message),
+        }),
+        new Writable({
+          write(chunk: Buffer, _encoding, cb): void {
+            sitemaps += chunk.toString().split('<sitemap>').length - 1;
+            bytes += chunk.length;
+            cb();
+          },
+        })
+      );
+      return { warnings, sitemaps, bytes };
+    };
+
+    function* urlsFor(count: number): Generator<string> {
+      for (let i = 0; i < count; i++) yield `https://example.com/${i}.xml`;
+    }
+
+    it('allows 50,000 sitemaps, not counting skipped ones', async () => {
+      const urls = [...urlsFor(MAX_SITEMAPS_PER_INDEX)];
+      await writeIndex(urls, THROW);
+      const { warnings, sitemaps } = await writeIndex(
+        ['not a url', ...urls],
+        WARN
+      );
+      assert.strictEqual(sitemaps, MAX_SITEMAPS_PER_INDEX);
+      assert.strictEqual(warnings.length, 1);
+      assert.match(warnings[0], /not a url/);
+    });
+
+    it('reports more than 50,000 sitemaps once', async () => {
+      const count = MAX_SITEMAPS_PER_INDEX + 10;
+      await assert.rejects(
+        writeIndex(urlsFor(MAX_SITEMAPS_PER_INDEX + 1), THROW),
+        /50000 sitemaps/
+      );
+      const warned = await writeIndex(urlsFor(count), WARN);
+      assert.strictEqual(warned.sitemaps, count);
+      assert.strictEqual(warned.warnings.length, 1);
+      assert.match(warned.warnings[0], /50000 sitemaps/);
+      const { sitemaps, warnings } = await writeIndex(urlsFor(count), SILENT);
+      assert.strictEqual(sitemaps, count);
+      assert.deepStrictEqual(warnings, []);
+    });
+
+    it('reports an index over 52,428,800 bytes once', async () => {
+      const { bytes: emptyBytes } = await writeIndex([], THROW);
+      const urlOfEntry = (bytes: number): string =>
+        'https://example.com/'.padEnd(
+          bytes - '<sitemap><loc></loc></sitemap>'.length,
+          'x'
+        );
+      function* urlsFilling(total: number): Generator<string> {
+        let left = total - emptyBytes;
+        for (; left > 2000; left -= 1900) yield urlOfEntry(1900);
+        yield urlOfEntry(left);
+      }
+
+      const full = await writeIndex(urlsFilling(MAX_SITEMAP_BYTES), THROW);
+      assert.strictEqual(full.bytes, MAX_SITEMAP_BYTES);
+      await assert.rejects(
+        writeIndex(urlsFilling(MAX_SITEMAP_BYTES + 1), THROW),
+        /52428800 bytes/
+      );
+      const over = MAX_SITEMAP_BYTES + 10_000;
+      const warned = await writeIndex(urlsFilling(over), WARN);
+      assert.strictEqual(warned.bytes, over);
+      assert.strictEqual(warned.warnings.length, 1);
+      assert.match(warned.warnings[0], /52428800 bytes/);
     });
   });
 
@@ -1133,6 +1218,35 @@ describe('sitemapAndIndex', () => {
     );
     const sitemap = readFileSync(file, 'utf8');
     assert.ok(sitemap.includes('<loc>https://example.net/page</loc>'));
+  });
+
+  it('reports an index over 52,428,800 bytes once', async () => {
+    const xmlBytesPerURL = 10_000;
+    const url = `https://example.com/${'&'.repeat(xmlBytesPerURL / '&amp;'.length)}`;
+    const count = Math.ceil(LIMITS.MAX_SITEMAP_BYTES / xmlBytesPerURL) + 10;
+    const writeIndex = (level: ErrorLevel, logger?: Logger) =>
+      pipeline(
+        Readable.from(Array<string>(count).fill('https://example.com/page')),
+        new SitemapAndIndexStream({
+          level,
+          logger,
+          limit: 1,
+          getSitemapStream: (i) => {
+            const file = createWriteStream(devNull);
+            const sitemap = new SitemapStream();
+            sitemap.pipe(file);
+            return [`${url}${i}`, sitemap, file];
+          },
+        }),
+        createWriteStream(devNull)
+      );
+    await assert.rejects(writeIndex(ErrorLevel.THROW), /52428800 bytes/);
+    const warnings: string[] = [];
+    await writeIndex(ErrorLevel.WARN, (_level, message) =>
+      warnings.push(message)
+    );
+    assert.strictEqual(warnings.length, 1);
+    assert.match(warnings[0], /52428800 bytes/);
   });
 
   it('writes to index file', async () => {
