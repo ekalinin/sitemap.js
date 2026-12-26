@@ -158,6 +158,7 @@ describe('valid content that a SitemapItem cannot hold', () => {
       items.map((item) => item.news?.title),
       ['Story 0', undefined]
     );
+
     assert.deepStrictEqual(
       logged.map(([, message]) => message),
       Array(3).fill('news:news outside <url> is ignored')
