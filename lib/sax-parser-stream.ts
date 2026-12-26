@@ -11,16 +11,6 @@ import { LIMITS } from './constants.js';
 import { createCharDataBuffer } from './utils.js';
 import { resolveLogger } from './logger.js';
 
-/**
- * Shared plumbing for the XML parser streams: sax setup, character-data
- * buffering, error collection, backpressure, and the entry cap. Subclasses
- * supply tag semantics through the `on*` hooks and hand each finished
- * entry to `emitEntry`.
- *
- * Emits `'maxEntriesExceeded'` (with the cap) once, when the first entry past
- * `maxEntries` is seen. If nothing listens for that event, the stream logs the
- * overflow through its logger instead.
- */
 export abstract class SaxParserStream<T> extends Transform {
   level: ErrorLevel;
   logger: Logger;
@@ -62,9 +52,6 @@ export abstract class SaxParserStream<T> extends Transform {
       trim: false,
     });
 
-    // XML defines CDATA sections as ordinary character data, so both SAX
-    // events append to one buffer, which hands the joined value for an
-    // element to onCharData.
     const charData = createCharDataBuffer({
       onText: (tag, text): void => this.onCharData(tag, text),
       onOverflow: (msg): void => {
@@ -88,8 +75,6 @@ export abstract class SaxParserStream<T> extends Transform {
     this.saxParser.ontext = charData.append;
     this.saxParser.oncdata = charData.append;
     this.saxParser.onattribute = (attr): void => {
-      // Any element may declare a namespace. sax has already applied it, and
-      // it isn't part of the entry.
       if (attr.name === 'xmlns' || attr.name.startsWith('xmlns:')) {
         return;
       }
@@ -107,25 +92,17 @@ export abstract class SaxParserStream<T> extends Transform {
     return this.errors[0] ?? null;
   }
 
-  /** Called for every opening tag, after unknown tags have been reported */
   protected onOpenTag(tag: QualifiedTag): void {}
-  /** Called once per element with its joined, trimmed character data */
   protected abstract onCharData(tag: string, text: string): void;
-  /** Called for each attribute of the tag currently being opened */
   protected abstract onAttribute(tag: string, attr: QualifiedAttribute): void;
-  /** Called for every closing tag, after its character data is handled */
   protected abstract onCloseTag(tag: string): void;
 
-  /** Count a finished entry and push it, unless it is past the entry cap */
   protected emitEntry(item: T): void {
     this.entryCount++;
     if (this.entryCount > this.maxEntries) {
-      // Report once rather than for every dropped entry
       if (this.entryCount === this.maxEntries + 1) {
         const msg = this.overflowMessage(this.maxEntries);
         this.err(msg);
-        // A listener (such as parseSitemapIndex) handles the overflow
-        // itself; only log when nobody is listening
         if (!this.emit('maxEntriesExceeded', this.maxEntries)) {
           this.logger('error', msg);
         }
@@ -150,14 +127,7 @@ export abstract class SaxParserStream<T> extends Transform {
     }
   }
 
-  /**
-   * Tell sax the document has ended, so a truncated document (an unclosed
-   * element) fails the stream like any other malformed XML.
-   */
   _flush(callback: TransformCallback): void {
-    // Past the entry cap the rest of the document is ignored, and a caller
-    // such as parseSitemap may have stopped reading the source on purpose,
-    // so a missing end is not an error then.
     if (this.entryCount > this.maxEntries) {
       callback();
       return;
@@ -170,13 +140,11 @@ export abstract class SaxParserStream<T> extends Transform {
     }
   }
 
-  /** Log a message and record it as a parse error, with the same text */
   protected report(level: Parameters<Logger>[0], msg: string): void {
     this.logger(level, msg);
     this.err(msg);
   }
 
-  /** Record a parse error, keeping at most LIMITS.MAX_PARSER_ERRORS */
   protected err(msg: string): void {
     this.errorCount++;
     if (this.errors.length < LIMITS.MAX_PARSER_ERRORS) {
@@ -185,15 +153,6 @@ export abstract class SaxParserStream<T> extends Transform {
   }
 }
 
-/**
- * Pipe `xml` through `parser` and resolve with every entry it emits. Rejects
- * if either stream fails.
- *
- * Entries past the parser's cap are dropped, so once the cap is crossed this
- * stops reading `xml` and destroys it instead of parsing the rest (BB-05).
- * `onOverflow` then picks the outcome: return an Error to reject with it, or
- * nothing to resolve with the entries emitted before the cap.
- */
 export function collectEntries<T>(
   xml: Readable,
   parser: SaxParserStream<T>,
@@ -225,7 +184,6 @@ export function collectEntries<T>(
         settle(error);
         parser.destroy();
       } else {
-        // Ending the parser still delivers the entries it already emitted
         parser.end();
       }
     });

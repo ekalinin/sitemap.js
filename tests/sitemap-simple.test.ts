@@ -20,12 +20,10 @@ describe('simpleSitemapAndIndex', () => {
   let targetFolder: string;
 
   beforeEach(() => {
-    // Create unique temp directory for each test to avoid conflicts
     targetFolder = mkdtempSync('sitemap-test-');
   });
 
   afterEach(() => {
-    // Clean up the entire temp directory
     if (targetFolder && existsSync(targetFolder)) {
       rmSync(targetFolder, { recursive: true, force: true });
     }
@@ -271,12 +269,8 @@ describe('simpleSitemapAndIndex', () => {
       `rejects when a sitemap file cannot be written (gzip: ${gzip})`,
       { timeout: 2000 },
       async () => {
-        // A directory where the first sitemap file should go makes its
-        // write stream fail.
         mkdirSync(resolve(targetFolder, `sitemap-0.xml${gzip ? '.gz' : ''}`));
 
-        // Never end the source, so the error can only arrive while the
-        // sitemap is still open; if it is not reported then, this times out.
         const sourceData = new Readable({ objectMode: true, read() {} });
         sourceData.push('https://example.com/a');
 

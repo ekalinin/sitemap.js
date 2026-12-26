@@ -29,10 +29,6 @@ import {
   validateURL,
 } from './validation.js';
 
-/**
- * Renders the same XML as a `SitemapStream` without streaming through it, so
- * the caller can see the size of an entry before choosing a file for it.
- */
 class SitemapRenderer extends SitemapStream {
   readonly head: string;
 
@@ -56,12 +52,7 @@ class SitemapRenderer extends SitemapStream {
   }
 }
 
-/**
- * Reads entries and divides their XML into sitemaps. Holds one rendered entry
- * at a time, the one that starts the next sitemap when the current one is full.
- */
 class SitemapSplitter {
-  /** Entries passed to a sitemap so far */
   count = 0;
   private source: unknown;
   private iterator?: Iterator<SitemapEntry> | AsyncIterator<SitemapEntry>;
@@ -75,18 +66,12 @@ class SitemapSplitter {
     private readonly limit: number
   ) {}
 
-  /** Whether there are entries left for another sitemap */
   get hasMore(): boolean {
     return this.pending !== undefined;
   }
 
-  /**
-   * Requests the first entry. Call it before waiting for anything else: until
-   * then, a stream's error has no listener and readline drops its lines.
-   */
   start(): void {
     this.opening = this.open();
-    // nextSitemap() reports the error
     this.opening.catch(() => undefined);
   }
 
@@ -105,8 +90,6 @@ class SitemapSplitter {
         : source[Symbol.iterator]();
     const first = this.advance(this.iterator);
     if (this.closed) {
-      // Closed while entries() was pending. A Readable is only destroyed if
-      // reading has begun, so this comes after the first request.
       this.close();
     }
     await first;
@@ -122,14 +105,12 @@ class SitemapSplitter {
     this.pending = done ? undefined : this.renderer.render(await value);
   }
 
-  /** The XML of the next sitemap, in chunks of about GZIP_INPUT_CHUNK_LENGTH */
   async *nextSitemap(): AsyncGenerator<string, void, undefined> {
     await (this.opening ??= this.open());
     let chunk = this.renderer.head;
     let bytes = Buffer.byteLength(chunk) + closetag.length;
     for (let entries = 0; this.pending !== undefined; entries++) {
       bytes += Buffer.byteLength(this.pending);
-      // An entry over the size limit on its own still gets a sitemap
       const full = entries === this.limit || bytes > LIMITS.MAX_SITEMAP_BYTES;
       if (full && entries > 0) {
         break;
@@ -145,10 +126,6 @@ class SitemapSplitter {
     yield chunk + closetag;
   }
 
-  /**
-   * Releases the source, such as a database cursor, if it isn't used up.
-   * Doesn't wait: a source that never answers would hold up an abort.
-   */
   close(): void {
     this.closed = true;
     const release = async (): Promise<unknown> => this.iterator?.return?.();
@@ -199,11 +176,9 @@ export async function renderSitemap(
   }
 }
 
-/** Checks every option except `entries`, so mistakes surface before any work */
 export function checkSplitOptions(options: SplitSitemapOptions): {
   renderer: SitemapRenderer;
   limit: number;
-  /** Public address of the folder that holds the sitemaps */
   baseURL: URL;
 } {
   const { limit = DEFAULT_SITEMAP_ITEM_LIMIT, publicBasePath = './' } = options;
@@ -217,13 +192,6 @@ export function checkSplitOptions(options: SplitSitemapOptions): {
   return { renderer, limit, baseURL };
 }
 
-/**
- * Does the work of `writeSitemap`.
- *
- * @param urlExtension - Extension of the addresses, when it differs from the
- * files': `serveSitemap` stores `.xml.gz` files and serves them as `.xml`
- * @returns The names of the files in `dir`, starting with the one to submit
- */
 export async function writeSitemapFiles(
   options: WriteSitemapOptions,
   urlExtension = options.gzip ? '.xml.gz' : '.xml'
@@ -298,7 +266,6 @@ export async function writeSitemapFiles(
     }
 
     signal?.throwIfAborted();
-    // The index moves last, so it never lists a file that isn't there yet
     const names = [...parts, 'sitemap'].map((name) => name + extension);
     for (const name of names) {
       await rename(join(staging, name), join(dir, name));

@@ -1,8 +1,6 @@
 name: 'Install hyperfine'
 description: 'Install a pinned hyperfine release binary on a Linux x86_64 runner'
 
-# Linux distributions may still package hyperfine 1.x, which bench/compare.mjs
-# rejects, so install the release binary instead.
 inputs:
   version:
     description: 'hyperfine version'

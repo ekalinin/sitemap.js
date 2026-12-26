@@ -86,13 +86,27 @@ describe('sitemap-stream security', () => {
     });
 
     it('should accept hostname at max length', () => {
-      // 2048 - 8 for 'https://' = 2040 characters
       const maxUrl = 'https://' + 'a'.repeat(2033) + '.com';
       assert.doesNotThrow(() => new SitemapStream({ hostname: maxUrl }));
     });
   });
 
   describe('xslUrl validation', () => {
+    for (const [encoded, plain] of [
+      ['%3Cscript', '<script'],
+      ['%3C%73%63%72%69%70%74', '<script'],
+      ['javascript%3A', 'javascript:'],
+      ['data%3A', 'data:'],
+    ]) {
+      it(`rejects ${encoded}, which decodes to ${plain}`, () => {
+        assert.strictEqual(decodeURIComponent(encoded), plain);
+        assert.throws(
+          () => new SitemapStream({ xslUrl: `https://example.com/${encoded}` }),
+          /URL-encoded malicious content/
+        );
+      });
+    }
+
     it('should accept valid http xslUrl', () => {
       assert.doesNotThrow(
         () => new SitemapStream({ xslUrl: 'http://example.com/style.xsl' })

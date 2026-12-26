@@ -1,12 +1,20 @@
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createReadStream, mkdtempSync, readFileSync } from 'node:fs';
-import { mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { setImmediate } from 'node:timers/promises';
-import { gunzipSync } from 'node:zlib';
+import { Gzip, gunzipSync } from 'node:zlib';
 import {
   EnumChangefreq,
   ErrorLevel,
@@ -23,7 +31,6 @@ import {
 
 const hostname = 'https://example.com';
 const mocks = join(import.meta.dirname, 'mocks');
-// Uses every field and namespace
 const richEntries: SitemapItemLoose[] = JSON.parse(
   readFileSync(join(mocks, 'sampleconfig.json'), 'utf8')
 ).urls;
@@ -168,6 +175,20 @@ describe('renderSitemap', () => {
     );
   });
 
+  it('renders an entry that is over 50 MB by itself', async () => {
+    const xml = await renderSitemap({
+      hostname,
+      level: ErrorLevel.SILENT,
+      entries: [
+        {
+          url: '/a',
+          img: { url: '/i.png', caption: 'x'.repeat(51 * 2 ** 20) },
+        },
+      ],
+    });
+    assert.strictEqual(countTags(xml, 'url'), 1);
+  });
+
   it('reports invalid entries according to level', async () => {
     const entries = [{ url: '/', changefreq: 'often' as EnumChangefreq }];
     const logged: unknown[][] = [];
@@ -260,7 +281,6 @@ describe('writeSitemap', () => {
   });
 
   it('writes the same XML as simpleSitemapAndIndex', async () => {
-    // simpleSitemapAndIndex takes only relative paths
     const old = await mkdtemp('sitemap-test-');
     try {
       for (const gzip of [true, false]) {
@@ -310,8 +330,6 @@ describe('writeSitemap', () => {
   });
 
   it('splits before a file passes 50 MB, counted in bytes', async () => {
-    // About 1 MB per entry. é is one character but two bytes, so counting
-    // characters would let a file grow to nearly 100 MB.
     const img = Array.from({ length: 1000 }, (_, i) => ({
       url: `/${i}.jpg`,
       caption: 'é'.repeat(500),
@@ -352,6 +370,15 @@ describe('writeSitemap', () => {
       );
       assert.deepStrictEqual(await snapshot(), before);
     }
+  });
+
+  it('leaves an existing index unchanged if a sitemap cannot be moved', async () => {
+    await writeFile(join(dir, 'sitemap.xml'), 'old');
+    await mkdir(join(dir, 'sitemap-1.xml', 'blocker'), { recursive: true });
+    await assert.rejects(
+      writeSitemap({ hostname, entries: paths(4), dir, limit: 2 })
+    );
+    assert.strictEqual(await read('sitemap.xml'), 'old');
   });
 
   it('stops on abort, even if the source never answers', async () => {
@@ -429,6 +456,39 @@ describe('writeSitemap', () => {
     await closed;
   });
 
+  it(
+    'releases a generator that arrives after an abort',
+    { timeout: 5000 },
+    async () => {
+      const controller = new AbortController();
+      let arrive = (): void => undefined;
+      let release = (): void => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      async function* rows(): AsyncGenerator<string> {
+        try {
+          yield* paths(1_000_000);
+        } finally {
+          release();
+        }
+      }
+      const written = writeSitemap({
+        hostname,
+        entries: () =>
+          new Promise<AsyncGenerator<string>>((resolve) => {
+            arrive = () => resolve(rows());
+          }),
+        dir,
+        signal: controller.signal,
+      });
+      controller.abort();
+      await assert.rejects(written, { name: 'AbortError' });
+      arrive();
+      await released;
+    }
+  );
+
   it('rejects when the source stream fails at once', async () => {
     const missing = createReadStream(join(dir, 'missing.txt'));
     await assert.rejects(
@@ -462,6 +522,27 @@ describe('writeSitemap', () => {
       name: 'InvalidPublicBasePathError',
     });
     assert.strictEqual(read, false);
+  });
+
+  it('explains how to read a file when entries is a string', async () => {
+    const entries = 'urls.txt' as unknown as string[];
+    await assert.rejects(renderSitemap({ hostname, entries }), {
+      name: 'TypeError',
+      message: /^entries must be .*, got string\. .*readLines\(\)$/,
+    });
+  });
+
+  it('gzips in chunks of about 64 KB', async () => {
+    const spy = mock.method(Gzip.prototype, 'write');
+    try {
+      await writeSitemap({ hostname, entries: paths(20000), dir, gzip: true });
+      const sizes = spy.mock.calls.map((c) => c.arguments[0].length);
+      const small = sizes.filter((size) => size < 64 * 1024);
+      assert.ok(sizes.length > 10, `${sizes.length} chunks`);
+      assert.ok(small.length <= 1, `${small.length} small chunks`);
+    } finally {
+      spy.mock.restore();
+    }
   });
 
   it('reads URLs from a file, as the docs show', async () => {

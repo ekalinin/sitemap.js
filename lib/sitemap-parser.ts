@@ -32,7 +32,6 @@ import { LIMITS } from './constants.js';
 import { SaxParserStream, collectEntries } from './sax-parser-stream.js';
 
 function isValidTagName(tagName: string): tagName is TagNames {
-  // This only works because the enum name and value are the same
   return tagName in TagNames;
 }
 
@@ -81,7 +80,6 @@ function newsTemplate(): NewsItem {
 export type { XMLToSitemapItemStreamOptions };
 const defaultStreamOpts: XMLToSitemapItemStreamOptions = {};
 
-// TODO does this need to end with `options`
 /**
  * Takes a stream of xml and transforms it into a stream of SitemapItems
  * Use this to parse existing sitemaps into config options compatible with this library
@@ -117,8 +115,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
       this.currentItem.news = newsTemplate();
     }
     if (tag.name === 'xhtml:link') {
-      // SAX returns attributes as objects with {name, value, prefix, local, uri}
-      // Check if required attributes exist and have values
       const rel = getAttrValue(tag.attributes.rel);
       const href = getAttrValue(tag.attributes.href);
       const hreflang = getAttrValue(tag.attributes.hreflang);
@@ -128,7 +124,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           'warn',
           'xhtml:link missing required rel or href attribute'
         );
-        // Without a target there is no link to keep
         this.dontpushCurrentLink = true;
         return;
       }
@@ -143,7 +138,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
         this.dontpushCurrentLink = true;
         this.currentItem.ampLink = href;
       } else {
-        // An unsupported rel leaves currentLink empty, so don't push it
         this.dontpushCurrentLink = true;
         this.logger('log', 'unhandled attr for xhtml:link', tag.attributes);
         this.err(
@@ -193,6 +187,16 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           this.report(
             'warn',
             `Invalid lastmod date format "${text}" - expected ISO 8601 format`
+          );
+        }
+        break;
+      case TagNames.expires:
+        if (isValidISODate(text)) {
+          this.currentItem.expires = text;
+        } else {
+          this.report(
+            'warn',
+            `Invalid expires date format "${text}" - expected ISO 8601 format`
           );
         }
         break;
@@ -484,7 +488,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     }
   }
 
-  /** Check a yes/no value, reporting it if it is invalid */
   private isYesNo(field: string, value: string): value is EnumYesNo {
     if (isValidYesNo(value)) {
       return true;
@@ -615,7 +618,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           }
         }
         this.currentLink = { ...linkTemplate };
-        this.dontpushCurrentLink = false; // Reset flag for next link
+        this.dontpushCurrentLink = false;
         break;
 
       default:
@@ -640,7 +643,6 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   ```
   Once the sitemap passes 50,000 `<url>` entries, parsing stops: `xml` is
   destroyed and the promise resolves with the first 50,000 items.
-  @param {Readable} xml what to parse
   @return {Promise<SitemapItem[]>} resolves with list of sitemap items that can be fed into a SitemapStream. Rejects with an Error object if `xml` or the parser fails, including on truncated XML.
  */
 export async function parseSitemap(xml: Readable): Promise<SitemapItem[]> {
