@@ -102,6 +102,33 @@ describe('serveSitemap', () => {
     assert.strictEqual((await mounted('/maps/sitemap-2.xml')).status, 200);
   });
 
+  it('warns about a served sitemap that has more than 1,000 news entries', async () => {
+    const logged: string[] = [];
+    const get = await serve(
+      serveSitemap({
+        hostname,
+        publicBasePath: '/maps',
+        limit: 1001,
+        entries: Array.from({ length: 1002 }, (_, i) => ({
+          url: `/n/${i}`,
+          news: {
+            title: 'Merger talks',
+            publication: { name: 'The Example Times', language: 'en' },
+            publication_date: '2026-12-25',
+          },
+        })),
+        logger: (level, ...message) =>
+          logged.push(`${level}: ${message.join(' ')}`),
+      })
+    );
+    assert.strictEqual((await get('/maps/sitemap.xml')).status, 200);
+    assert.strictEqual(logged.length, 1);
+    assert.match(
+      logged[0],
+      /^warn: https:\/\/example\.com\/maps\/sitemap-0\.xml /
+    );
+  });
+
   it('keeps the headers that the app set', async () => {
     let fail = true;
     const handler = serveSitemap({
