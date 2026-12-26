@@ -170,7 +170,7 @@ await pipeline(
 )
 ```
 
-A sitemap can hold at most 50,000 URLs. `sitemap` exits with code 1 when its input exceeds that limit. With `--prepend`, the existing entries count too. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so its input must list every URL, including the existing ones.
+A sitemap can hold at most 50,000 URLs. Without `--index`, `sitemap` exits with code 1 when its input exceeds that limit. With `--prepend`, the existing entries count too. For more, use [`writeSitemap`](#write-more-than-50000-urls), `SitemapAndIndexStream`, or the CLI's `--index` option. `--index` ignores `--prepend`, so its input must list every URL, including the existing ones.
 
 ### Add URLs to a set of sitemaps
 
