@@ -131,7 +131,9 @@ export async function entriesTypes(): Promise<void> {
   await sitemap.renderSitemap({ hostname, entries: ['/', { url: '/b' }] });
   await sitemap.writeSitemap({ hostname, dir: 'out', entries: cursor() });
   await sitemap.writeSitemap({ hostname, dir: 'out', entries: cursor });
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises -- checks the types only
   createServer(sitemap.serveSitemap({ hostname, entries: cursor }));
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises -- checks the types only
   createServer(sitemap.serveSitemap({ hostname, entries: async () => ['/'] }));
   const readme = { url: '/blog', changefreq: 'daily', priority: 0.7 } as const;
   await sitemap.renderSitemap({ hostname, entries: ['/', readme] });
