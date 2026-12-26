@@ -124,12 +124,14 @@ describe('remaining value guards', () => {
       '1997-07',
       '1997-07-16',
       '1997-07-16T19:20+01:00',
+      '1997-07-16T19:20-05:00',
       '1997-07-16T19:20:30+01:00',
       '1997-07-16T19:20:30.45+01:00',
       '2024-01-15T10:30:00Z',
       '2024-01-15T10:30:00.1Z',
       '2024-01-15T10:30:00.123+02:00',
       '2024-01-15T10:30:00.123456+02:00',
+      '2024-01-15T10:30:00.123456789Z',
       '2024-01-15T10:30:00',
       '2024-01-15T10:30:00.123',
     ])
@@ -145,7 +147,7 @@ describe('remaining value guards', () => {
       assert.equal(isValidISODate(bad), false, bad);
   });
 
-  it('isValidISODate rejects dates that do not exist in the short W3C forms', () => {
+  it('isValidISODate rejects dates that do not exist in the forms it used to reject', () => {
     for (const bad of [
       '2030-00',
       '2030-13',
@@ -157,5 +159,10 @@ describe('remaining value guards', () => {
     ])
       assert.equal(isValidISODate(bad), false, bad);
     assert.equal(isValidISODate('2028-02-29T10:00Z'), true);
+  });
+
+  it('isValidISODate still accepts the impossible dates that it always has', () => {
+    for (const ok of ['2030-13-45', '2030-02-30', '2030-02-30T10:00:00Z'])
+      assert.equal(isValidISODate(ok), true, ok);
   });
 });

@@ -60,7 +60,7 @@ const KNOWN_FINDINGS = [
 // break.
 const VARIANTS = [
   {
-    name: 'the parser drops the short W3C date forms',
+    name: 'the parser drops years, months, times without seconds, and long fractions',
     file: 'lib/validation.js',
     find: 'W3C_DATE_REGEX.test(date)',
     replace: 'false',
