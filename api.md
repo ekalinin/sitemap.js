@@ -190,10 +190,52 @@ A `SitemapItem` can't hold everything that a valid sitemap can contain. The pars
 
 Use this to take a stream which may go over the sitemaps.org limits of 50,000 URLs or 50 MB (52,428,800 uncompressed UTF-8 bytes) and split it into an index and sitemaps.
 SitemapAndIndexStream consumes a stream of urls and streams out index entries while writing individual urls to the streams you give it.
-Provide it with a function which when provided with an index returns the url where the sitemap will ultimately be hosted, a stream to write the current sitemap to, and the write stream of the sitemap's file. This function will be called every time the next item in the stream would exceed either the provided `limit` or 52,428,800 uncompressed UTF-8 bytes (including the XML header, `<urlset>`, inline namespace declarations, and closing `</urlset>` tag), whichever comes first.
+Provide it with a `getSitemapStream` function which, given an index, returns (or returns a `Promise` for) a 3-element tuple: the URL where the sitemap will ultimately be hosted, a stream to write the current sitemap to, and a target `Writable` stream (such as a file `WriteStream` or an upload stream). The target must not finish until its data is stored, because `SitemapAndIndexStream` waits for each target's `'finish'` event before finishing. If a returned promise rejects, the stream fails with an error naming the sitemap index and the rejection as its `cause`; if `SitemapAndIndexStream` is destroyed while the promise is pending, any streams it later resolves to are destroyed. This function will be called every time the next item in the stream would exceed either the provided `limit` or 52,428,800 uncompressed UTF-8 bytes (including the XML header, `<urlset>`, inline namespace declarations, and closing `</urlset>` tag), whichever comes first.
 An entry that exceeds 52,428,800 bytes on its own is written to its own sitemap with a warning, or fails the stream when `level` is `ErrorLevel.THROW`.
 If `getSitemapStream` returns a stream that isn't a `SitemapStream`, or a subclass that overrides `itemXML`, `write`, `_write`, `_writev`, `_transform`, or `_construct`, the size of its entries is unknown, so that sitemap splits only at `limit`. The size also leaves out anything that you write to the sitemap yourself, or add in `headXML`, `_flush`, or `push`. If you change the `hostname` or `lastmodDateOnly` of a sitemap while entries wait in it, those entries still count with their old size.
 If `getSitemapStream` returns the sitemap's URL as a path, set `hostname`, as for [SitemapIndexStream](#sitemapindexstream). It applies only to the sitemap URLs in the index. For page URLs, set the `hostname` of each `SitemapStream`.
+
+When uploading to remote storage, `getSitemapStream` can be `async` and return a custom `Writable` whose `final()` callback waits for the upload to complete before finishing:
+
+```js
+import { Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { SitemapAndIndexStream, SitemapStream } from 'sitemap';
+
+const sms = new SitemapAndIndexStream({
+  getSitemapStream: async (i) => {
+    const filename = `sitemap-${i}.xml.gz`;
+    const uploadUrl = await getSignedUploadUrl(filename);
+    const sitemapStream = new SitemapStream();
+    const chunks = [];
+    const target = new Writable({
+      write(chunk, _encoding, callback) {
+        chunks.push(chunk);
+        callback();
+      },
+      final(callback) {
+        fetch(uploadUrl, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/gzip' },
+          body: Buffer.concat(chunks),
+        })
+          .then((res) => {
+            if (!res.ok) {
+              throw new Error(`Upload failed: ${res.status}`);
+            }
+          })
+          .then(() => callback(), callback);
+      },
+    });
+
+    pipeline(sitemapStream, createGzip(), target).catch((err) => sms.destroy(err));
+    return [`https://example.com/${filename}`, sitemapStream, target];
+  },
+});
+```
+
+To write compressed sitemaps to disk:
 
 ```js
 import { createReadStream, createWriteStream } from 'node:fs';

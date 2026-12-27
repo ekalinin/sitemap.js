@@ -589,7 +589,7 @@ describe('sitemapAndIndex', () => {
       );
     });
 
-    it('should emit error if getSitemapStream returns invalid WriteStream', async () => {
+    it('should emit error if getSitemapStream returns invalid Writable', async () => {
       const sms = new SitemapAndIndexStream({
         limit: 1,
         getSitemapStream: () => {
@@ -613,7 +613,7 @@ describe('sitemapAndIndex', () => {
       assert.ok(error instanceof Error);
       assert.ok(
         (error as Error).message.includes(
-          'WriteStream or undefined as the third element'
+          'Writable or undefined as the third element'
         )
       );
     });
@@ -2405,20 +2405,110 @@ describe('sitemapAndIndex', () => {
       assert.ok(sitemap.destroyed);
     });
 
-    it('calls getSitemapStream during the first write', () => {
+    it('waits for async sitemaps and Writable targets on rollover and flush', async () => {
+      const stored: string[] = [];
+      const stream = new SitemapAndIndexStream({
+        limit: 1,
+        getSitemapStream: async (
+          i
+        ): Promise<[string, SitemapStream, Writable]> => {
+          await nextTurn();
+          assert.strictEqual(stored.length, i);
+          const sitemap = new SitemapStream();
+          let xml = '';
+          const target = new Writable({
+            write(chunk, encoding, callback) {
+              xml += chunk.toString();
+              callback();
+            },
+            final(callback) {
+              setImmediate(() => {
+                stored.push(xml);
+                callback();
+              });
+            },
+          });
+          sitemap.pipe(target);
+          return [`https://example.com/${i}.xml`, sitemap, target];
+        },
+      });
+      const index = streamToPromise(stream);
+      stream.write('https://example.com/a');
+      stream.end('https://example.com/b');
+      assert.deepStrictEqual(
+        (await index).toString().match(/<loc>[^<]+<\/loc>/g),
+        [
+          '<loc>https://example.com/0.xml</loc>',
+          '<loc>https://example.com/1.xml</loc>',
+        ]
+      );
+      assert.strictEqual(stored.length, 2);
+      assert.match(stored[0], /\/a<\/loc>.*<\/urlset>$/);
+      assert.match(stored[1], /\/b<\/loc>.*<\/urlset>$/);
+    });
+
+    it('reports the sitemap index and cause when getSitemapStream rejects', async () => {
+      const cause = new Error('upload unavailable');
+      const stream = new SitemapAndIndexStream({
+        limit: 1,
+        getSitemapStream: async (
+          i
+        ): Promise<[string, SitemapStream, Writable]> => {
+          if (i === 1) throw cause;
+          const sitemap = new SitemapStream();
+          return [
+            'https://example.com/0.xml',
+            sitemap,
+            sitemap.pipe(new PassThrough()),
+          ];
+        },
+      });
+      const index = streamToPromise(stream);
+      stream.write('https://example.com/a');
+      stream.end('https://example.com/b');
+      await assert.rejects(index, (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.match(err.message, /index 1\b/);
+        assert.strictEqual(err.cause, cause);
+        return true;
+      });
+    });
+
+    it('destroys both streams when getSitemapStream resolves after destruction', async () => {
+      const sitemap = new SitemapStream();
+      const target = new PassThrough();
+      const stream = new SitemapAndIndexStream({
+        getSitemapStream: async (): Promise<
+          [string, SitemapStream, Writable]
+        > => {
+          await nextTurn();
+          return ['https://example.com/0.xml', sitemap, target];
+        },
+      });
+      stream.write('https://example.com/a');
+      stream.destroy();
+      await nextTurn();
+      assert.ok(sitemap.destroyed);
+      assert.ok(target.destroyed);
+    });
+
+    it('calls getSitemapStream and writes synchronously on the first write', () => {
+      const sitemap = new SitemapStream();
+      sitemap.cork();
       let calls = 0;
       const stream = new SitemapAndIndexStream({
         getSitemapStream: () => {
           calls++;
           return [
             'https://example.com/sitemap-0.xml',
-            new SitemapStream(),
-            new PassThrough() as unknown as WriteStream,
+            sitemap,
+            new PassThrough(),
           ];
         },
       });
       stream.write('https://example.com/a');
       assert.strictEqual(calls, 1);
+      assert.ok(sitemap.writableLength > 0);
       stream.destroy();
     });
 
