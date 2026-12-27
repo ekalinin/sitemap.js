@@ -1056,6 +1056,22 @@ describe('utils', () => {
       });
     });
 
+    it('rejects a tab inside a URL line unless isJSON is false', async () => {
+      const read = (line: string, isJSON?: boolean) =>
+        lineSeparatedURLsToSitemapOptions(Readable.from([line]), {
+          isJSON,
+        }).toArray();
+      await assert.rejects(read('/ok\n/a\t2026-01-02'), {
+        message:
+          'Expected one URL per line, got a tab in /a\\t2026-01-02. To set lastmod or other fields, use a JSON object',
+      });
+      assert.deepEqual(await read('/a\t2026-01-02', false), ['/a\t2026-01-02']);
+      assert.deepEqual(await read('\t/a\t\n{\t"url":\t"/b"\t}'), [
+        '/a',
+        { url: '/b' },
+      ]);
+    });
+
     it('shortens a long JSON array in the error', async () => {
       const array = JSON.stringify(Array(1000).fill({ url: '/a' }));
       await assert.rejects(

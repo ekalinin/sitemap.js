@@ -480,7 +480,7 @@ Takes a readable stream of text (for example, `fs.createReadStream(path)`) and e
 
 The reader trims surrounding whitespace (including a byte-order mark) and skips blank lines. The optional second argument controls how each remaining line is read:
 
-- Omit `isJSON` to parse lines starting with `{` as JSON. Lines starting with `[` or `"` raise an error. Other lines pass through as URL strings.
+- Omit `isJSON` to parse lines starting with `{` as JSON. Lines starting with `[` or `"` raise an error, and so do other lines with a tab inside them, such as tab-separated columns. The remaining lines pass through as URL strings.
 - `{ isJSON: true }` parses every line as JSON. Use one sitemap item object per line.
 - `{ isJSON: false }` treats every line as a URL string.
 
