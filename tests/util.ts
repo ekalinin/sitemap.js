@@ -29,9 +29,28 @@ const stubSchema = (namespace: string, body = ''): string =>
   `<schema xmlns="http://www.w3.org/2001/XMLSchema" targetNamespace="${namespace}" elementFormDefault="qualified">${body}</schema>`;
 
 const STUB_SCHEMAS: Record<string, string> = {
+  // The video schema's real content model is much larger. Include the
+  // elements the test fixtures use, keeping thumbnail_loc, title and
+  // description required so invalid fixtures are still rejected.
   [VIDEO_SCHEMA]: stubSchema(
     'http://www.google.com/schemas/sitemap-video/1.1',
-    '<element name="video"><complexType><sequence><element name="title"/></sequence></complexType></element>'
+    `<element name="video"><complexType><sequence>
+      <element name="thumbnail_loc"/>
+      <element name="title"/>
+      <element name="description"/>
+      <element name="player_loc" minOccurs="0"/>
+      <element name="content_loc" minOccurs="0"/>
+      <element name="duration" minOccurs="0"/>
+      <element name="expiration_date" minOccurs="0"/>
+      <element name="rating" minOccurs="0"/>
+      <element name="view_count" minOccurs="0"/>
+      <element name="publication_date" minOccurs="0"/>
+      <element name="family_friendly" minOccurs="0"/>
+      <element name="requires_subscription" minOccurs="0"/>
+      <element name="uploader" minOccurs="0"/>
+      <element name="live" minOccurs="0"/>
+      <any minOccurs="0" maxOccurs="unbounded" processContents="lax"/>
+    </sequence></complexType></element>`
   ),
   'http://www.google.com/schemas/sitemap-image/1.1/sitemap-image.xsd':
     stubSchema('http://www.google.com/schemas/sitemap-image/1.1'),

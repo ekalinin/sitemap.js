@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import type { ExecFileException } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { xmlLint } from '../dist/lib/xmllint.js';
@@ -26,6 +26,24 @@ import {
 const skip = hasXMLLint ? false : 'xmllint is not installed';
 
 describe('xmllint', () => {
+  let schemaDir: string;
+  let previousCatalog: string | undefined;
+
+  before(() => {
+    schemaDir = mkdtempSync(join(tmpdir(), 'sitemap-schemas-'));
+    previousCatalog = process.env.XML_CATALOG_FILES;
+    process.env.XML_CATALOG_FILES = writeSchemaCatalog(schemaDir);
+  });
+
+  after(() => {
+    if (previousCatalog === undefined) {
+      delete process.env.XML_CATALOG_FILES;
+    } else {
+      process.env.XML_CATALOG_FILES = previousCatalog;
+    }
+    rmSync(schemaDir, { recursive: true, force: true });
+  });
+
   it('returns a promise', { timeout: 10000, skip }, async () => {
     const xmlContent = readFileSync('./tests/mocks/cli-urls.json.xml', 'utf8');
     const p = xmlLint(xmlContent);
@@ -79,7 +97,11 @@ describe('xmllint', () => {
       './tests/mocks/cli-urls.json.bad.xml',
       'utf8'
     );
-    await assert.rejects(() => xmlLint(xmlContent));
+    await assert.rejects(xmlLint(xmlContent), (rejection: unknown[]) => {
+      assert.strictEqual(rejection.length, 2);
+      assert.match(String(rejection[1]), /fails to validate/);
+      return true;
+    });
   });
 
   it(

@@ -659,11 +659,19 @@ describe('cli', () => {
     'validates xml piped in',
     { timeout: 60000, skip: skipWithoutXMLLint },
     async () => {
-      const { stdout } = await exec(
-        'node ./dist/cli.js --validate < ./tests/mocks/cli-urls.json.xml',
-        { encoding: 'utf8' }
-      );
-      assert.strictEqual(stdout, 'valid\n');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      try {
+        const { stdout } = await exec(
+          'node ./dist/cli.js --validate < ./tests/mocks/cli-urls.json.xml',
+          {
+            encoding: 'utf8',
+            env: { ...process.env, XML_CATALOG_FILES: writeSchemaCatalog(dir) },
+          }
+        );
+        assert.strictEqual(stdout, 'valid\n');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     }
   );
 
@@ -761,11 +769,19 @@ describe('cli', () => {
     'validates xml specified as file',
     { timeout: 60000, skip: skipWithoutXMLLint },
     async () => {
-      const { stdout } = await exec(
-        'node ./dist/cli.js --validate ./tests/mocks/cli-urls.json.xml',
-        { encoding: 'utf8' }
-      );
-      assert.strictEqual(stdout, 'valid\n');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      try {
+        const { stdout } = await exec(
+          'node ./dist/cli.js --validate ./tests/mocks/cli-urls.json.xml',
+          {
+            encoding: 'utf8',
+            env: { ...process.env, XML_CATALOG_FILES: writeSchemaCatalog(dir) },
+          }
+        );
+        assert.strictEqual(stdout, 'valid\n');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     }
   );
 
