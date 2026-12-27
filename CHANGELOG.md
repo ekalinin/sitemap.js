@@ -162,6 +162,11 @@
 
 ### Features
 
+- `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
+  host than the pages, such as a CDN (#615). It applies to the URLs in the
+  index and to `url` in the result, together with `publicBasePath`. Page URLs
+  still use `hostname`. It defaults to `hostname`. An invalid value rejects
+  with `InvalidURLError` before any file is written.
 - An item in `links` can have `media`, such as
   `'only screen and (max-width: 640px)'`, to point to a separate mobile page
   (#127). It can replace `lang`, or go with it. The parsers return it.

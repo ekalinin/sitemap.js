@@ -219,7 +219,13 @@ export async function writeSitemapFiles(
   urlExtension = options.gzip ? '.xml.gz' : '.xml'
 ): Promise<{ url: string; names: string[]; count: number }> {
   const { gzip = false, signal } = options;
-  const { renderer, limit, baseURL } = checkSplitOptions(options);
+  const { renderer, limit } = checkSplitOptions(options);
+  const { publicBasePath = './', sitemapHostname = options.hostname } = options;
+  validateURL(sitemapHostname, 'sitemapHostname');
+  const baseURL = new URL(
+    posix.normalize(`${publicBasePath}/`),
+    sitemapHostname
+  );
   const dir = resolve(options.dir);
   const extension = gzip ? '.xml.gz' : '.xml';
   const toURL = (name: string): string => {
@@ -326,6 +332,8 @@ export async function writeSitemapFiles(
  *   dir: './public',
  * });
  * ```
+ *
+ * @throws {InvalidURLError} If `hostname` or `sitemapHostname` is invalid
  */
 export async function writeSitemap(
   options: WriteSitemapOptions

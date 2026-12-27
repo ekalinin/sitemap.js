@@ -598,6 +598,14 @@ export interface WriteSitemapOptions extends SplitSitemapOptions {
   entries: SitemapEntries | RereadableEntries;
   /** Folder to write to. Created if it doesn't exist. */
   dir: string;
+  /**
+   * Where the sitemap files are hosted, if different from `hostname`.
+   * Used for the URLs in the index and for `url` in the result, together
+   * with `publicBasePath`. Page URLs still use `hostname`.
+   * Must be a valid `http://` or `https://` URL.
+   * @default hostname
+   */
+  sitemapHostname?: string;
   /** Write `.xml.gz` files. @default false */
   gzip?: boolean;
   /** Stops the run and leaves the existing files unchanged */
