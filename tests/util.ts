@@ -1,4 +1,6 @@
+import { after, before } from 'node:test';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -31,7 +33,7 @@ const stubSchema = (namespace: string, body = ''): string =>
 const STUB_SCHEMAS: Record<string, string> = {
   [VIDEO_SCHEMA]: stubSchema(
     'http://www.google.com/schemas/sitemap-video/1.1',
-    '<element name="video"><complexType><sequence><element name="title"/></sequence></complexType></element>'
+    '<element name="video"><complexType><sequence><element name="thumbnail_loc" minOccurs="0"/><element name="title"/><any minOccurs="0" maxOccurs="unbounded" processContents="skip"/></sequence></complexType></element>'
   ),
   'http://www.google.com/schemas/sitemap-image/1.1/sitemap-image.xsd':
     stubSchema('http://www.google.com/schemas/sitemap-image/1.1'),
@@ -70,6 +72,17 @@ export function writeSchemaCatalog(
     `<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">${entries.join('')}</catalog>`
   );
   return pathToFileURL(catalog).href;
+}
+
+export function useStubSchemas(): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-stubs-'));
+  before(() => {
+    process.env.XML_CATALOG_FILES = writeSchemaCatalog(dir);
+  });
+
+  after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 }
 
 export function truncateSync(file: string): fs.Stats {
