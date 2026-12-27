@@ -125,7 +125,8 @@ export function isValidPriority(priority: unknown): boolean {
 }
 
 /** Whether a number is written in digits only, unlike 1.5 or 1e+21 */
-const isWholeNumber = (value: number): boolean => /^\d+$/.test(String(value));
+const isWholeNumber = (value: number): boolean =>
+  (Number.isSafeInteger(value) && value >= 0) || /^\d+$/.test(String(value));
 
 export function isValidVideoDuration(duration: number): boolean {
   return (
@@ -882,9 +883,9 @@ export function validateSMIOptions(
 
   if (video) {
     video.forEach((vid): void => {
-      // null and '' aren't written, so they need no report
-      if (vid.duration !== undefined && String(vid.duration ?? '') !== '') {
-        if (!isValidVideoDuration(vid.duration)) {
+      if (vid.duration !== undefined && !isValidVideoDuration(vid.duration)) {
+        // null and '' aren't written, so they need no report
+        if (String(vid.duration ?? '') !== '') {
           errorHandler(new InvalidVideoDuration(url, vid.duration), level);
         }
       }
@@ -927,9 +928,9 @@ export function validateSMIOptions(
         errorHandler(new InvalidVideoViewCount(url, vid.view_count), level);
       }
 
-      for (const field of ['publication_date', 'expiration_date'] as const) {
-        reportDate(`video ${field}`, vid[field], url, report);
-      }
+      const { publication_date, expiration_date } = vid;
+      reportDate('video publication_date', publication_date, url, report);
+      reportDate('video expiration_date', expiration_date, url, report);
 
       if (vid.tag.length > LIMITS.MAX_TAGS_PER_VIDEO) {
         errorHandler(new InvalidVideoTagCount(url, vid.tag.length), level);
