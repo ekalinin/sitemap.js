@@ -25,24 +25,7 @@ const DIST = path.join(ROOT, 'dist');
 
 // Bugs that the current code is known to have. A `key` also hides any other
 // violation that it matches, so match as little as possible.
-const KNOWN_FINDINGS = [
-  {
-    name: 'SitemapStream writes page URLs that are not http or https',
-    key: /^read-back \| values \| item\.url = "(ftp|mailto):/,
-  },
-  {
-    name: 'SitemapStream writes page URLs over 2,048 characters',
-    key: /^read-back \| sizes \| item\.url, characters = 2049$/,
-  },
-  {
-    name: 'the parser drops dates that the writer accepts',
-    key: /^read-back \| values \| (video|news)\.(expiration|publication)_date = "yesterday"$/,
-  },
-  {
-    name: 'the writer accepts video numbers that the parser reads as another number',
-    key: /^read-back \| values \| (video\.duration = 1\.5|video\.view_count = (1\.5|1e\+21))$/,
-  },
-];
+const KNOWN_FINDINGS = [];
 
 // Each variant breaks one step. Add one for each new step that a mistake could
 // break.
@@ -690,6 +673,7 @@ const FIELDS = [
     field: 'platform',
     typical: 'tv',
     values: ['web mobile tv'],
+    beside: { 'platform:relationship': 'allow' },
   },
   {
     element: 'video',
@@ -715,13 +699,13 @@ const FIELDS = [
     element: 'link',
     field: 'lang',
     typical: 'de',
-    values: ['en-us', 'x-default', HOSTILE],
+    values: ['en-us', 'x-default'],
   },
   {
     element: 'link',
     field: 'hreflang',
     typical: 'fr',
-    values: [HOSTILE],
+    values: ['zh-Hant-TW'],
     beside: { lang: undefined },
   },
   {
@@ -984,6 +968,8 @@ const GROUPS = {
       ['video.duration', 1.5],
       ['video.view_count', 1.5],
       ['video.view_count', 1e21],
+      ['link.lang', HOSTILE],
+      ['link.hreflang', HOSTILE],
     ].map(([name, value]) => ({
       input: `${name} = ${show(value)}`,
       items: [withField(fieldNamed(name), value)],
