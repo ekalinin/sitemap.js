@@ -18,6 +18,7 @@ import {
   DOWNLOAD_FAILS,
   VIDEO_SCHEMA,
   hasXMLLint,
+  useStubSchemas,
   writeSchemaCatalog,
 } from './util.ts';
 
@@ -34,6 +35,8 @@ const jsonxml = fs.readFileSync(
   path.resolve(import.meta.dirname!, './mocks/cli-urls.json.xml'),
   { encoding: 'utf8' }
 );
+
+useStubSchemas();
 
 describe('cli', () => {
   it('prints its version when asked', async () => {

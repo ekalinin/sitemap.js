@@ -20,10 +20,13 @@ import {
   VIDEO_SCHEMA,
   XML_SCHEMA,
   hasXMLLint,
+  useStubSchemas,
   writeSchemaCatalog,
 } from './util.ts';
 
 const skip = hasXMLLint ? false : 'xmllint is not installed';
+
+useStubSchemas();
 
 describe('xmllint', () => {
   it('returns a promise', { timeout: 10000, skip }, async () => {
@@ -79,7 +82,10 @@ describe('xmllint', () => {
       './tests/mocks/cli-urls.json.bad.xml',
       'utf8'
     );
-    await assert.rejects(() => xmlLint(xmlContent));
+    await assert.rejects(xmlLint(xmlContent), (rejection: unknown[]) => {
+      assert.match(String(rejection[1]), /Expected is \( \{.*\}title \)/);
+      return true;
+    });
   });
 
   it(
