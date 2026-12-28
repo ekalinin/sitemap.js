@@ -102,6 +102,16 @@ The first request waits until the whole sitemap is generated. If that fails, the
 
 Each process keeps its copy in a folder in the system's temporary directory, and deletes it on a normal exit. A process that a signal ends leaves the folder behind.
 
+### One process only
+
+The handler splits one snapshot of `entries` by position, and refreshes it in the background, so it fits one long-running process:
+
+- **Several replicas disagree.** Each one splits its own snapshot, so one new page can move the URLs of every later sitemap. A crawl that reaches different replicas can miss URLs, get others twice, or get a 404 for a sitemap the index listed.
+- **A frozen process can't refresh.** AWS Lambda [freezes the process](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html) after the response. A refresh that is still running waits until a later request reuses the process, and is lost if none does, so visitors can keep getting an old copy.
+- **The first request after a cold start reads every entry**, even for a `HEAD` request or a sitemap that does not exist.
+
+For those, serve each sitemap from a fixed range of page ids, so that a new page never moves another sitemap's URLs and one request reads one range: [examples/stateless-sitemap.mjs](./examples/stateless-sitemap.mjs). It includes a wrapper for a Lambda function URL. A sitemap can hold at most 50,000 URLs, so a range must not contain more. Lambda also limits a buffered response to [6 MB](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html), which 45,000 entries with one image each can exceed. The handler keeps no copy, so put a cache, such as a CDN, in front of it.
+
 ## Shared options
 
 `renderSitemap`, `writeSitemap` and `serveSitemap` take these options:

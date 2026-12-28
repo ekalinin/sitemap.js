@@ -99,6 +99,8 @@ app.listen(process.env.PORT ?? 3000);
 
 Your sitemap is at `/sitemap.xml`. The first request generates it, and later requests read the saved copy. After `maxAge` seconds (3600 by default), the next request starts a refresh in the background. If `entries` fails during a refresh, visitors keep getting the last good copy.
 
+The copy and its refresh live in the process, so `serveSitemap()` is for one long-running process. With several replicas, or on a platform that freezes the process between requests, serve the sitemaps from fixed ranges of ids instead: [examples/stateless-sitemap.mjs](./examples/stateless-sitemap.mjs), explained under [serveSitemap](./api.md#servesitemap).
+
 ### Write more than 50,000 URLs
 
 Pass anything you can loop over with `for await` that yields URLs, paths, or objects with a `url`, such as a database cursor. To read URLs from a text file, see [writeSitemap](./api.md#writesitemap). Entries are read as the files are written, so memory use stays flat.
