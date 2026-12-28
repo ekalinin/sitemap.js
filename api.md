@@ -195,7 +195,9 @@ An entry that exceeds 52,428,800 bytes on its own is written to its own sitemap 
 If `getSitemapStream` returns a stream that isn't a `SitemapStream`, or a subclass that overrides `itemXML`, `write`, `_write`, `_writev`, `_transform`, or `_construct`, the size of its entries is unknown, so that sitemap splits only at `limit`. The size also leaves out anything that you write to the sitemap yourself, or add in `headXML`, `_flush`, or `push`. If you change the `hostname` or `lastmodDateOnly` of a sitemap while entries wait in it, those entries still count with their old size.
 If `getSitemapStream` returns the sitemap's URL as a path, set `hostname`, as for [SitemapIndexStream](#sitemapindexstream). It applies only to the sitemap URLs in the index. For page URLs, set the `hostname` of each `SitemapStream`.
 
-When uploading to remote storage, `getSitemapStream` can be `async` and return a custom `Writable` whose `final()` callback waits for the upload to complete before finishing:
+When uploading to remote storage, `getSitemapStream` can be `async` and return a custom `Writable` whose `final()` callback waits for the upload to complete before finishing.
+
+Finish any asynchronous setup, such as getting the upload URL, before creating the streams. `SitemapAndIndexStream` can only attach error listeners once the promise resolves. If a stream emits `'error'` without a listener while you wait, Node.js can terminate the process.
 
 ```js
 import { Writable } from 'node:stream';

@@ -24,7 +24,12 @@ for (const faults of [0, 1]) {
   for (const items of [0, 1, 2, 3, 4]) {
     for (const limit of [1, 2]) {
       for (const highWaterMark of [1, undefined]) {
-        CONFIGS.push({ items, limit, highWaterMark, faults });
+        const config = { items, limit, highWaterMark, faults };
+        CONFIGS.push(config);
+        // Two items at limit 1 cover both startup and rotation with a promise.
+        if (limit === 1 && (items === 1 || items === 2)) {
+          CONFIGS.push({ ...config, async: true });
+        }
       }
     }
   }
@@ -42,6 +47,18 @@ const KNOWN_LIMIT_FINDINGS = [];
 // a mistake could break. `find` must occur exactly once in the compiled file, so
 // a variant that no longer applies fails loudly.
 const VARIANTS = [
+  {
+    name: 'rotation uses the promise before it resolves',
+    find: 'result.then(start, onError);',
+    replace: 'start(result);',
+    expect: ['no-false-failure'],
+  },
+  {
+    name: 'a promise resolving after destroy leaves its streams open',
+    find: 'destroySitemapStreams(tuple);',
+    replace: '',
+    expect: ['no-leak'],
+  },
   {
     name: 'rotation does not wait for the closing sitemap to finish',
     find: 'await current.finished;',
@@ -204,6 +221,19 @@ async function runOnce(lib, config, chooser, trace, injected) {
           `sitemap ${i} was started before sitemap-${f.i}.xml was fully written`
         );
       }
+    }
+    if (config.async) {
+      trace.push(`  getSitemapStream(${i}) returns a pending promise`);
+      return new Promise((resolve, reject) => {
+        pending.push({
+          name: `getSitemapStream(${i})`,
+          finish: () => {
+            const file = openFile(i);
+            resolve([sitemapURL(i), file.sitemap, file.target]);
+          },
+          fail: () => reject(new Error('callback failed')),
+        });
+      });
     }
     const options = ['return a valid tuple'];
     if (faults > 0) options.push('throw', 'return an invalid index URL');
