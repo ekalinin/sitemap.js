@@ -122,9 +122,8 @@ describe('serveSitemap', () => {
     assert.strictEqual(index.status, 200);
     assert.deepStrictEqual(locsOf(await index.text()), expected);
 
-    const invalid = await serve(
-      serveSitemap({ ...options, sitemapHostname: 'cdn.example.com' })
-    );
+    const invalidOptions = { ...options, sitemapHostname: 'cdn.example.com' };
+    const invalid = await serve(serveSitemap(invalidOptions));
     const invalidIndex = await invalid('/sitemap.xml');
     assert.strictEqual(invalidIndex.status, 200);
     assert.deepStrictEqual(locsOf(await invalidIndex.text()), expected);
