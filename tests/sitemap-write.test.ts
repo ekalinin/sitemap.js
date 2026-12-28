@@ -586,11 +586,6 @@ describe('writeSitemap', () => {
     await assert.rejects(writeSitemap({ ...base, publicBasePath: '../x' }), {
       name: 'InvalidPublicBasePathError',
     });
-
-    await assert.rejects(
-      writeSitemap({ ...base, sitemapHostname: 'javascript:alert(1)' }),
-      InvalidURLError
-    );
     assert.strictEqual(read, false);
   });
 

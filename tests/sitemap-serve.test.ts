@@ -103,6 +103,33 @@ describe('serveSitemap', () => {
     assert.strictEqual((await mounted('/maps/sitemap-2.xml')).status, 200);
   });
 
+  it('ignores sitemapHostname', async () => {
+    const options = {
+      hostname,
+      sitemapHostname: 'https://cdn.example.com',
+      limit: 1,
+      entries: (): string[] => ['/a', '/b'],
+    };
+    const locsOf = (xml: string): string[] =>
+      [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
+    const expected = [
+      'https://example.com/sitemap-0.xml',
+      'https://example.com/sitemap-1.xml',
+    ];
+
+    const get = await serve(serveSitemap(options));
+    const index = await get('/sitemap.xml');
+    assert.strictEqual(index.status, 200);
+    assert.deepStrictEqual(locsOf(await index.text()), expected);
+
+    const invalid = await serve(
+      serveSitemap({ ...options, sitemapHostname: 'cdn.example.com' })
+    );
+    const invalidIndex = await invalid('/sitemap.xml');
+    assert.strictEqual(invalidIndex.status, 200);
+    assert.deepStrictEqual(locsOf(await invalidIndex.text()), expected);
+  });
+
   it('warns about a served sitemap that has more than 1,000 news entries', async () => {
     const logged: string[] = [];
     const get = await serve(

@@ -588,7 +588,8 @@ export interface SplitSitemapOptions extends SitemapOptions {
   /** Most entries per file, from 1 to 50,000. @default 45000 */
   limit?: number;
   /**
-   * Public folder of the sitemap files, relative to `hostname`.
+   * Public folder of the sitemap files, relative to `hostname`, or to
+   * `sitemapHostname` in `writeSitemap()` if you set it.
    * @default './'
    */
   publicBasePath?: string;
