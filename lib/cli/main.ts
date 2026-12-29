@@ -1,5 +1,5 @@
 import { join, basename } from 'node:path';
-import { styleText } from 'node:util';
+import { inspect, styleText } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { LIMITS } from '../constants.js';
 import { writeSitemap } from '../files/write-sitemap.js';
@@ -16,9 +16,11 @@ import {
 import { rowsOf, type Row } from './input.js';
 import {
   at,
+  leave,
   print,
   save,
   say,
+  sayNextStep,
   Stop,
   systemError,
   type Place,
@@ -210,16 +212,10 @@ async function split({
     ...(limit !== undefined && { limit }),
   });
   await print(written.map((file) => `${join(out, basename(file))}\n`).join(''));
-  const { needs, robotsTxt } = submissionOf(basename(new URL(url).pathname));
-  if (needs === 'robots.txt') {
-    say(
-      `To finish, add this line to ${new URL('/robots.txt', hostname).href}: ${robotsTxt}`
-    );
-  } else if (needs === 'search-console') {
-    say(
-      `These sitemaps cover only pages under ${address}. For the rest of the site, submit ${url} in Search Console`
-    );
-  }
+  sayNextStep(
+    submissionOf(basename(new URL(url).pathname)),
+    new URL('/robots.txt', hostname).href
+  );
   return 0;
 }
 
@@ -416,6 +412,12 @@ async function run(command: Command): Promise<Status> {
       return diff(command);
     case 'split':
       return split(command);
+    case 'build':
+      return (await import('./site.js')).build(command);
+    case 'finish':
+      return (await import('./site.js')).finish(command);
+    case 'serve':
+      return (await import('./site.js')).serve(command);
   }
 }
 
@@ -432,9 +434,7 @@ export async function main(name: Name, args: readonly string[]): Promise<void> {
   } catch (error) {
     const known = systemError(error);
     const isExpected = known instanceof Stop || known instanceof UsageError;
-    say(
-      `sitemap: ${isExpected ? known.message : ((known as Error).stack ?? String(known))}`
-    );
+    say(`sitemap: ${isExpected ? known.message : inspect(known)}`);
 
     // For diff, 1 means a difference
     process.exitCode =
@@ -442,4 +442,8 @@ export async function main(name: Name, args: readonly string[]): Promise<void> {
   }
   // A command that failed may leave a pipe open
   if (!process.stdin.destroyed) process.stdin.destroy();
+  // A config may leave a database connection open
+  if (name === 'build' || (name === 'serve' && process.exitCode !== 0)) {
+    await leave();
+  }
 }

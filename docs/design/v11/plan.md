@@ -2,7 +2,7 @@
 
 This plan builds the [approved design](README.md) in 12 pull requests for v11, and one for v12.
 
-v11 adds four entry points and eight commands. Everything that you import from `sitemap` today, and every v10 flag, keeps working, apart from the breaking changes that the changelog already lists. v12 removes the old parts.
+v11.0 adds three entry points and seven commands, and v11.1 adds one of each: `sitemap/live` and `sync`. Everything that you import from `sitemap` today, and every v10 flag, keeps working, apart from the breaking changes that the changelog already lists. v12 removes the old parts.
 
 ## Order
 
@@ -25,6 +25,14 @@ v11 adds four entry points and eight commands. Everything that you import from `
 | P13 | v12: remove what is deprecated | v11.1 has been out long enough | Yes |
 
 P4, P5 and P6 can run at the same time, and so can P7, P8 and P9 once the PRs they wait for are in. Each branches from `master`, not from another PR.
+
+## Why `sitemap/live` waits for v11.1
+
+- **It carries the most risk.** Several writers can change the same files at the same time, so a mistake loses pages.
+- **It isn't proven on real storage.** It depends on how S3 and R2 refuse conflicting writes. Testing that needs an account from a maintainer.
+- **Nothing in v11.0 needs it.** It has its own entry point and its own command, so adding them later breaks nothing.
+
+Without the split, v11.0 would have to wait for that test.
 
 ## Before P2
 
