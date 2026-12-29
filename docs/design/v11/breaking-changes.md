@@ -20,19 +20,26 @@ Check these first. The code still runs, but the output differs.
 
 | Change | v10 | v12 |
 | --- | --- | --- |
-| A bad value, such as a priority of 7 or a video title over 100 characters | Written anyway, with a warning | Left out, with a warning. The page stays |
+| A bad value, such as a priority of 7 | Written anyway, with a warning | Left out, with a warning. The page stays |
+| A number given as a string, such as `view_count: '12'` from a database | Written | Left out, with a warning. Convert it with `Number()` |
+| A video without a thumbnail, title or description | Written with empty tags, and a warning | The whole video is left out, with a warning. The page stays |
+| A news entry without one of its fields | Written with empty tags, and a warning | The whole news entry is left out, with a warning. The page stays |
+| An image without a `url` | Written as `https://example.com/undefined` | Left out, with a warning |
+| An image, video or link address such as `images/a.jpg` | Completed with `hostname` | Left out, with a warning. Without its thumbnail, the whole video goes. Start the address with `/` |
 | A retired field, such as an image caption or a video price | Written | Left out and reported |
 | A bad `lastmod` | Stops the run | Left out, with a warning |
 | A `lastmod` that only JavaScript reads, such as `Dec 1, 2026` or a number | Converted | Left out, with a warning. `2026-12-01 10:00:00` and HTTP dates are still converted |
 | A page on another host | Written | Written, with one warning for each host |
-| Reading more than 50,000 pages | Stops at 50,000, with a warning | Fails. To read more, raise `maxEntries` |
+| Reading more than 50,000 pages from one sitemap | Stops at 50,000, with a warning | Fails. To read more, raise `maxEntries` |
+| Reading something that isn't a sitemap, such as a web page | An empty list, with warnings | Fails |
+| `files` in the result of `writeSitemap()` | The index is first | The index is last. For its address, use `url` |
 | A date without a time, `2026-12-01` | Written as `2026-12-01T00:00:00.000Z` | Written as you gave it |
 | `priority: 0.75` | Rounded to `0.8` | Written as `0.75` |
 | `priority: 1` | Written as `1.0` | Written as `1` |
 | The index | No `<lastmod>` | `writeSitemap()` adds the newest `lastmod` in each sitemap. A site adds the date that you give each key |
 | `simpleSitemapAndIndex()`, once moved to `writeSitemap()` | `sitemap-index.xml.gz` | `sitemap.xml`, or `sitemap.xml.gz` with `gzip`. Resubmit the address, or redirect the old one |
 
-A page with an unusable URL still stops the run, as in v10. To leave it out, pass `skipInvalid`. If every page in a sitemap is unusable, the run stops anyway.
+A page with an unusable URL still stops the run, as in v10. To leave it out, pass `skipInvalid`. If every page of the run is unusable, it stops anyway.
 
 ## Addresses that become errors
 
@@ -122,9 +129,9 @@ A script made this table from v10's exports, so none is missing.
 | `simpleSitemapAndIndex`, `SimpleSitemapAndIndexOptions` | `writeSitemap` from `sitemap/files` | The index becomes `sitemap.xml`, not `sitemap-index.xml`. Gzip is off unless you ask for it. For a file of URLs, pass `readLines()`. |
 | `SitemapAndIndexStream`, `SitemapAndIndexStreamOptions` | `writeSitemap` from `sitemap/files` | `write` replaces `getSitemapStream`. |
 | `SitemapStream`, `SitemapStreamOptions` | `formatSitemap` from `sitemap/xml` | Pass the function to `pipeline()`. It takes a source, so there is no `write()` or `end()`. |
-| `SitemapIndexStream`, `SitemapIndexStreamOptions` | `formatIndex` from `sitemap/xml` | Same change. |
+| `SitemapIndexStream`, `SitemapIndexStreamOptions` | `formatIndex` from `sitemap/xml` | Same change. It also takes URLs as strings. |
 | `SitemapItemStream`, `SitemapItemStreamOptions` | Nothing | Internal XML writer. No replacement. |
-| `streamToPromise` | `renderSitemap` from `sitemap/xml` | It returns a string, not a `Buffer`. |
+| `streamToPromise` | `renderSitemap` from `sitemap/xml` | For an index, use `formatIndex()`, or you get a sitemap of sitemaps. Without a `hostname`, use `formatSitemap()`. Join the chunks of both with `(await Array.fromAsync(chunks)).join('')`. You get a string, not a `Buffer`. |
 | `XMLToSitemapItemStream`, `XMLToSitemapItemStreamOptions`, `parseSitemap`, `SaxParserStreamOptions` | `readSitemap` from `sitemap/xml` | Loop over it, or pass it to `pipeline()`. For an array, use `Array.fromAsync()`. |
 | `XMLToSitemapIndexStream`, `XMLToSitemapIndexItemStreamOptions`, `parseSitemapIndex` | `readIndex` from `sitemap/xml` | Same change. To read the listed sitemaps too, use `readSet()`. |
 | `ObjectStreamToJSON`, `ObjectStreamToJSONOptions`, `IndexObjectStreamToJSON`, `IndexObjectStreamToJSONOptions` | Nothing | A three-line generator with `JSON.stringify()`. |

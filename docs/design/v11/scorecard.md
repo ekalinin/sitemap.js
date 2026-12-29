@@ -19,8 +19,8 @@ The Basis column says how I know:
 | U5 | Large catalog exporter | Met | `writeSite()` holds one file at a time and can run again. Parallel jobs each write a share, and the index lists only what they wrote | Ran |
 | U6 | Change publisher | Met | `apply()` rewrites only the files that hold the changed pages. A retry reports the same URLs again. This entry point would ship last | Ran |
 | U7 | News publisher | Partly | A news sitemap has its own `maxAge`. Your query must leave out old articles. The library only warns about them | Ran |
-| U8 | Media or multilingual site | Met | Videos, images, news and languages have types, and a problem names its field, such as `video[0].duration` | Typechecked |
-| U9 | Auditor or migrator | Partly | The reader reports bad values and pages without a URL, and continues. Broken XML ends the read at that point | Ran |
+| U8 | Media or multilingual site | Met | Videos, images, news and languages have types, and a problem names its field, such as `video[0].duration`. All 21,753 videos of the test data can be read and written back | Ran |
+| U9 | Auditor or migrator | Partly | The reader reports bad values and pages without a URL, with their lines, and continues. A web page in place of a sitemap is an error. Broken XML ends the read at that point | Ran |
 | U10 | Shell user | Met | The CLI passes the 13 jobs and the shell checks. A failed command in a pipe can no longer empty a sitemap | Ran |
 | U11 | Stream integrator | Partly | Each step is a function for `pipeline()`. The v10 stream classes go away in v12, so their code changes once | Typechecked |
 
@@ -59,7 +59,7 @@ The Basis column says how I know:
 | C19 | More pages than memory | Met | Builds and requests hold one sitemap. `sync()` holds the list and the published pages, 987 MB for 1,000,000 in one run, and `part` divides it | Ran |
 | C20 | Reads cost money | Partly | One cold request reads one group, not the table. The index reads every ID once. Without a CDN, many requests read more rows than v10's saved copy: 416,700 against 100,000 in my test | Ran |
 | C21 | Runs stop halfway | Partly | Files move into place at the end, the index is last, and every job can run again. If a `sync()` is stopped, nothing says which URLs it had changed | Ran |
-| C22 | Mistakes in data | Met | A bad address stops the run unless you pass `skipInvalid`, and a bad value is left out. All addresses bad always stops it | Ran |
+| C22 | Mistakes in data | Met | A bad address stops the run unless you pass `skipInvalid`, and a bad value is left out. One bad row doesn't stop a build of many sitemaps. All addresses bad always stops it | Ran |
 | C23 | Size varies with content | Partly | `writeSitemap()` splits by bytes. `byId()` counts IDs, so pages with many images need a smaller `size` | Ran |
 
 ## Teams

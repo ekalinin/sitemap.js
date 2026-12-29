@@ -68,13 +68,13 @@ A group must never change for a page, and the database must be able to fetch it 
 
 ### What counts as an address
 
-An address is a full `http://` or `https://` URL, or a path that starts with `/` or `./`. One rule covers the library and the CLI. Of 23 addresses that I tried, v10 writes 15 that this rule rejects. For example, it turns an empty string into the home page and `/\evil.example` into another website.
+An address is a full `http://` or `https://` URL, or a path that starts with `/` or `./`. One rule covers the library and the CLI, and every address in an entry: the page, its images, its videos and its language links. Of 23 addresses that I tried, v10 writes 15 that this rule rejects. For example, it turns an empty string into the home page and `/\evil.example` into another website.
 
 A few of the 15 are paths that somebody may have meant, such as `about`. They fail with a message that says to start with `/`.
 
 ### What counts as a date
 
-W3C dates, `2026-12-01 10:00:00` as databases print it, and HTTP dates. v10 passes everything to JavaScript, which is why it also accepts `page 7` as a date in 2001.
+W3C dates, `2026-12-01 10:00:00` as databases print it, and HTTP dates. A zone name in brackets is left out, such as the `[Europe/Paris]` that `Temporal.ZonedDateTime` prints. v10 passes everything to JavaScript, which is why it also accepts `page 7` as a date in 2001.
 
 ## Shapes I rejected
 
@@ -109,8 +109,12 @@ It has [eight commands](cli.md): `write`, `read`, `check`, `diff`, `split`, `syn
 
 ## Behavior the types can't show
 
-- **A dropped page stops the run.** Other problems go to `onIssue`, or to `console.warn`. If a renamed column breaks every URL, you get an error and not an empty sitemap, whatever you pass.
-- **Reading is the opposite.** It goes on after bad data, because the sitemap may not be yours to fix.
+- **A dropped page stops the run**, unless you pass `skipInvalid`. Other problems go to `onIssue`, or to `console.warn`.
+- **If every page of a run is unusable, the run stops anyway.** So a renamed column gives you an error and not an empty sitemap. A run is one call. In a build, one bad row that is alone in its group costs you that sitemap and not the whole site. A request for that sitemap fails, because one request can't see the other groups.
+- **A bad value costs as little as possible.** A bad optional value is left out. A video, image, link or news entry that can't do without the value is left out as a whole, and the page stays. A video title over 100 characters or a description over 2,048 is written, with a warning.
+- **Reading a sitemap is the opposite.** It goes on after bad data, because the sitemap may not be yours to fix. It fails if the document isn't a sitemap or an index, such as a maintenance page. Otherwise, copying one would replace a good sitemap with an empty one.
+- **A list is your own input**, so `readLines()` stops at a line that it can't read, unless you pass `skipInvalid`.
+- **Every problem has a line.** The readers put it in the `Issue`. A problem that shows up only when you write has the last line that `onLine` got, because a writer finishes one entry before it asks for the next.
 - **`apply()` reports every page that you named**, so a retried message can notify search engines twice, but never not at all.
 - **`sync()` needs data that is newer than the last `apply()`.** Read it inside the function that you pass. With eight writers at the same time, that lost no pages in 20 runs. With a list that was made before the sync, 120 of 1,600 new pages went missing.
 - **A `sync()` that fails partway** throws `UnfinishedSync`, with the URLs it had stored. If the process is stopped, that list is lost.

@@ -84,7 +84,10 @@ export interface Site {
    * It is a plain function, so you can pass it on. A site is also a valid default export for Workers, Bun and Deno.
    */
   readonly fetch: (request: Request) => Promise<Response>;
-  /** Low level: each sitemap as XML chunks, without the index. To store them, use `writeSite()`. */
+  /**
+   * Low level: each sitemap as XML chunks, without the index. To store them, use `writeSite()`.
+   * With `skipInvalid`, a sitemap whose pages are all unusable has no chunks. Don't store or list it.
+   */
   sitemaps(part?: Part): AsyncIterable<{ readonly name: string; readonly xml: AsyncIterable<string> }>;
   /** Low level: the index, or only the part of it that lists `names`. */
   index(names?: Iterable<string>): AsyncIterable<string>;

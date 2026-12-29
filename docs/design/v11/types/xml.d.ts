@@ -7,7 +7,8 @@
  * A date such as `2026-12-01`, or an object that prints one, such as a `Date` or a `Temporal` value.
  *
  * Two common forms are converted: `2026-12-01 10:00:00`, as databases print it, and `Tue, 01 Dec 2026 10:00:00 GMT`,
- * as HTTP headers do. A time without a zone is in the computer's own time zone, as in `new Date()`.
+ * as HTTP headers do. A time without a zone is in the computer's own time zone, as in `new Date()`. A name in brackets
+ * after the time is left out, such as the `[Europe/Paris]` that `Temporal.ZonedDateTime` prints.
  */
 export type DateInput = string | { toJSON(): string | null };
 export type OneOrMany<T> = T | readonly T[];
@@ -24,6 +25,7 @@ export interface SitemapUrl {
   changefreq?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
   /** From 0 to 1. Google and Bing ignore it. */
   priority?: number;
+  /** Every address in an entry follows the rule for `url`, so with `hostname`, an image can be `/a.jpg`. */
   img?: OneOrMany<string | Img>;
   video?: OneOrMany<Video>;
   news?: News;
@@ -44,9 +46,12 @@ export type Rule<T extends string = string> =
   | { allow: readonly T[]; deny?: never }
   | { deny: readonly T[]; allow?: never };
 
+/** Without a usable thumbnail, title or description, the whole video is left out. */
 export interface Video {
   thumbnail_loc: string;
+  /** Over 100 characters, it is written with a warning. Google gives no limit for sitemaps, but the XML schema does. */
   title: string;
+  /** Google takes up to 2,048 characters. A longer one is written with a warning. */
   description: string;
   /** Google needs `content_loc`, `player_loc` or both. Without either, you get a warning. */
   content_loc?: string;
@@ -62,10 +67,11 @@ export interface Video {
   restriction?: Rule;
   platform?: Rule<'web' | 'mobile' | 'tv'>;
   requires_subscription?: boolean;
-  uploader?: string | { name: string; info: string };
+  uploader?: string | { name: string; info?: string };
   live?: boolean;
   tag?: OneOrMany<string>;
 }
+/** Every field is required. Without one of them, the whole news entry is left out. */
 export interface News {
   publication: { name: string; language: string };
   /** Google takes articles from the last two days. An older one stays in the sitemap, with a warning. */
@@ -73,7 +79,10 @@ export interface News {
   title: string;
 }
 
-/** What reading returns: a `SitemapUrl` with one form per field. You can write it back as it is. */
+/**
+ * What reading returns: a `SitemapUrl` with one form per field. You can write it back as it is.
+ * Addresses are the text in the file, so a relative one stays relative. Writing checks them.
+ */
 export interface ParsedUrl extends SitemapUrl {
   lastmod?: string;
   /** Empty if the page has none, and so are `video` and `links`. */
@@ -85,7 +94,9 @@ export interface ParsedUrl extends SitemapUrl {
 export interface ParsedVideo extends Video {
   expiration_date?: string;
   publication_date?: string;
-  tag?: readonly string[];
+  uploader?: { name: string; info?: string };
+  /** Empty if the video has none. */
+  tag: readonly string[];
 }
 export interface SitemapRef {
   url: string;
@@ -98,15 +109,18 @@ export interface Issue {
   /**
    * What happened to the data.
    * - `entry-dropped`: the page isn't in the output, because its URL is unusable
-   * - `value-dropped`: the page is there without this value
+   * - `value-dropped`: the page is there without this value. If a video, image, link or news entry can't do without
+   *   the value, all of it is left out, and `path` names all of it: `video[0]`, not `video[0].title`
    * - `unsupported`: the page is there without this value, which is valid but which this library doesn't handle
    * - `warning`: everything is there, but a search engine may object
    */
   readonly effect: 'entry-dropped' | 'value-dropped' | 'unsupported' | 'warning';
-  /** Where it is, such as `video[0].duration`. */
+  /** What it is about, such as `video[0].duration`. `entry` if a line of a list can't be read at all. */
   readonly path: string;
   readonly message: string;
   readonly url?: string;
+  /** The line on which the page starts, from 1. Only the functions that read text know it. See `ReadOptions.onLine`. */
+  readonly line?: number;
 }
 
 /** Options that every entry point takes. */
@@ -120,7 +134,8 @@ export interface SharedOptions {
   onIssue?: (issue: Issue) => void;
   /**
    * Leave out a page whose URL is unusable, and go on. By default, the first one stops the run with a `TypeError`.
-   * If no page in a sitemap is usable, the run stops anyway, because that is a bug and not a bad row. @default false
+   * If every page of a run is unusable, the run stops anyway, because that is a bug and not a bad row. A run is one call,
+   * such as one build of a whole site, or one request for one sitemap. @default false
    */
   skipInvalid?: boolean;
   /** A stylesheet for people who open the sitemap in a browser. */
@@ -165,42 +180,61 @@ export function renderSitemap(
 
 // ---- low level. Each function is a loop you can read from, and a step for `pipeline()` ----
 
-/** XML text, or chunks of it, such as a file stream or a `fetch` body. Gzip is detected. Not a file path. */
+/** Text, or chunks of it, such as a file stream or a `fetch` body. Gzip is detected. Not a file path. */
 export type Source = string | Iterable<string | Uint8Array> | AsyncIterable<string | Uint8Array>;
 export interface ReadOptions {
   /**
    * Called for each problem. Reading goes on after bad data, and leaves out a page without a URL.
-   * Only XML that can't be parsed stops it. To be stricter, throw. @default console.warn
+   * Two things stop it: XML that can't be parsed, and a document that isn't a sitemap or an index, such as a web page.
+   * To be stricter, throw. @default console.warn
    */
   onIssue?: (issue: Issue) => void;
-  /** Fails with a `RangeError` past this many entries, instead of ignoring the rest. @default 50_000 */
+  /**
+   * Called with the line on which an entry starts, from 1, right before you get that entry. The functions that write
+   * report the problems of one entry before they ask for the next, so the last line you got is the line to report.
+   */
+  onLine?: (line: number) => void;
+  /**
+   * Fails with a `RangeError` past this many entries in one document, instead of ignoring the rest. `readSet()` counts
+   * each sitemap on its own. To limit a whole set, leave the loop. @default 50_000
+   */
   maxEntries?: number;
   signal?: AbortSignal;
 }
 
-/** Reads a sitemap. Fails if the XML is an index. */
+/** Reads a sitemap. Fails with a `TypeError` if the XML is an index or something else. */
 export function readSitemap(source: Source, options?: ReadOptions): AsyncIterable<ParsedUrl>;
-/** Reads an index. Fails if the XML is a sitemap. */
+/** Reads an index. Fails with a `TypeError` if the XML is a sitemap or something else. */
 export function readIndex(source: Source, options?: ReadOptions): AsyncIterable<SitemapRef & { lastmod?: string }>;
 /**
  * Reads every sitemap that an index lists, or one sitemap if `url` isn't an index.
  * `open` gets each URL and decides whether to fetch it, so the library never makes a request by itself.
+ * Return `undefined` to skip one, and throw to stop. It reads one sitemap at a time, so a problem is in the last one opened.
  */
 export function readSet(
   url: string,
-  open: (url: string) => Source | Promise<Source>,
+  open: (url: string) => Source | undefined | Promise<Source | undefined>,
   options?: ReadOptions
 ): AsyncIterable<ParsedUrl>;
-/** Reads one entry per line: a URL, or a URL, a tab and a date, or a JSON object. Skips blank lines. */
-export function readLines(source: Source, options?: { signal?: AbortSignal }): AsyncIterable<SitemapEntry>;
+/**
+ * Reads one entry per line: a URL, or a URL, a tab and a date, or a JSON object. Skips blank lines.
+ * It checks only that it can read the line. The function that writes the entries checks what is in them.
+ *
+ * Unlike a sitemap, a list is your own input. So a line that it can't read, such as broken JSON, stops it
+ * with a `TypeError`, unless you pass `skipInvalid`. That works as it does for writing.
+ */
+export function readLines(
+  source: Source,
+  options?: Pick<ReadOptions, 'onIssue' | 'onLine' | 'signal'> & Pick<SharedOptions, 'skipInvalid'>
+): AsyncIterable<SitemapEntry>;
 
 export interface FormatOptions extends Partial<SharedOptions> {
   signal?: AbortSignal;
 }
 /** One sitemap as chunks of XML. Without `hostname`, every URL must be absolute. */
 export function formatSitemap(entries: Entries, options?: FormatOptions): AsyncIterable<string>;
-/** An index as chunks of XML. Rejects with a `RangeError` past 50,000 sitemaps. */
+/** An index as chunks of XML. A string is the address of a sitemap. Rejects with a `RangeError` past 50,000 sitemaps. */
 export function formatIndex(
-  sitemaps: Iterable<SitemapRef> | AsyncIterable<SitemapRef>,
+  sitemaps: (Iterable<string | SitemapRef> | AsyncIterable<string | SitemapRef>) & object,
   options?: FormatOptions
 ): AsyncIterable<string>;
