@@ -1,6 +1,6 @@
-import { WriteStream } from 'node:fs';
 import {
   Transform,
+  type Writable,
   type TransformOptions,
   type TransformCallback,
 } from 'node:stream';
@@ -269,17 +269,17 @@ export class SitemapIndexStream extends Transform {
  *
  * @param i - The zero-based index of the sitemap file being created (0 for first sitemap,
  *            1 for second, etc.)
- * @returns A tuple containing:
+ * @returns A tuple or a promise resolving to a tuple containing:
  *          - [0]: IndexItem or URL string to add to the sitemap index
  *          - [1]: SitemapStream instance for writing sitemap items
- *          - [2]: WriteStream where the sitemap will be piped (the stream will be
- *                 awaited for 'finish' before creating the next sitemap)
+ *          - [2]: Writable where the sitemap will be piped. It must not emit
+ *                 'finish' until the data is stored.
  *
- * If other streams sit between the sitemap and the WriteStream, such as
+ * If other streams sit between the sitemap and the Writable, such as
  * `createGzip()`, connect them with `pipeline()` from `node:stream` rather than
- * `pipe()`, so a failure in any of them also fails the WriteStream.
+ * `pipe()`, so a failure in any of them also fails the Writable.
  *
- * The index item is checked only after this callback returns. If its URL is
+ * The index item is checked only after the tuple is available. If its URL is
  * invalid, the stream fails at every `ErrorLevel`, because the sitemap would be
  * missing from the index. The returned streams are destroyed, but a file the
  * callback has already created stays on disk, so validate the URL (for example
@@ -296,9 +296,9 @@ export class SitemapIndexStream extends Transform {
  * };
  * ```
  */
-type getSitemapStreamFunc = (
-  i: number
-) => [IndexItem | string, SitemapStream, WriteStream];
+type getSitemapStreamFunc = (i: number) => SitemapTuple | Promise<SitemapTuple>;
+
+type SitemapTuple = [IndexItem | string, SitemapStream, Writable];
 
 /**
  * Options for the SitemapAndIndexStream
@@ -333,21 +333,20 @@ export interface SitemapAndIndexStreamOptions extends SitemapIndexStreamOptions 
    *
    * Called when a new sitemap file is needed.
    *
-   * The write stream is the destination where the sitemap was piped.
-   * SitemapAndIndexStream will wait for the `finish` event on each sitemap's
-   * write stream before moving on to the next sitemap. This ensures that the
-   * contents of the write stream will be fully written before being used
-   * by any following operations (e.g. uploading, reading contents for unit tests).
+   * The Writable is the destination where the sitemap is piped.
+   * SitemapAndIndexStream waits for its `finish` event before moving on to
+   * the next sitemap. The target must not finish until its data is stored.
    *
    * @param i - The index of the sitemap file
-   * @returns A tuple containing the index item to be written into the sitemap index, the sitemap stream, and the write stream for the sitemap pipe destination
+   * @returns A tuple or a promise resolving to a tuple containing the index
+   * item, the sitemap stream, and the Writable destination
    */
   getSitemapStream: getSitemapStreamFunc;
 }
 
 interface OpenSitemap {
   sitemap: SitemapStream;
-  target?: WriteStream;
+  target?: Writable;
   finished: Promise<void>;
   rendersAhead: boolean;
   items: number;
@@ -357,6 +356,14 @@ interface OpenSitemap {
 interface MeasuredEntry {
   chunk: SitemapItemLoose | RenderedEntry;
   bytes: number;
+}
+
+function destroySitemapStreams(tuple: SitemapTuple): void {
+  for (const stream of [tuple[1], tuple[2]]) {
+    if (typeof stream?.destroy === 'function') {
+      stream.destroy();
+    }
+  }
 }
 
 function measure(
@@ -444,17 +451,52 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     encoding: string,
     callback: TransformCallback
   ): void {
-    let next: OpenSitemap;
-    let entry: MeasuredEntry;
+    const sitemapIndex = this.sitemapCount;
+    const onError = (err: unknown): void => {
+      if (!this.destroyed) {
+        callback(
+          new Error(
+            `getSitemapStream callback threw an error for index ${sitemapIndex}: ${errorMessage(err)}`,
+            { cause: err }
+          )
+        );
+      }
+    };
+
+    let result: ReturnType<getSitemapStreamFunc>;
     try {
-      next = this.createSitemap(encoding);
-      entry = measure(next, item);
-      this.reportOversized(next.bytes + entry.bytes);
+      result = this.getSitemapStream(sitemapIndex);
     } catch (err) {
-      callback(err as Error);
+      onError(err);
       return;
     }
-    this.writeMeasured(next, entry, callback);
+
+    const start = (tuple: ReturnType<getSitemapStreamFunc>): void => {
+      if (this.destroyed) {
+        if (Array.isArray(tuple)) {
+          destroySitemapStreams(tuple);
+        }
+        return;
+      }
+
+      let next: OpenSitemap;
+      let entry: MeasuredEntry;
+      try {
+        next = this.createSitemap(tuple, encoding, sitemapIndex);
+        entry = measure(next, item);
+        this.reportOversized(next.bytes + entry.bytes);
+      } catch (err) {
+        callback(err as Error);
+        return;
+      }
+      this.writeMeasured(next, entry, callback);
+    };
+
+    if (!Array.isArray(result) && typeof result?.then === 'function') {
+      result.then(start, onError);
+    } else {
+      start(result);
+    }
   }
 
   private reportOversized(bytes: number): void {
@@ -519,22 +561,14 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       .catch(cb);
   }
 
-  private createSitemap(encoding: string): OpenSitemap {
-    const sitemapIndex = this.sitemapCount;
-    let result: ReturnType<getSitemapStreamFunc>;
-
-    try {
-      result = this.getSitemapStream(sitemapIndex);
-    } catch (err) {
-      throw new Error(
-        `getSitemapStream callback threw an error for index ${sitemapIndex}: ${errorMessage(err)}`,
-        { cause: err }
-      );
-    }
-
+  private createSitemap(
+    result: ReturnType<getSitemapStreamFunc>,
+    encoding: string,
+    sitemapIndex: number
+  ): OpenSitemap {
     if (!Array.isArray(result) || result.length !== 3) {
       throw new Error(
-        `getSitemapStream must return a 3-element array [IndexItem | string, SitemapStream, WriteStream], got: ${typeof result}`
+        `getSitemapStream must return a 3-element array [IndexItem | string, SitemapStream, Writable], got: ${typeof result}`
       );
     }
 
@@ -542,11 +576,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     try {
       this.addToIndex(idxItem, sitemap, target, encoding);
     } catch (err) {
-      for (const stream of [sitemap, target]) {
-        if (typeof stream?.destroy === 'function') {
-          stream.destroy();
-        }
-      }
+      destroySitemapStreams(result);
       throw err;
     }
 
@@ -590,7 +620,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
   private addToIndex(
     idxItem: IndexItem | string,
     sitemap: SitemapStream,
-    target: WriteStream | undefined,
+    target: Writable | undefined,
     encoding: string
   ): void {
     if (
@@ -610,7 +640,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
 
     if (target && typeof target.write !== 'function') {
       throw new Error(
-        'getSitemapStream must return a WriteStream or undefined as the third element'
+        'getSitemapStream must return a Writable or undefined as the third element'
       );
     }
 
