@@ -17,7 +17,8 @@
   "license": "MIT",
   "author": "Eugene Kalinin <e.v.kalinin@gmail.com>",
   "sideEffects": [
-    "./dist/cli.js"
+    "./dist/cli.js",
+    "./dist/lib/cli-v10.js"
   ],
   "type": "module",
   "exports": {

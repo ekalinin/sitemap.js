@@ -228,6 +228,11 @@ export class SitemapDocument {
 
   end(): void {
     this.sax.close();
+    if (this.root === undefined) {
+      throw new TypeError(
+        'This is not a sitemap or an index. It has no element'
+      );
+    }
   }
 
   take(): Found[] {

@@ -78,6 +78,20 @@ const full: SitemapUrl = {
 };
 
 describe('readSitemap', () => {
+  it('fails for a document that ends before its first element', async () => {
+    for (const xml of [
+      '<?xml version="1.0"?>',
+      '<?xml version="1.0"?>\n<!-- cut -->\n',
+    ]) {
+      for (const read of [readSitemap, readIndex]) {
+        await assert.rejects(all<unknown>(read(xml)), {
+          name: 'TypeError',
+          message: 'This is not a sitemap or an index. It has no element',
+        });
+      }
+    }
+  });
+
   it('reads every field, in one form', async () => {
     const xml = await renderSitemap({
       hostname,
