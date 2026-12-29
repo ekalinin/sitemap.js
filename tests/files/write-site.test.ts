@@ -462,6 +462,31 @@ describe('writeSite', () => {
     assert.deepStrictEqual(locs(text('sitemap.xml')), wanted);
   });
 
+  it('fails if the whole site has no page, and keeps the last build', async (t) => {
+    const dir = temporaryFolder(t);
+    await writeSite(define({ pages: ['/a'], b: ['/b'] }), { dir });
+    const before = await folder(dir);
+    const bad = { keys: () => [{ key: 'a' }], entries: () => ['bad'] };
+    const sites: SiteOptions['sitemaps'][] = [
+      { pages: [] },
+      { pages: [], b: bad },
+    ];
+    for (const sitemaps of sites) {
+      await assert.rejects(writeSite(define(sitemaps, quiet), { dir }), {
+        name: 'TypeError',
+        message: /None of the \d sitemaps has a usable page/,
+      });
+      assert.deepStrictEqual(await folder(dir), before);
+    }
+    // One empty section is fine, if another has a page
+    const { text, write } = bucket();
+    const { count } = await writeSite(define({ pages: [], b: ['/b'] }), {
+      write,
+    });
+    assert.strictEqual(count, 1);
+    assert.strictEqual(locs(text('sitemap.xml')).length, 2);
+  });
+
   it('fails if there are no keys, and keeps the last build', async (t) => {
     const dir = temporaryFolder(t);
     let ids = range(20);

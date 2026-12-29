@@ -54,7 +54,7 @@ async function stored(
 /**
  * Writes the site that `defineSitemap()` describes. With `part`, it writes a share of the sitemaps and no index.
  *
- * With `skipInvalid`, a sitemap whose pages are all unusable isn't written or listed. If there is no sitemap to write, it fails.
+ * With `skipInvalid`, a sitemap whose pages are all unusable isn't written or listed. If no page is usable, it fails.
  * With `part`, that is for `writeSiteIndex()` to decide, because another job may have written some.
  *
  * There is no `gzip`, because the index has the same names that `site.fetch` answers. To compress, do it in `write`
@@ -80,11 +80,12 @@ export async function writeSite(
       else empty++;
     }
     if (part !== undefined) return;
-    if (names.length === 0) {
+    if (pages.total === 0) {
+      const count = names.length + empty;
       throw new TypeError(
-        empty > 0
-          ? `None of the ${empty} sitemaps has a usable page, so nothing was written`
-          : 'The site has no sitemaps, because no keys were given, so nothing was written'
+        count > 0
+          ? `None of the ${count} sitemaps has a usable page, so there is no new index`
+          : 'The site has no sitemaps, because no keys were given, so there is no new index'
       );
     }
     const index = site.index(names);

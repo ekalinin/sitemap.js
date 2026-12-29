@@ -190,7 +190,7 @@
 - `writeSite` in `sitemap/files` writes a site that `defineSitemap` describes to
   a folder or to storage. To divide the work between jobs, pass `part`, such as
   `'2/8'`, and then give the files of every job to `writeSiteIndex`, which lists
-  only those. If there is no sitemap to write, it fails and leaves the last build.
+  only those. If no page is usable, it fails and leaves the last index.
 - The new entry point `sitemap/site` answers requests without keeping anything
   between them, on Node.js, Express, Workers, Bun and Deno (#611).
   `defineSitemap` takes your lists and callbacks, and answers `/sitemap.xml`
