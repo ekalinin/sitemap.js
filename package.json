@@ -25,6 +25,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./files": {
+      "types": "./dist/lib/files/index.d.ts",
+      "default": "./dist/lib/files/index.js"
+    },
     "./xml": {
       "types": "./dist/lib/xml/index.d.ts",
       "default": "./dist/lib/xml/index.js"

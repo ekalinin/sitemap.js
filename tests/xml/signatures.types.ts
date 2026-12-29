@@ -1,7 +1,7 @@
 import type * as Built from 'sitemap/xml';
 import type * as Approved from '../../docs/design/v11/types/xml.js';
 
-type Same<A, B> =
+export type Same<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true
     : false;
@@ -44,13 +44,17 @@ const areApproved: [
   Same<Built.ParsedVideo, Approved.ParsedVideo>,
   Same<Built.ReadOptions, Approved.ReadOptions>,
   Same<Built.Rule<'a'>, Approved.Rule<'a'>>,
+  Same<Built.SetOptions, Approved.SetOptions>,
   Same<Built.SharedOptions, Approved.SharedOptions>,
   Same<Built.SitemapEntry, Approved.SitemapEntry>,
   Same<Built.SitemapRef, Approved.SitemapRef>,
   Same<Built.SitemapUrl, Approved.SitemapUrl>,
   Same<Built.Source, Approved.Source>,
+  Same<Built.Submission, Approved.Submission>,
   Same<Built.Video, Approved.Video>,
 ] = [
+  true,
+  true,
   true,
   true,
   true,

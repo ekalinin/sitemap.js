@@ -138,6 +138,35 @@ export interface SharedOptions {
   xslUrl?: string;
 }
 
+/** Options for anything that makes a set of sitemaps with an index. */
+export interface SetOptions extends SharedOptions {
+  /**
+   * The folder that sitemaps are served from: a path on `hostname`, or a full URL on another host.
+   *
+   * Leave it as `/` if you can. If the files are in storage, have your site forward `/sitemap*` to it.
+   * Crawlers accept the other choices only after one more step, which `Submission.needs` names.
+   * @default '/'
+   */
+  sitemapBase?: string;
+}
+
+/** What to tell search engines. */
+export interface Submission {
+  /** The address to submit. */
+  readonly url: string;
+  /** The line for the `robots.txt` on `hostname`, such as `Sitemap: https://example.com/sitemap.xml`. */
+  readonly robotsTxt: string;
+  /**
+   * What crawlers need before they accept every page on `hostname`. The library can't check that you did it.
+   * A page on another host needs more, and is reported to `onIssue`, once for each host.
+   * - `nothing`: the sitemaps are at the root of the site
+   * - `robots.txt`: they are on another host, so add `robotsTxt` to the site's file
+   * - `search-console`: they are in a folder, which covers only the pages in that folder.
+   *   Submit `url` in Search Console, unless every page is in the folder
+   */
+  readonly needs: 'nothing' | 'robots.txt' | 'search-console';
+}
+
 /** Text, or chunks of it, such as a file stream or a `fetch` body. Gzip is detected. Not a file path. */
 export type Source =
   string | Iterable<string | Uint8Array> | AsyncIterable<string | Uint8Array>;

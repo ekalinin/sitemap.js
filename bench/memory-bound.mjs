@@ -14,6 +14,7 @@ for (const name of [
   'generate-urls',
   'split-and-index',
   'write-sitemap',
+  'write-files',
   'parse-xml',
 ]) {
   const { status, signal } = spawnSync(

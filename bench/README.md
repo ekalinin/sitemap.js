@@ -58,11 +58,12 @@ build. This command runs the v10 function and the new one on the same data, in
 turns, each in a new process. It exits with 1 if the new one is more than 10%
 slower or has a peak memory that is more than 10% higher, by the median of 10
 rounds. Each process also counts the entries that it wrote or read, so a
-function can't pass by doing less.
+function can't pass by doing less. The `write-set` jobs write 1,000,000 pages to
+a temporary folder with both `writeSitemap()` functions.
 
 | Option | Default | Effect |
 |---|---|---|
-| `--only` | All | Comma-separated jobs: `write-urls`, `write-rich`, `read-urls`, `read-corpus`, `read-index` |
+| `--only` | All | Comma-separated jobs: `write-urls`, `write-rich`, `read-urls`, `read-corpus`, `read-index`, `write-set`, `write-set-gzip` |
 | `--rounds` | 10 | Runs per side |
 | `--selftest` | Off | Checks that v10 passes against itself, and that v10 with a planted delay or 64 MB of extra memory fails |
 

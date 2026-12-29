@@ -180,6 +180,13 @@
   that an index lists, and `readLines` reads a list of URLs or JSON lines. What
   you read, you can write back. They differ from the v10 parsers: a web page or
   a feed is an error, and so are more entries than `maxEntries`.
+- The new entry point `sitemap/files` has a `writeSitemap` that can upload
+  (#612). Pass `write` in place of `dir`, and it gets each file as bytes, one at
+  a time, with the index last. If an upload fails, the index isn't sent. It also
+  splits at `maxBytes`, puts the newest `lastmod` of each sitemap in the index,
+  leaves a file alone that would stay the same, and returns what crawlers need
+  as `robotsTxt` and `needs`. In `files`, the index is last. The `writeSitemap`
+  that you import from `sitemap` works as before.
 - Bundlers leave out the parts of the package that you don't import.
 - `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
   host than the pages, such as a CDN (#615). It applies to the URLs in the
