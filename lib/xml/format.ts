@@ -69,7 +69,7 @@ function start({ root, namespaces }: Kind, options: FormatOptions): string {
 }
 
 /** Turns one entry into XML at a time, or `undefined` for one that is left out. */
-function entryWriter(
+export function entryWriter(
   { tag, write }: Kind,
   hostname: string | undefined,
   report: (issue: Issue) => void

@@ -1,6 +1,6 @@
 # The CLI in v11
 
-This is the help text of each command in the [approved design](README.md). None of it is built yet. The old flags are in the [breaking changes](breaking-changes.md#cli).
+This is the help text of each command in the [approved design](README.md). `write`, `read`, `check`, `diff` and `split` are built. Until P11 of the [plan](plan.md), `sitemap --help` prints the help of v10. The old flags are in the [breaking changes](breaking-changes.md#cli).
 
 ```text
 Usage: sitemap <command> [options] [file...]

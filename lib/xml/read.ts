@@ -76,6 +76,18 @@ export function readIndex(
   return entriesOf(documentFor(['sitemapindex'], options), source, options);
 }
 
+/** Reads a sitemap or an index. Ask `isIndex` once there is an entry. */
+export function readEither(
+  source: Source,
+  options: ReadOptions = {}
+): { entries: AsyncIterable<ParsedUrl | ParsedRef>; isIndex: () => boolean } {
+  const document = documentFor(['urlset', 'sitemapindex'], options);
+  return {
+    entries: entriesOf(document, source, options),
+    isIndex: () => document.root === 'sitemapindex',
+  };
+}
+
 /**
  * Reads every sitemap that an index lists, or one sitemap if `url` isn't an index.
  * `open` gets each URL and decides whether to fetch it, so the library never makes a request by itself.
