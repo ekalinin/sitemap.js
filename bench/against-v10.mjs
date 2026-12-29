@@ -1,9 +1,16 @@
 import { spawnSync } from 'node:child_process';
+import { createReadStream } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { richItems, urlItems } from './fixtures.mjs';
+import {
+  CORPUS_SIZE,
+  CORPUS_XML,
+  indexXml,
+  richItems,
+  urlItems,
+} from './fixtures.mjs';
 import { failOnLog } from './lib/scenario.mjs';
 import { countingSink } from './lib/sinks.mjs';
 import { changeInMedian, median } from './lib/stats.mjs';
@@ -23,37 +30,119 @@ function* sharedRichItems(size, familyFriendly) {
   }
 }
 
-const v10Stream = async () => {
+const discard = () =>
+  new Writable({ write: (_chunk, _encoding, done) => done() });
+
+// Each side returns a function that does the job once. With `count`, it returns the
+// number of entries, which proves that the job was done. Counting isn't measured.
+
+const v10Stream = (items) => async () => {
   const { SitemapStream } = await import('../dist/index.js');
-  return (items, sink) =>
-    pipeline(
-      Readable.from(items),
+  return async ({ pages, count }) => {
+    const sink = count ? countingSink() : discard();
+    await pipeline(
+      Readable.from(items(pages)),
       new SitemapStream({ logger: failOnLog }),
       sink
     );
+    return sink.counter?.count;
+  };
 };
-const v11Format = async () => {
+const v11Format = (items) => async () => {
   const { formatSitemap } = await import('../dist/lib/xml/index.js');
   const onIssue = ({ path, message }) => {
     // Every page of write-rich has news, and Google reads 1,000
     if (path !== 'news') failOnLog('warn', path, message);
   };
-  return (items, sink) =>
-    pipeline(items, (source) => formatSitemap(source, { onIssue }), sink);
+  return async ({ pages, count }) => {
+    const sink = count ? countingSink() : discard();
+    await pipeline(
+      items(pages),
+      (source) => formatSitemap(source, { onIssue }),
+      sink
+    );
+    return sink.counter?.count;
+  };
+};
+
+const urlsXml = function* (size) {
+  yield Buffer.from(
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+  );
+  let chunk = '';
+  for (const url of urlItems(size)) {
+    chunk += `<url><loc>${url.replaceAll('&', '&amp;')}</loc><lastmod>2026-12-01</lastmod></url>\n`;
+    if (chunk.length > 65_536) {
+      yield Buffer.from(chunk);
+      chunk = '';
+    }
+  }
+  yield Buffer.from(`${chunk}</urlset>`);
+};
+const corpusXml = () => createReadStream(CORPUS_XML);
+
+/** Counts only entries with an address, because v10 gives an empty one for a bad address. */
+const urlCounter = () => {
+  const sink = new Writable({
+    objectMode: true,
+    write({ url }, _encoding, done) {
+      if (url.startsWith('https://')) sink.count++;
+      done();
+    },
+  });
+  sink.count = 0;
+  return sink;
+};
+
+const v10Read = (name, xml) => async () => {
+  const lib = await import('../dist/index.js');
+  return async ({ pages }) => {
+    const sink = urlCounter();
+    const parser = new lib[name]({ logger: false });
+    await pipeline(xml(pages), parser, sink);
+    return sink.count;
+  };
+};
+const v11Read = (name, xml) => async () => {
+  const lib = await import('../dist/lib/xml/index.js');
+  return async ({ pages }) => {
+    const sink = urlCounter();
+    const read = (source) => lib[name](source, { onIssue: () => undefined });
+    await pipeline(xml(pages), read, sink);
+    return sink.count;
+  };
 };
 
 const JOBS = {
   'write-urls': {
     pages: 50_000, // The most that one sitemap holds
     passes: 6,
-    v10: { load: v10Stream, items: urlItems },
-    new: { load: v11Format, items: urlItems },
+    v10: v10Stream(urlItems),
+    new: v11Format(urlItems),
   },
   'write-rich': {
     pages: 20_000, // About 40 MB, and a sitemap holds 50 MB at most
     passes: 3,
-    v10: { load: v10Stream, items: (size) => sharedRichItems(size, 'yes') },
-    new: { load: v11Format, items: (size) => sharedRichItems(size, true) },
+    v10: v10Stream((size) => sharedRichItems(size, 'yes')),
+    new: v11Format((size) => sharedRichItems(size, true)),
+  },
+  'read-urls': {
+    pages: 50_000,
+    passes: 4,
+    v10: v10Read('XMLToSitemapItemStream', urlsXml),
+    new: v11Read('readSitemap', urlsXml),
+  },
+  'read-corpus': {
+    pages: CORPUS_SIZE,
+    passes: 2,
+    v10: v10Read('XMLToSitemapItemStream', corpusXml),
+    new: v11Read('readSitemap', corpusXml),
+  },
+  'read-index': {
+    pages: 50_000,
+    passes: 4,
+    v10: v10Read('XMLToSitemapIndexStream', indexXml),
+    new: v11Read('readIndex', indexXml),
   },
 };
 
@@ -74,15 +163,11 @@ else if (!compareAll(values.head)) process.exitCode = 1;
 /** `slow` and `hungry` are v10 with a planted fault. */
 async function runOnce(name, side) {
   const { pages, passes, ...sides } = JOBS[name];
-  const { load, items } = sides[side] ?? sides.v10;
   const kept =
     side === 'hungry' ? Buffer.alloc(64 * 1024 * 1024, 1) : undefined;
-  const run = await load();
+  const run = await (sides[side] ?? sides.v10)();
   const started = performance.now();
-  for (let i = 0; i < passes; i++) {
-    const sink = new Writable({ write: (_chunk, _encoding, done) => done() });
-    await run(items(pages), sink);
-  }
+  for (let i = 0; i < passes; i++) await run({ pages });
   if (side === 'slow') {
     const until = started + 1.3 * (performance.now() - started);
     while (performance.now() < until);
@@ -90,11 +175,9 @@ async function runOnce(name, side) {
   const ms = performance.now() - started;
   const mb = process.resourceUsage().maxRSS / 1024;
 
-  // Not measured: proof that the run above did the work
-  const sink = countingSink();
-  await run(items(pages), sink);
-  if (sink.counter.count !== pages) {
-    throw new Error(`${name} wrote ${sink.counter.count} pages on ${side}`);
+  const count = await run({ pages, count: true });
+  if (count !== pages) {
+    throw new Error(`${name} did ${count} pages on ${side}`);
   }
   console.log(JSON.stringify({ ms, mb, kept: kept?.length }));
 }
