@@ -220,6 +220,16 @@
   50 MB limit when fewer than `limit` URLs were written. An entry that cannot
   fit in any sitemap on its own is written to its own sitemap with a warning,
   or fails the stream at `ErrorLevel.THROW`.
+- The CLI, `simpleSitemapAndIndex` and `lineSeparatedURLsToSitemapOptions` fail
+  if a URL line has a tab inside it. They used to drop the tab, so a line with a
+  URL and a date in two columns became one wrong URL, such as
+  `https://example.com/a2026-01-02`. `lineSeparatedURLsToSitemapOptions` still
+  passes such lines through with `isJSON: false`.
+- `sitemap` exits with code 2 if you pass more than one input file. It used to
+  read the first one, ignore the others and exit 0, even if they didn't exist.
+- `sitemap --parse` ends its last line with a newline, so `wc -l` and
+  `while read` no longer miss the last page. The output of `ObjectStreamToJSON`
+  is the same as before.
 - `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
   output back (#573). With `--single-line-json`, an empty sitemap now prints
   `[]` instead of `]` (#574).

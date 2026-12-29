@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 import { createReadStream, readFileSync } from 'node:fs';
-import { Readable, Transform, pipeline, type Writable } from 'node:stream';
+import {
+  Readable,
+  Transform,
+  pipeline,
+  type TransformCallback,
+  type Writable,
+} from 'node:stream';
 import { URL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -110,6 +116,19 @@ async function* concatSources(
   }
 }
 
+/**
+ * Ends the last line too, so that `wc -l` and `while read` count every entry.
+ * `ObjectStreamToJSON` doesn't, and library users may split its output on `\n`.
+ */
+class LineTerminatedJSON extends ObjectStreamToJSON {
+  _flush(cb: TransformCallback): void {
+    if (this.lineSeparated && this.firstWritten) {
+      this.push('\n');
+    }
+    super._flush(cb);
+  }
+}
+
 function getStream(): Readable {
   if (positionals.length) {
     return createReadStream(positionals[0]);
@@ -152,8 +171,14 @@ Turn an existing sitemap into configuration understood by the sitemap library
 Use XMLLib to validate your sitemap (requires xmllib)
   npx sitemap --validate sitemap.xml
 `);
+} else if (positionals.length > 1) {
+  console.error(
+    `Expected at most one input file, but got ${positionals.length}: ${positionals.join(', ')}`
+  );
+  console.error('Run `sitemap --help` for a list of options.');
+  process.exitCode = 2;
 } else if (argv.parse) {
-  const toJSON = new ObjectStreamToJSON({
+  const toJSON = new LineTerminatedJSON({
     lineSeparated: !argv['single-line-json'],
   });
   const streams: [Readable, ...Writable[]] = [
