@@ -224,8 +224,8 @@ export function defineSitemap(options: SiteOptions): Site {
     const version = await section?.version?.(key);
     let tag: string | undefined;
     if (version !== undefined && version !== null) {
-      // The options change the XML too
-      const facts = JSON.stringify([String(version), hostname, xslUrl]);
+      // The options change the XML too. The name keeps the tag of one sitemap from matching another
+      const facts = JSON.stringify([name, String(version), hostname, xslUrl]);
       tag = await tagFor(new TextEncoder().encode(facts));
       // `*` asks whether the sitemap exists, and only its entries tell
       if (asked?.trim() !== '*' && isKnown(asked, tag)) return unchanged(tag);

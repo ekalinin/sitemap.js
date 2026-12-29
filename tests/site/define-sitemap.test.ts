@@ -232,6 +232,25 @@ describe('defineSitemap', () => {
       }
     });
 
+    it('gives no 304 for a key that does not exist', async () => {
+      const site = define({
+        k: {
+          keys: () => [{ key: 'a' }],
+          entries: (key) => (key === 'a' ? ['/a'] : undefined),
+          version: () => '1',
+        },
+      });
+      const ask = (key: string, tag: string): Promise<Response> =>
+        site.fetch(
+          new Request(`${hostname}/sitemap-k.${key}.xml`, {
+            headers: { 'If-None-Match': tag },
+          })
+        );
+      const tag = await tagOf(site, '/sitemap-k.a.xml');
+      assert.strictEqual((await ask('a', tag)).status, 304);
+      assert.strictEqual((await ask('unknown', tag)).status, 404);
+    });
+
     it('reads no entries for a 304 with `version`', async () => {
       let version: string | undefined = '"é" 1';
       const reads: string[] = [];
