@@ -63,7 +63,7 @@ a temporary folder with both `writeSitemap()` functions.
 
 | Option | Default | Effect |
 |---|---|---|
-| `--only` | All | Comma-separated jobs: `write-urls`, `write-rich`, `read-urls`, `read-corpus`, `read-index`, `write-set`, `write-set-gzip` |
+| `--only` | All | Comma-separated jobs: `write-urls`, `write-rich`, `read-urls`, `read-corpus`, `read-index`, `write-set`, `write-set-gzip`, `serve` |
 | `--rounds` | 10 | Runs per side |
 | `--selftest` | Off | Checks that v10 passes against itself, and that v10 with a planted delay or 64 MB of extra memory fails |
 

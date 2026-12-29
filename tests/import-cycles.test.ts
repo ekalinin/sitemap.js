@@ -85,18 +85,20 @@ describe('lib/', () => {
     );
   });
 
-  it('keeps v10 code out of sitemap/files, and Node.js modules in lib/files/folder.ts', () => {
+  it('keeps v10 code out of sitemap/files, and Node.js modules in two files that load later', () => {
     const allowed = /^(?:(?:xml|files|site)\/.+|constants\.ts|sax)$/;
     assert.deepStrictEqual(
       [...reachedFrom('files/index.ts')].filter((name) => !allowed.test(name)),
       []
     );
 
-    assert.deepStrictEqual(
-      [...reachedFrom('files/folder.ts')].filter(
-        (name) => !allowed.test(name) && !name.startsWith('node:')
-      ),
-      []
-    );
+    for (const file of ['files/folder.ts', 'files/copies.ts']) {
+      assert.deepStrictEqual(
+        [...reachedFrom(file)].filter(
+          (name) => !allowed.test(name) && !name.startsWith('node:')
+        ),
+        []
+      );
+    }
   });
 });
