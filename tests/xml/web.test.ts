@@ -24,9 +24,10 @@ const compileForWeb = (file: string, from = lib): string[] =>
       ts.flattenDiagnosticMessageText(messageText, ' ')
     );
 
-describe('sitemap/xml on other runtimes', () => {
+describe('the entry points on other runtimes', () => {
   it('compiles without the types of Node.js', () => {
     assert.deepStrictEqual(compileForWeb('xml/index.ts'), []);
+    assert.deepStrictEqual(compileForWeb('site/index.ts'), []);
     assert.match(compileForWeb('sitemap-write.ts').join(), /node:/);
   });
 

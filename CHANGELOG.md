@@ -187,6 +187,14 @@
   leaves a file alone that would stay the same, and returns what crawlers need
   as `robotsTxt` and `needs`. In `files`, the index is last. The `writeSitemap`
   that you import from `sitemap` works as before.
+- The new entry point `sitemap/site` answers requests without keeping anything
+  between them, on Node.js, Express, Workers, Bun and Deno (#611).
+  `defineSitemap` takes your lists and callbacks, and answers `/sitemap.xml`
+  and the sitemaps it lists. A request reads only the entries of its own
+  sitemap, so replicas with different data still serve sets that fit together.
+  `byId` groups pages by ranges of 5,000 numeric IDs. `nodeHandler` turns a site
+  into a handler for Express or `http.createServer()`. Responses have an `ETag`,
+  and with `version`, a repeat request gets a 304 without reading entries.
 - Bundlers leave out the parts of the package that you don't import.
 - `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
   host than the pages, such as a CDN (#615). It applies to the URLs in the

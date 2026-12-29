@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeSitemap } from 'sitemap/files';
+import { pathToFileURL } from 'node:url';
 import { urlItems } from '../fixtures.mjs';
 import { setupScenario } from '../lib/scenario.mjs';
 
-const { size } = await setupScenario();
+const { dist, size } = await setupScenario();
+const { writeSitemap } = await import(
+  pathToFileURL(join(dist, 'lib', 'files', 'index.js')).href
+);
 
 const options = {
   hostname: 'https://www.example.com',

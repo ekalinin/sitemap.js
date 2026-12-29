@@ -59,12 +59,12 @@ A group must never change for a page, and the database must be able to fetch it 
 | **ID range** | 1 of 12 | 1 of 11 | The primary key |
 | Hash of the ID | 1 of 16 | 1 of 16 | The table |
 
-- **IDs that count up:** use `byId()`, with 10,000 IDs in each sitemap. They can start anywhere.
+- **IDs that count up:** use `byId()`, with 5,000 IDs in each sitemap. They can start anywhere.
 - **Other IDs, such as UUIDs or Snowflake IDs:** use the month the page was added, with `keys` and `entries`.
 - **A flat list in a job:** `writeSitemap()` cuts by position, at 45,000 pages or 50 MB. Put the oldest pages first.
 - **A live set:** it uses a hash, because it reads its own files and not your database.
 
-`byId()` asks which groups have pages, with a query such as `SELECT id / 10000 AS n, max(changed) AS lastmod FROM book GROUP BY 1`. On 1,000,000 rows in SQLite, that took about 120 ms, where `max(id)` takes almost nothing. In return, the index has dates and lists no empty sitemaps. Only the index and builds run it, and never a request for one sitemap. If your database charges for each row, keep the groups in a small table.
+`byId()` asks which groups have pages, with a query such as `SELECT id / 5000 AS n, max(changed) AS lastmod FROM book GROUP BY 1`. On 1,000,000 rows in SQLite, that took about 120 ms, where `max(id)` takes almost nothing. In return, the index has dates and lists no empty sitemaps. Only the index and builds run it, and never a request for one sitemap. If your database charges for each row, keep the groups in a small table.
 
 ### What counts as an address
 
