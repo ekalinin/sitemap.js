@@ -45,6 +45,28 @@ export function stoppable<T>(source: Iterable<T> | AsyncIterable<T>): {
   };
 }
 
+/**
+ * A generator that `stoppable()` can stop while it waits. `hold` takes what stops the source that it reads now.
+ * To leave a generator, `return()` waits for the pending read, which may never answer.
+ */
+export function destroyable<T>(
+  run: (hold: (stop: () => void) => void) => AsyncGenerator<T>
+): AsyncGenerator<T> & { destroy: () => void } {
+  let isDestroyed = false;
+  let stop = (): void => undefined;
+  const hold = (next: () => void): void => {
+    stop = next;
+    // The source came after the signal
+    if (isDestroyed) stop();
+  };
+  return Object.assign(run(hold), {
+    destroy() {
+      isDestroyed = true;
+      stop();
+    },
+  });
+}
+
 async function* chunksOf(source: Source): AsyncGenerator<Chunk> {
   if (typeof source === 'string') {
     yield source;

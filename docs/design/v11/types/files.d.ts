@@ -52,7 +52,7 @@ export function writeSitemap(
 /**
  * Writes the site that `defineSitemap()` describes. With `part`, it writes a share of the sitemaps and no index.
  *
- * With `skipInvalid`, a sitemap whose pages are all unusable isn't written or listed. If that leaves no sitemap, it fails.
+ * With `skipInvalid`, a sitemap whose pages are all unusable isn't written or listed. If no page is usable, it fails.
  * With `part`, that is for `writeSiteIndex()` to decide, because another job may have written some.
  *
  * There is no `gzip`, because the index has the same names that `site.fetch` answers. To compress, do it in `write`

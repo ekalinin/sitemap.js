@@ -5,6 +5,7 @@ import {
   rename,
   rm,
   stat,
+  writeFile,
   type FileHandle,
 } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -43,6 +44,46 @@ async function isSame(a: string, b: string): Promise<boolean> {
   return true;
 }
 
+/** Names that some file systems take for the same file, such as those of macOS and Windows. */
+function twinsIn(names: Iterable<string>): [string, string][] {
+  const seen = new Map<string, string>();
+  const twins: [string, string][] = [];
+  for (const name of new Set(names)) {
+    const lower = name.toLowerCase();
+    const twin = seen.get(lower);
+    if (twin === undefined) seen.set(lower, name);
+    else twins.push([twin, name]);
+  }
+  return twins;
+}
+
+const twinError = (dir: string, [one, other]: [string, string]): TypeError =>
+  new TypeError(
+    `${dir} can't hold both ${one} and ${other}, because its file system ignores case. Use names and keys that differ in more than case`
+  );
+
+async function isOneFile(
+  dir: string,
+  names: [string, string]
+): Promise<boolean> {
+  const [one, other] = await Promise.all(
+    names.map((name) =>
+      stat(join(dir, name), { bigint: true }).catch(() => undefined)
+    )
+  );
+  return one !== undefined && one.ino === other?.ino && one.dev === other.dev;
+}
+
+/** Fails if jobs wrote two files in `dir` and one replaced the other. */
+export async function checkStored(
+  dir: string,
+  names: Iterable<string>
+): Promise<void> {
+  for (const twins of twinsIn(names)) {
+    if (await isOneFile(dir, twins)) throw twinError(dir, twins);
+  }
+}
+
 /** Files that wait in a hidden folder until all of them are complete. */
 export function folderFiles(path: string, gzip: boolean): Files {
   const dir = resolve(path);
@@ -77,6 +118,12 @@ export function folderFiles(path: string, gzip: boolean): Files {
     },
     async finish() {
       const files: string[] = [];
+      const [twins] = twinsIn(waiting.map(({ name }) => name));
+      if (twins && opening) {
+        const staging = await opening;
+        await writeFile(join(staging, twins[0]), '');
+        if (await isOneFile(staging, twins)) throw twinError(dir, twins);
+      }
       for (const { from, name } of waiting) {
         const to = join(dir, name);
         if (!(await isSame(from, to))) await rename(from, to);

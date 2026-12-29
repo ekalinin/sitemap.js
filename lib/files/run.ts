@@ -31,7 +31,7 @@ export async function writeFiles<T>(
   target: Target,
   options: FileOptions,
   work: (files: Files) => Promise<T>,
-  onAbort: () => void
+  onAbort: () => void = () => undefined
 ): Promise<{ files: string[]; result: T }> {
   const { signal } = options;
   signal?.throwIfAborted();

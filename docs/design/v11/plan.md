@@ -110,7 +110,7 @@ These issues belong to the plan:
 - [ ] **Result:** parallel jobs build one site, and the index lists only what they wrote.
 - [ ] **Unit:** port the checks for parts in either order, with a key added in between. With `skipInvalid`, a group with only one bad row isn't written or listed, and the build goes on. If no group has a usable page, it fails.
 - [ ] **Live:** eight processes build 1,000,000 pages. Every file that the index lists exists, and every page is in it once. Stop one process, run its part again, and get the same result.
-- [ ] **Speed:** one process holds one sitemap at a time. Fails if peak memory grows by over 10% from 100,000 to 1,000,000 pages.
+- [ ] **Speed:** one process holds one sitemap at a time. Fails if peak memory grows by over 10% from 100,000 to 1,000,000 pages. **Measured, and over the limit:** the peak grew from 77 MB to 142 MB, and leveled off at about 183 MB from 2,000,000 pages. What the process holds after a garbage collection stayed at about 7.5 MB, so the growth is garbage that V8 hasn't collected yet. `bench/memory-bound.mjs` now runs 1,000,000 pages with a 64 MB heap.
 
 ## P8. Serve a list
 

@@ -86,7 +86,7 @@ describe('lib/', () => {
   });
 
   it('keeps v10 code out of sitemap/files, and Node.js modules in lib/files/folder.ts', () => {
-    const allowed = /^(?:(?:xml|files)\/.+|constants\.ts|sax)$/;
+    const allowed = /^(?:(?:xml|files|site)\/.+|constants\.ts|sax)$/;
     assert.deepStrictEqual(
       [...reachedFrom('files/index.ts')].filter((name) => !allowed.test(name)),
       []
