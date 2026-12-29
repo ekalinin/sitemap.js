@@ -14,12 +14,30 @@ export interface Note {
 export type Written = { xml: string; notes?: readonly Note[] } | Problem;
 type Write = (value: unknown, hostname?: string) => Written;
 
-interface Field {
-  write: Write;
+type Attributes = Readonly<Record<string, string>>;
+/** The value of an element, or why there is none. */
+export type Outcome =
+  { value: unknown } | (Problem & { effect?: 'unsupported' });
+type Read = (text: string, attributes: Attributes) => Outcome;
+
+interface Occurrence {
   required?: true;
   /** The field takes a list. More values than this get a warning. */
   most?: number;
 }
+interface WriteField extends Occurrence {
+  write: Write;
+}
+/** What to read from an element: a value, or an object with fields of its own. */
+type Content = { read: Read } | { fields: Fields };
+export type ReadField = Occurrence &
+  Content & {
+    tag: string;
+    /** The attributes that `read` takes. */
+    attributes?: readonly string[];
+  };
+type Field = WriteField & ReadField;
+export type Fields = Readonly<Record<string, ReadField>>;
 type Values = Readonly<Record<string, unknown>>;
 
 const warning = (message: string): readonly Note[] => [
@@ -152,7 +170,7 @@ const rule = (tag: string, item: RegExp, example: string): Write => {
 // ---- objects ----
 
 interface Shape {
-  fields: Readonly<Record<string, Field>>;
+  fields: Readonly<Record<string, WriteField>>;
   /** What v10 wrote and Google no longer reads, or what has another form now. */
   retired?: readonly string[];
 }
@@ -231,15 +249,92 @@ function object(shape: Shape, wrap: Wrap): Write {
   };
 }
 
-// ---- the table ----
+// ---- one element each: how to write it, and how to read it ----
 
-const required = (write: Write): Field => ({ write, required: true });
-const optional = (write: Write): Field => ({ write });
-const many = (write: Write, most = Infinity): Field => ({ write, most });
+/** Keeps a value only if it can be written back. */
+const checked =
+  (
+    write: Write,
+    parse: (text: string, attributes: Attributes) => unknown = (body) => body
+  ): Read =>
+  (body, attributes) => {
+    const value = parse(body, attributes);
+    const written = write(value);
+    return 'problem' in written ? written : { value };
+  };
+
+const DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const parseNumber = (body: string): number =>
+  DECIMAL.test(body) ? Number(body) : NaN;
+
+type Element = Field & { read: Read };
+
+const textIn = (tag: string, max?: number): Element => {
+  const write = text(element(tag), max);
+  // Not checked(), because escaping a long text only to check it takes time
+  const read: Read = (value) =>
+    value ? { value } : { problem: 'must be text' };
+  return { tag, write, read };
+};
+/** Writing checks the address, because only that knows the hostname. */
+const addressIn = (tag: string): Element => ({
+  tag,
+  write: address(element(tag)),
+  read: (value) => (value ? { value } : { problem: 'is empty' }),
+});
+const dateIn = (tag: string, kind = date): Element => {
+  const write = kind(element(tag));
+  return { tag, write, read: checked(write) };
+};
+const numberIn = (
+  tag: string,
+  min: number,
+  max: number,
+  kind = number
+): Element => {
+  const write = kind(element(tag), min, max);
+  return { tag, write, read: checked(write, parseNumber) };
+};
+const wordIn = (tag: string, words: readonly string[]): Element => {
+  const write = word(element(tag), words);
+  return { tag, write, read: checked(write) };
+};
+const flagIn = (tag: string): Element => ({
+  tag,
+  write: flag(element(tag)),
+  read: (body) => {
+    const answer = body.toLowerCase();
+    return answer === 'yes' || answer === 'no'
+      ? { value: answer === 'yes' }
+      : { problem: 'must be yes or no' };
+  },
+});
+const ruleIn = (tag: string, item: RegExp, example: string): Element => {
+  const write = rule(tag, item, example);
+  return {
+    tag,
+    attributes: ['relationship'],
+    write,
+    read: checked(write, (body, { relationship }) => ({
+      [relationship]: body.split(/\s+/),
+    })),
+  };
+};
+
+const required = <T extends object>(field: T): T & { required: true } => ({
+  ...field,
+  required: true,
+});
+const many = <T extends object>(
+  field: T,
+  most = Infinity
+): T & { most: number } => ({ ...field, most });
+
+// ---- the table ----
 
 const uploaderInfo = address(attribute('info'));
 const uploaderName = text((body) => body);
-const uploader: Write = (value, hostname) => {
+const writeUploader: Write = (value, hostname) => {
   const { name, info } = (
     typeof value === 'string' ? { name: value } : (value ?? {})
   ) as Values;
@@ -254,127 +349,159 @@ const uploader: Write = (value, hostname) => {
     notes: [{ effect: 'value-dropped', path: '.info', message: extra.problem }],
   };
 };
+const uploader: Field = {
+  tag: 'video:uploader',
+  attributes: ['info'],
+  write: writeUploader,
+  read: checked(writeUploader, (name, { info }) => ({
+    name,
+    ...(info && { info }),
+  })),
+};
 
-const videoShape: Shape = {
-  fields: {
-    thumbnail_loc: required(address(element('video:thumbnail_loc'))),
-    title: required(
-      text(element('video:title'), LIMITS.MAX_VIDEO_TITLE_LENGTH)
-    ),
-    description: required(
-      text(element('video:description'), LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH)
-    ),
-    content_loc: optional(address(element('video:content_loc'))),
-    player_loc: optional(address(element('video:player_loc'))),
-    duration: optional(
-      integer(element('video:duration'), 1, LIMITS.MAX_VIDEO_DURATION)
-    ),
-    expiration_date: optional(date(element('video:expiration_date'))),
-    rating: optional(
-      number(
-        element('video:rating'),
-        LIMITS.MIN_VIDEO_RATING,
-        LIMITS.MAX_VIDEO_RATING
-      )
-    ),
-    view_count: optional(
-      integer(
-        element('video:view_count'),
-        LIMITS.MIN_VIDEO_VIEW_COUNT,
-        Number.MAX_SAFE_INTEGER
-      )
-    ),
-    publication_date: optional(date(element('video:publication_date'))),
-    tag: many(text(element('video:tag')), LIMITS.MAX_TAGS_PER_VIDEO),
-    family_friendly: optional(flag(element('video:family_friendly'))),
-    restriction: optional(
-      rule('video:restriction', /^[A-Z]{2}$/, "['DE', 'FR']")
-    ),
-    requires_subscription: optional(
-      flag(element('video:requires_subscription'))
-    ),
-    uploader: optional(uploader),
-    platform: optional(
-      rule('video:platform', /^(?:web|mobile|tv)$/, "['web', 'tv']")
-    ),
-    live: optional(flag(element('video:live'))),
+const videoFields = {
+  thumbnail_loc: required(addressIn('video:thumbnail_loc')),
+  title: required(textIn('video:title', LIMITS.MAX_VIDEO_TITLE_LENGTH)),
+  description: required(
+    textIn('video:description', LIMITS.MAX_VIDEO_DESCRIPTION_LENGTH)
+  ),
+  content_loc: addressIn('video:content_loc'),
+  player_loc: addressIn('video:player_loc'),
+  duration: numberIn('video:duration', 1, LIMITS.MAX_VIDEO_DURATION, integer),
+  expiration_date: dateIn('video:expiration_date'),
+  rating: numberIn(
+    'video:rating',
+    LIMITS.MIN_VIDEO_RATING,
+    LIMITS.MAX_VIDEO_RATING
+  ),
+  view_count: numberIn(
+    'video:view_count',
+    LIMITS.MIN_VIDEO_VIEW_COUNT,
+    Number.MAX_SAFE_INTEGER,
+    integer
+  ),
+  publication_date: dateIn('video:publication_date'),
+  tag: many(textIn('video:tag'), LIMITS.MAX_TAGS_PER_VIDEO),
+  family_friendly: flagIn('video:family_friendly'),
+  restriction: ruleIn('video:restriction', /^[A-Z]{2}$/, "['DE', 'FR']"),
+  requires_subscription: flagIn('video:requires_subscription'),
+  uploader,
+  platform: ruleIn('video:platform', /^(?:web|mobile|tv)$/, "['web', 'tv']"),
+  live: flagIn('video:live'),
+};
+const writeVideo = object(
+  {
+    fields: videoFields,
+    retired: [
+      'player_loc:autoplay',
+      'player_loc:allow_embed',
+      'category',
+      'restriction:relationship',
+      'gallery_loc',
+      'gallery_loc:title',
+      'price',
+      'price:resolution',
+      'price:currency',
+      'price:type',
+      'uploader:info',
+      'platform:relationship',
+      'id',
+    ],
   },
-  retired: [
-    'player_loc:autoplay',
-    'player_loc:allow_embed',
-    'category',
-    'restriction:relationship',
-    'gallery_loc',
-    'gallery_loc:title',
-    'price',
-    'price:resolution',
-    'price:currency',
-    'price:type',
-    'uploader:info',
-    'platform:relationship',
-    'id',
-  ],
-};
-const writeVideo = object(videoShape, element('video:video'));
-const video: Write = (value, hostname) => {
-  const written = writeVideo(value, hostname);
-  if (
-    'problem' in written ||
-    /<video:(?:content|player)_loc>/.test(written.xml)
-  ) {
-    return written;
-  }
-  const missing = warning('has no content_loc or player_loc. Google needs one');
-  return { ...written, notes: [...(written.notes ?? []), ...missing] };
+  element('video:video')
+);
+const video: Field = {
+  tag: 'video:video',
+  fields: videoFields,
+  write: (value, hostname) => {
+    const written = writeVideo(value, hostname);
+    if (
+      'problem' in written ||
+      /<video:(?:content|player)_loc>/.test(written.xml)
+    ) {
+      return written;
+    }
+    const missing = warning(
+      'has no content_loc or player_loc. Google needs one'
+    );
+    return { ...written, notes: [...(written.notes ?? []), ...missing] };
+  },
 };
 
+const imageFields = { url: required(addressIn('image:loc')) };
 const writeImage = object(
   {
-    fields: { url: required(address(element('image:loc'))) },
+    fields: imageFields,
     retired: ['caption', 'geoLocation', 'title', 'license'],
   },
   element('image:image')
 );
-const image: Write = (value, hostname) =>
-  writeImage(typeof value === 'string' ? { url: value } : value, hostname);
+const image: Field = {
+  tag: 'image:image',
+  fields: imageFields,
+  write: (value, hostname) =>
+    writeImage(typeof value === 'string' ? { url: value } : value, hostname),
+};
 
 const writeLink = object(
   {
     fields: {
-      lang: optional(text(attribute('hreflang'))),
-      media: optional(text(attribute('media'))),
-      url: required(address(attribute('href'))),
+      lang: { write: text(attribute('hreflang')) },
+      media: { write: text(attribute('media')) },
+      url: required({ write: address(attribute('href')) }),
     },
   },
   (attributes) => `<xhtml:link rel="alternate"${attributes}/>`
 );
-const link: Write = (value, hostname) => {
-  const written = writeLink(value, hostname);
-  return 'problem' in written || / (?:hreflang|media)="/.test(written.xml)
-    ? written
-    : { problem: 'has no usable lang or media' };
+const link: Field = {
+  tag: 'xhtml:link',
+  attributes: ['rel', 'hreflang', 'media', 'href'],
+  write: (value, hostname) => {
+    const written = writeLink(value, hostname);
+    return 'problem' in written || / (?:hreflang|media)="/.test(written.xml)
+      ? written
+      : { problem: 'has no usable lang or media' };
+  },
+  read: (_body, { rel, hreflang, media, href }) => {
+    if (rel?.trim().toLowerCase() !== 'alternate' || !(hreflang || media)) {
+      return {
+        problem: 'is not an alternate with a hreflang or media',
+        effect: 'unsupported',
+      };
+    }
+    if (!href) return { problem: 'has no href' };
+    return {
+      value: {
+        ...(hreflang && { lang: hreflang }),
+        ...(media && { media }),
+        url: href,
+      },
+    };
+  },
 };
 
-const news = object(
+const objectIn = (
+  tag: string,
+  fields: Readonly<Record<string, Field>>,
+  retired?: readonly string[]
+): Field => ({
+  tag,
+  fields,
+  write: object({ fields, ...(retired && { retired }) }, element(tag)),
+});
+const news = objectIn(
+  'news:news',
   {
-    fields: {
-      publication: required(
-        object(
-          {
-            fields: {
-              name: required(text(element('news:name'))),
-              language: required(text(element('news:language'))),
-            },
-          },
-          element('news:publication')
-        )
-      ),
-      publication_date: required(newsDate(element('news:publication_date'))),
-      title: required(text(element('news:title'))),
-    },
-    retired: ['access', 'genres', 'keywords', 'stock_tickers'],
+    publication: required(
+      objectIn('news:publication', {
+        name: required(textIn('news:name')),
+        language: required(textIn('news:language')),
+      })
+    ),
+    publication_date: required(dateIn('news:publication_date', newsDate)),
+    title: required(textIn('news:title')),
   },
-  element('news:news')
+  ['access', 'genres', 'keywords', 'stock_tickers']
 );
 
 const CHANGE_FREQUENCIES = [
@@ -386,21 +513,24 @@ const CHANGE_FREQUENCIES = [
   'yearly',
   'never',
 ];
-const lastmod = optional(date(element('lastmod')));
+const url = required(addressIn('loc'));
+const lastmod = dateIn('lastmod');
+const rest = {
+  lastmod,
+  changefreq: wordIn('changefreq', CHANGE_FREQUENCIES),
+  priority: numberIn('priority', LIMITS.MIN_PRIORITY, LIMITS.MAX_PRIORITY),
+  img: many(image, LIMITS.MAX_IMAGES_PER_URL),
+  video: many(video),
+  news,
+  links: many(link),
+};
+
+export const PAGE: Fields = { url, ...rest };
+export const REF: Fields = { url, lastmod };
 
 /** Everything in a page but its `url`. */
 export const writePage = writer({
-  fields: {
-    lastmod,
-    changefreq: optional(word(element('changefreq'), CHANGE_FREQUENCIES)),
-    priority: optional(
-      number(element('priority'), LIMITS.MIN_PRIORITY, LIMITS.MAX_PRIORITY)
-    ),
-    img: many(image, LIMITS.MAX_IMAGES_PER_URL),
-    video: many(video),
-    news: optional(news),
-    links: many(link),
-  },
+  fields: rest,
   retired: ['expires', 'androidLink', 'ampLink', 'lastmodISO', 'lastmodfile'],
 });
 

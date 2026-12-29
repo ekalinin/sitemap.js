@@ -69,7 +69,7 @@ describe('lib/', () => {
   });
 
   it('keeps sitemap/xml free of Node.js modules and v10 code', () => {
-    const allowed = /^(?:xml\/.+|constants\.ts)$/;
+    const allowed = /^(?:xml\/.+|constants\.ts|sax)$/;
     const refused = (file: string): string[] =>
       [...reachedFrom(file)].filter((name) => !allowed.test(name));
     assert.ok(refused('sitemap-write.ts').includes('node:stream'));

@@ -76,6 +76,25 @@ export interface News {
   title: string;
 }
 
+/**
+ * What reading returns: a `SitemapUrl` with one form per field. You can write it back as it is.
+ * Addresses are the text in the file, so a relative one stays relative. Writing checks them.
+ */
+export interface ParsedUrl extends SitemapUrl {
+  lastmod?: string;
+  /** Empty if the page has none, and so are `video` and `links`. */
+  img: readonly Img[];
+  video: readonly ParsedVideo[];
+  links: readonly Link[];
+  news?: News & { publication_date: string };
+}
+export interface ParsedVideo extends Video {
+  expiration_date?: string;
+  publication_date?: string;
+  uploader?: { name: string; info?: string };
+  /** Empty if the video has none. */
+  tag: readonly string[];
+}
 export interface SitemapRef {
   url: string;
   lastmod?: DateInput;
@@ -117,6 +136,29 @@ export interface SharedOptions {
   skipInvalid?: boolean;
   /** A stylesheet for people who open the sitemap in a browser. */
   xslUrl?: string;
+}
+
+/** Text, or chunks of it, such as a file stream or a `fetch` body. Gzip is detected. Not a file path. */
+export type Source =
+  string | Iterable<string | Uint8Array> | AsyncIterable<string | Uint8Array>;
+export interface ReadOptions {
+  /**
+   * Called for each problem. Reading goes on after bad data, and leaves out a page without a URL.
+   * Two things stop it: XML that can't be parsed, and a document that isn't a sitemap or an index, such as a web page.
+   * To be stricter, throw. @default console.warn
+   */
+  onIssue?: (issue: Issue) => void;
+  /**
+   * Called with the line on which an entry starts, from 1, right before you get that entry. The functions that write
+   * report the problems of one entry before they ask for the next, so the last line you got is the line to report.
+   */
+  onLine?: (line: number) => void;
+  /**
+   * Fails with a `RangeError` past this many entries in one document, instead of ignoring the rest. `readSet()` counts
+   * each sitemap on its own. To limit a whole set, leave the loop. @default 50_000
+   */
+  maxEntries?: number;
+  signal?: AbortSignal;
 }
 
 export interface FormatOptions extends Partial<SharedOptions> {

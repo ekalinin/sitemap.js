@@ -184,3 +184,5 @@ export async function renderSitemap({
   for await (const chunk of formatSitemap(list, options)) chunks.push(chunk);
   return chunks.join('');
 }
+
+export { readIndex, readLines, readSet, readSitemap } from './read.js';
