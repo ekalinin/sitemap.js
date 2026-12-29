@@ -49,8 +49,25 @@ jobs:
       - name: Unit Tests
         run: npm run test
 
-      - name: XML Lint Test
-        run: npm run test:xmllint
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: ./.github/actions/configure-nodejs
+        with:
+          node-version: 24.x
+
+      # GitHub's macOS runners have xmllint, but can take over 45 minutes to start
+      - name: Install xmllint
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Validate a generated sitemap against the real schemas
+        run: npm run test:schema
 
   coverage:
     runs-on: ubuntu-latest

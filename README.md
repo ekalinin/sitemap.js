@@ -58,7 +58,8 @@ https://example.com/
 {"url":"https://example.com/news","changefreq":"daily"}
 ```
 
-The CLI skips blank lines and trims whitespace around each entry. Write each
+The CLI skips blank lines and trims whitespace around each entry. It doesn't
+read tab-separated columns: a tab inside a URL is an error. Write each
 JSON object on its own line. If you already have an array, convert it to lines
 first, e.g. `jq -cr '.[]' entries.json | npx sitemap`.
 

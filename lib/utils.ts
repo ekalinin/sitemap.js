@@ -181,6 +181,19 @@ export class ReadlineStream extends Readable {
   }
 }
 
+/** Shorten a long line for an error message, keeping the text around `index` */
+function shortenLine(line: string, index = 0): string {
+  const start = Math.max(
+    0,
+    Math.min(
+      index - MAX_SHOWN_URL_LENGTH / 2,
+      line.length - MAX_SHOWN_URL_LENGTH
+    )
+  );
+  const end = start + MAX_SHOWN_URL_LENGTH;
+  return `${start > 0 ? '...' : ''}${line.substring(start, end)}${end < line.length ? '...' : ''}`;
+}
+
 /**
  * Takes a stream likely from fs.createReadStream('./path') and returns a stream
  * of sitemap items
@@ -201,11 +214,9 @@ export function lineSeparatedURLsToSitemapOptions(
           return;
         }
         if (isJSON === undefined && (line[0] === '[' || line[0] === '"')) {
-          const shown =
-            line.length > MAX_SHOWN_URL_LENGTH
-              ? `${line.substring(0, MAX_SHOWN_URL_LENGTH)}...`
-              : line;
-          cb(new Error(`Expected a URL or JSON object, got ${shown}`));
+          cb(
+            new Error(`Expected a URL or JSON object, got ${shortenLine(line)}`)
+          );
           return;
         }
         if (isJSON || (isJSON === undefined && line[0] === '{')) {
@@ -217,6 +228,17 @@ export function lineSeparatedURLsToSitemapOptions(
             return;
           }
           cb(null, item);
+        } else if (isJSON === undefined && line.includes('\t')) {
+          // new URL() drops tabs, which would join the columns into one URL
+          const shown = shortenLine(line, line.indexOf('\t')).replaceAll(
+            '\t',
+            '\\t'
+          );
+          cb(
+            new Error(
+              `Expected one URL per line, got a tab in ${shown}. To set lastmod or other fields, use a JSON object`
+            )
+          );
         } else {
           cb(null, line);
         }

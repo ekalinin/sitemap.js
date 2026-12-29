@@ -14,12 +14,7 @@ import {
 import { LIMITS } from '../dist/index.js';
 import pkg from '../package.json' with { type: 'json' };
 import normalizedSample from './mocks/sampleconfig.normalized.json' with { type: 'json' };
-import {
-  DOWNLOAD_FAILS,
-  VIDEO_SCHEMA,
-  hasXMLLint,
-  writeSchemaCatalog,
-} from './util.ts';
+import { copyPackage, hasXMLLint } from './util.ts';
 
 const exec = util.promisify(execCb);
 
@@ -382,6 +377,71 @@ describe('cli', () => {
     });
   }
 
+  for (const args of [
+    [],
+    ['--gzip'],
+    ['--prepend', './tests/mocks/cli-urls.json.xml'],
+    ['--index', '--index-base-url', 'https://example.com/'],
+    ['--parse'],
+    ['--validate'],
+  ]) {
+    it(`rejects a second input file: ${args.join(' ')}`.trimEnd(), () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+      try {
+        const { status, stdout, stderr } = spawnSync(
+          process.execPath,
+          [
+            path.resolve('./dist/cli.js'),
+            ...args.map((arg) =>
+              arg.startsWith('./') ? path.resolve(arg) : arg
+            ),
+            path.resolve('./tests/mocks/cli-urls.txt'),
+            'no-such-file.txt',
+          ],
+          { cwd: dir, encoding: 'utf8' }
+        );
+        assert.match(stderr, /one input file, but got 2: .*no-such-file\.txt/);
+        assert.strictEqual(stdout, '');
+        assert.strictEqual(status, 2);
+        assert.deepEqual(fs.readdirSync(dir), []);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  for (const args of [
+    [],
+    ['--prepend', path.resolve('./tests/mocks/cli-urls.json.xml')],
+    ['--index', '--index-base-url', 'https://example.com/'],
+  ]) {
+    it(
+      `exits with code 1 on tab-separated columns ${args[0] ?? ''}`.trimEnd(),
+      () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
+        try {
+          const { status, stdout, stderr } = spawnSync(
+            process.execPath,
+            [path.resolve('./dist/cli.js'), ...args],
+            {
+              cwd: dir,
+              encoding: 'utf8',
+              input: 'https://example.com/a\t2026-01-02\n',
+            }
+          );
+          assert.match(
+            stderr,
+            /got a tab in https:\/\/example\.com\/a\\t2026-01-02/
+          );
+          assert.doesNotMatch(stdout, /a2026-01-02/);
+          assert.strictEqual(status, 1);
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      }
+    );
+  }
+
   it('accepts line separated urls as file', async () => {
     const { stdout } = await exec(
       'node ./dist/cli.js ./tests/mocks/cli-urls.txt',
@@ -515,6 +575,12 @@ describe('cli', () => {
     const xml = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>';
     assert.equal(cli(xml, '--parse'), '');
     assert.equal(cli(xml, '--parse', '--single-line-json'), '[]');
+  });
+
+  it('ends every line of --parse with a newline', () => {
+    const xml = cli('https://example.com/a\nhttps://example.com/b\n');
+    assert.match(cli(xml, '--parse'), /^\{.*\/a"\}\n\{.*\/b"\}\n$/);
+    assert.match(cli(xml, '--parse', '--single-line-json'), /^\[.*\]$/);
   });
 
   it('round-trips Unicode line and paragraph separators in a caption', () => {
@@ -681,7 +747,6 @@ describe('cli', () => {
         await assert.rejects(
           exec(`node ./dist/cli.js --validate ${bad}`, {
             encoding: 'utf8',
-            env: { ...process.env, XML_CATALOG_FILES: writeSchemaCatalog(dir) },
           }),
           (err: { code: number; stderr: string }) => {
             assert.strictEqual(err.code, 1, err.stderr);
@@ -699,14 +764,9 @@ describe('cli', () => {
     { timeout: 60000, skip: skipWithoutXMLLint },
     () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
-      const env = {
-        ...process.env,
-        XML_CATALOG_FILES: writeSchemaCatalog(dir),
-      };
       const run = (args: string[], input = '') =>
         spawnSync(process.execPath, [path.resolve('./dist/cli.js'), ...args], {
           cwd: dir,
-          env,
           input,
           encoding: 'utf8',
         });
@@ -731,23 +791,21 @@ describe('cli', () => {
   );
 
   it(
-    'exits with code 2 when a schema cannot be downloaded',
+    'exits with code 2 when a schema cannot be loaded',
     { timeout: 60000, skip: skipWithoutXMLLint },
     async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-cli-'));
-      const XML_CATALOG_FILES = writeSchemaCatalog(dir, {
-        [VIDEO_SCHEMA]: DOWNLOAD_FAILS,
-      });
       try {
+        copyPackage(dir, { 'sitemap-video.xsd': null });
         await assert.rejects(
           exec(
-            'node ./dist/cli.js --validate ./tests/mocks/cli-urls.json.xml',
-            { encoding: 'utf8', env: { ...process.env, XML_CATALOG_FILES } }
+            `node ${path.join(dir, 'dist/cli.js')} --validate ./tests/mocks/cli-urls.json.xml`,
+            { encoding: 'utf8' }
           ),
           (err: { code: number; stdout: string; stderr: string }) => {
             assert.strictEqual(err.code, 2);
             assert.strictEqual(err.stdout, '');
-            assert.ok(err.stderr.includes(VIDEO_SCHEMA), err.stderr);
+            assert.ok(err.stderr.includes('sitemap-video.xsd'), err.stderr);
             return true;
           }
         );

@@ -6,7 +6,9 @@ import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import {
   cpSync,
+  existsSync,
   readFileSync,
+  readdirSync,
   createReadStream,
   mkdtempSync,
   writeFileSync,
@@ -15,15 +17,27 @@ import {
 import { join } from 'node:path';
 import { XMLLintUnavailable } from '../dist/lib/errors.js';
 import { platform, tmpdir } from 'node:os';
-import {
-  DOWNLOAD_FAILS,
-  VIDEO_SCHEMA,
-  XML_SCHEMA,
-  hasXMLLint,
-  writeSchemaCatalog,
-} from './util.ts';
+import { copyPackage, hasXMLLint } from './util.ts';
 
 const skip = hasXMLLint ? false : 'xmllint is not installed';
+
+type Lint = typeof xmlLint;
+
+const withPackage = async (
+  schemas: Record<string, string | null>,
+  run: (lint: Lint) => Promise<void>,
+  name = 'package'
+): Promise<void> => {
+  const dir = mkdtempSync(join(tmpdir(), 'sitemap-package-'));
+  const root = join(dir, name);
+  try {
+    copyPackage(root, schemas);
+    const url = pathToFileURL(join(root, 'dist/lib/xmllint.js')).href;
+    await run((await import(url)).xmlLint);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
 
 describe('xmllint', () => {
   it('returns a promise', { timeout: 10000, skip }, async () => {
@@ -79,7 +93,10 @@ describe('xmllint', () => {
       './tests/mocks/cli-urls.json.bad.xml',
       'utf8'
     );
-    await assert.rejects(() => xmlLint(xmlContent));
+    await assert.rejects(xmlLint(xmlContent), (rejection: unknown[]) => {
+      assert.match(String(rejection[1]), /Expected is \( \{.*\}title \)/);
+      return true;
+    });
   });
 
   it(
@@ -97,7 +114,25 @@ describe('xmllint', () => {
     }
   );
 
-  describe('when schemas cannot be downloaded', { skip }, () => {
+  it('imports every schema from the package, not from the network', () => {
+    const locations = readdirSync('schema')
+      .filter((name) => name.endsWith('.xsd'))
+      .flatMap((name) => {
+        const xml = readFileSync(join('schema', name), 'utf8').replace(
+          /<(\w+:)?documentation\b[^]*?<\/\1documentation>/g,
+          ''
+        );
+        return [...xml.matchAll(/schemaLocation\s*=\s*["']([^"']*)/g)];
+      })
+      .map(([, location]) => location);
+    assert.ok(locations.includes('./xml.xsd'), String(locations));
+    for (const location of locations) {
+      assert.match(location, /^\.\/[\w-]+\.xsd$/);
+      assert.ok(existsSync(join('schema', location)), location);
+    }
+  });
+
+  describe('when schemas cannot be loaded', { skip }, () => {
     const sitemap = (item: string): string =>
       `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"><url><loc>https://example.com/</loc>${item}</url></urlset>`;
     const plain = sitemap('');
@@ -117,25 +152,6 @@ WXS schema all.xsd failed to compile
     const forgedValue = sitemap(`<priority>${forged}</priority>`);
     const forgedMarkup = `<urlset>${forged.replaceAll('\n', ' &\n')}`;
 
-    const withSchemas = async (
-      replace: Record<string, string | null>,
-      run: (dir: string) => Promise<void>
-    ): Promise<void> => {
-      const dir = mkdtempSync(join(tmpdir(), 'sitemap-schemas-'));
-      const catalog = process.env.XML_CATALOG_FILES;
-      process.env.XML_CATALOG_FILES = writeSchemaCatalog(dir, replace);
-      try {
-        await run(dir);
-      } finally {
-        if (catalog === undefined) {
-          delete process.env.XML_CATALOG_FILES;
-        } else {
-          process.env.XML_CATALOG_FILES = catalog;
-        }
-        rmSync(dir, { recursive: true, force: true });
-      }
-    };
-
     const rejectsAsInvalid = (xml: string): Promise<void> =>
       assert.rejects(xmlLint(xml), (rejection: unknown[]) => {
         assert.strictEqual(rejection.length, 2, String(rejection[0]));
@@ -145,20 +161,20 @@ WXS schema all.xsd failed to compile
           assert.doesNotMatch(String(text), /schema.control\.xml validates/);
         }
         assert.ok(message.endsWith(String(rejection[1])), message);
-        assert.ok(code === 1 || code === 3, String(code));
+        assert.ok(code === 1 || code === 3 || code === 4, String(code));
         assert.match(String(cmd), /^xmllint /);
         return true;
       });
 
-    const missingVideo = { [VIDEO_SCHEMA]: DOWNLOAD_FAILS };
-    const missingXML = { [XML_SCHEMA]: DOWNLOAD_FAILS };
-    const loginPage = { [VIDEO_SCHEMA]: '<html><p>Sign in<br></html>' };
-    const loginPageXHTML = { [VIDEO_SCHEMA]: '<html><p>Sign in</p></html>' };
+    const missingVideo = { 'sitemap-video.xsd': null };
+    const missingXML = { 'xml.xsd': null };
+    const truncated = { 'sitemap-video.xsd': '<schema>' };
+    const notASchema = { 'sitemap-video.xsd': '<html></html>' };
     for (const [name, replace, xml] of [
       ['a video sitemap, without the video schema', missingVideo, video],
       ['a valid sitemap, without xml.xsd', missingXML, plain],
-      ['a valid sitemap, with HTML for a schema', loginPage, plain],
-      ['a valid sitemap, with XHTML for a schema', loginPageXHTML, plain],
+      ['a valid sitemap, with a truncated schema', truncated, plain],
+      ['a valid sitemap, with HTML for a schema', notASchema, plain],
       ['an invalid sitemap, without the video schema', missingVideo, invalid],
       ['malformed XML, without the video schema', missingVideo, malformed],
       ['malformed XML, without xml.xsd', missingXML, malformed],
@@ -167,12 +183,15 @@ WXS schema all.xsd failed to compile
       ['forged markup, without xml.xsd', missingXML, forgedMarkup],
     ] as const) {
       it(`rejects without stderr and names the schema: ${name}`, async () => {
-        await withSchemas(replace, () =>
-          assert.rejects(xmlLint(xml), (rejection: unknown[]) => {
+        await withPackage(replace, (lint) =>
+          assert.rejects(lint(xml), (rejection: unknown[]) => {
             assert.strictEqual(rejection.length, 1);
             const { message } = rejection[0] as Error;
-            assert.ok(message.includes(Object.keys(replace)[0]), message);
-            assert.match(message, /could not be downloaded.*network access/);
+            const [name] = Object.keys(replace);
+            assert.ok(
+              message.includes(`/${name} could not be loaded`),
+              message
+            );
             return true;
           })
         );
@@ -182,8 +201,8 @@ WXS schema all.xsd failed to compile
     it('rejects without stderr when a schema does not compile', async () => {
       const broken =
         '<schema xmlns="http://www.w3.org/2001/XMLSchema" targetNamespace="http://www.google.com/schemas/sitemap-video/1.1"><element name="video" type="missing"/></schema>';
-      await withSchemas({ [VIDEO_SCHEMA]: broken }, () =>
-        assert.rejects(xmlLint(plain), (rejection: unknown[]) => {
+      await withPackage({ 'sitemap-video.xsd': broken }, (lint) =>
+        assert.rejects(lint(plain), (rejection: unknown[]) => {
           assert.strictEqual(rejection.length, 1);
           return true;
         })
@@ -191,35 +210,34 @@ WXS schema all.xsd failed to compile
     });
 
     it('resolves for a valid index', async () => {
-      await withSchemas({}, () => xmlLint(index));
+      await xmlLint(index);
     });
 
     it('names the element that an invalid index lacks', async () => {
-      await withSchemas({}, () =>
-        assert.rejects(xmlLint(indexWithoutLoc), (rejection: unknown[]) => {
-          assert.match(String(rejection[1]), /Expected is \( \{.*\}loc \)/);
-          return true;
-        })
-      );
+      await assert.rejects(xmlLint(indexWithoutLoc), (rejection: unknown[]) => {
+        assert.match(String(rejection[1]), /Expected is \( \{.*\}loc \)/);
+        return true;
+      });
     });
 
     it('resolves for a valid sitemap that does not use the missing schema', async () => {
-      await withSchemas(missingVideo, () => xmlLint(plain));
+      await withPackage(missingVideo, (lint) => lint(plain));
     });
 
     for (const [name, xml] of [
       ['an invalid sitemap', invalid],
       ['malformed XML', malformed],
-      ['a value that forges a failed download', forgedValue],
-      ['markup that forges a failed download', forgedMarkup],
+      ['a value that forges a schema that fails to load', forgedValue],
+      ['markup that forges a schema that fails to load', forgedMarkup],
     ]) {
       it(`rejects with stderr when every schema loads: ${name}`, async () => {
-        await withSchemas({}, () => rejectsAsInvalid(xml));
+        await rejectsAsInvalid(xml);
       });
     }
 
-    it('rejects with stderr when an external entity forges a failed download', async () => {
-      await withSchemas({}, async (dir) => {
+    it('rejects with stderr when an external entity forges a schema that fails to load', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'sitemap-entity-'));
+      try {
         // xmllint quotes this file without the "-:1:" that starts its other
         // messages about the document
         const entity = join(dir, 'forged.ent');
@@ -231,49 +249,26 @@ WXS schema all.xsd failed to compile
         await rejectsAsInvalid(
           `<!DOCTYPE urlset [<!ENTITY % e SYSTEM "${pathToFileURL(entity)}"> %e;]>${invalid}`
         );
-      });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 
   describe('when installed in another folder', { skip }, () => {
     const valid = readFileSync('./schema/control.xml', 'utf8');
 
-    const withInstall = async (
-      name: string,
-      run: (lint: typeof xmlLint, root: string) => Promise<void>
-    ): Promise<void> => {
-      const dir = mkdtempSync(join(tmpdir(), 'sitemap-install-'));
-      const root = join(dir, name);
-      const catalog = process.env.XML_CATALOG_FILES;
-      try {
-        for (const path of ['dist/lib', 'schema', 'package.json']) {
-          cpSync(path, join(root, path), { recursive: true });
-        }
-        process.env.XML_CATALOG_FILES = writeSchemaCatalog(dir);
-        const url = pathToFileURL(join(root, 'dist/lib/xmllint.js')).href;
-        await run((await import(url)).xmlLint, root);
-      } finally {
-        if (catalog === undefined) {
-          delete process.env.XML_CATALOG_FILES;
-        } else {
-          process.env.XML_CATALOG_FILES = catalog;
-        }
-        rmSync(dir, { recursive: true, force: true });
-      }
-    };
-
     for (const name of ['a b', 'a#b', 'a%41', 'a?b']) {
       it(
         `resolves for a valid sitemap: ${name}`,
         { skip: name.includes('?') && platform() === 'win32' },
-        () => withInstall(name, (lint) => lint(valid))
+        () => withPackage({}, (lint) => lint(valid), name)
       );
     }
 
     for (const name of ['sitemap.xsd', 'siteindex.xsd']) {
-      it(`names a local schema that does not load, without blaming the network: ${name}`, async () => {
-        await withInstall('package', async (lint, root) => {
-          rmSync(join(root, 'schema', name));
+      it(`names a schema that is missing: ${name}`, async () => {
+        await withPackage({ [name]: null }, async (lint) => {
           await assert.rejects(lint(valid), (rejection: unknown[]) => {
             assert.strictEqual(rejection.length, 1);
             const { message } = rejection[0] as Error;
@@ -281,7 +276,6 @@ WXS schema all.xsd failed to compile
               message.includes(`/${name} could not be loaded`),
               message
             );
-            assert.doesNotMatch(message, /download|network/);
             return true;
           });
         });

@@ -238,6 +238,20 @@ describe('simpleSitemapAndIndex', () => {
     });
   }
 
+  it('rejects a tab-separated sourceData file', async () => {
+    const sourceData = resolve(targetFolder, 'input.txt');
+    writeFileSync(sourceData, 'https://example.com/a\t2026-01-02\n');
+    await assert.rejects(
+      simpleSitemapAndIndex({
+        hostname: 'https://example.com',
+        sourceData,
+        destinationDir: targetFolder,
+        gzip: false,
+      }),
+      /got a tab in https:\/\/example\.com\/a\\t2026-01-02/
+    );
+  });
+
   it('rejects when the sourceData file is missing', async () => {
     await assert.rejects(
       simpleSitemapAndIndex({
