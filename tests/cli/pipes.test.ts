@@ -138,6 +138,36 @@ describe('pipes', { skip: process.platform === 'win32' }, () => {
     }
   });
 
+  it('keeps its exit status if the next command stops reading', () => {
+    shell(
+      `seq 1 20000 | sed 's|^|${site}/|' > long.txt; seq 1 20000 > bad.txt`
+    );
+    for (const [command, want] of [
+      ['sitemap diff pages.txt long.txt', 1],
+      ['sitemap check bad.txt', 1],
+      ['sitemap read long.txt', 0],
+    ] as const) {
+      const [status, out] = shell(`${command} | head -1`);
+      assert.deepStrictEqual(
+        [status, out.split('\n').length],
+        [want, 2],
+        command
+      );
+    }
+  });
+
+  it('writes to standard output by its path', () => {
+    for (const path of ['/dev/stdout', '/dev/fd/1', '-']) {
+      assert.deepStrictEqual(
+        shell(
+          `echo before > out; echo ${site}/a | sitemap write -o ${path} >> out && head -1 out && sitemap read -f url <(tail -n +2 out)`
+        ),
+        [0, `before\n${site}/a\n`, ''],
+        path
+      );
+    }
+  });
+
   it('splits a long list', () => {
     const [status, out] = shell(
       `seq 1 100000 | sed 's|^|/book/|' | sitemap split -H ${site} -o public | xargs ls`

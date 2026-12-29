@@ -3,7 +3,7 @@ import { pipeline, Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 import { LIMITS } from '../constants.js';
 import { readEither, readLines, readSet } from '../xml/read.js';
-import { piecesOf } from '../xml/source.js';
+import { destroyable, piecesOf } from '../xml/source.js';
 import type {
   Issue,
   ParsedUrl,
@@ -22,7 +22,15 @@ export type Tell = (place: Place, issue: Issue, isList: boolean) => void;
 const WEB = /^https?:\/\//i;
 const GZIP_MARK = Buffer.of(0x1f, 0x8b);
 const NEWLINE = 10;
-const DECLARATION = '<?xml';
+const DECLARATION = /<\?xml\s/y;
+/** The parts of a document that can hold any text. */
+const QUOTING = /<(?:!--|!\[CDATA\[|\?)/g;
+const ENDS: Record<string, string> = {
+  '<!--': '-->',
+  '<![CDATA[': ']]>',
+  '<?': '?>',
+};
+const LONGEST_MARK = '<![CDATA['.length;
 const IS_XML = /^(?:\u00EF\u00BB\u00BF)?\s*</;
 
 async function* bytesOfFile(file: string): AsyncGenerator<Uint8Array> {
@@ -61,34 +69,77 @@ async function* unzipped(
   yield* gunzip;
 }
 
-async function* bytesOfWeb(url: string): AsyncGenerator<Uint8Array> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Stop(`${url}: ${response.status} ${response.statusText}`, 2);
+const bytesOfWeb = (url: string): AsyncGenerator<Uint8Array> =>
+  destroyable(async function* (hold) {
+    const request = new AbortController();
+    // The server may never send the rest
+    hold(() => request.abort());
+    try {
+      const response = await fetch(url, { signal: request.signal });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Stop(`${url}: ${response.status} ${response.statusText}`, 2);
+      }
+      if (response.body) yield* response.body;
+    } catch (error) {
+      if (error instanceof Stop) throw error;
+      const { message, cause } = error as Error;
+      throw new Stop(
+        `${url}: ${(cause as Error | undefined)?.message || message}`,
+        2
+      );
     }
-    if (response.body) yield* response.body;
-  } catch (error) {
-    if (error instanceof Stop) throw error;
-    const { message, cause } = error as Error;
-    throw new Stop(
-      `${url}: ${(cause as Error | undefined)?.message || message}`,
-      2
-    );
-  }
-}
+  });
 
-/** Finds where the next document starts, after `from`. */
-function nextDocument(bytes: Buffer, from: number): number {
-  let i = from - 1;
-  do i = bytes.indexOf(DECLARATION, i + 1);
-  while (
-    // <?xml-stylesheet belongs to the same document
-    i !== -1 &&
-    !/\s/.test(String.fromCharCode(bytes[i + 5] ?? 0))
-  );
-  return i;
+/**
+ * Finds the declaration of the next document. A comment, CDATA or an instruction such as `<?xml-stylesheet`
+ * may quote one, so it goes past them.
+ */
+class Boundary {
+  /** What ends the part that quotes. */
+  private end: string | undefined;
+  /** The declaration at the start is the document's own, which may follow a byte order mark. */
+  private isAtStart = true;
+
+  /** `length` bytes belong to this document. Without `isNext`, pass the others again, with more after them. */
+  find(bytes: Buffer, isLast: boolean): { length: number; isNext: boolean } {
+    const text = bytes.toString('latin1');
+    const first = this.isAtStart ? text.indexOf('<') : -1;
+    let position = 0;
+    // The end of the text may cut a mark in two
+    const upTo = (mark: number): { length: number; isNext: boolean } => {
+      const length = isLast
+        ? text.length
+        : Math.max(position, text.length - mark + 1);
+      this.isAtStart &&= first === -1 || first >= length;
+      return { length, isNext: false };
+    };
+    for (;;) {
+      if (this.end !== undefined) {
+        const found = text.indexOf(this.end, position);
+        if (found === -1) return upTo(this.end.length);
+        position = found + this.end.length;
+        this.end = undefined;
+      }
+      QUOTING.lastIndex = position;
+      const start = QUOTING.exec(text);
+      if (!start) return upTo(LONGEST_MARK);
+      const [mark] = start;
+      if (mark === '<?') {
+        // It takes the next characters to know
+        if (!isLast && start.index > text.length - LONGEST_MARK) {
+          position = start.index;
+          return upTo(LONGEST_MARK);
+        }
+        DECLARATION.lastIndex = start.index;
+        if (DECLARATION.test(text) && start.index !== first) {
+          return { length: start.index, isNext: true };
+        }
+      }
+      this.end = ENDS[mark];
+      position = start.index + mark.length;
+    }
+  }
 }
 
 const linesIn = (bytes: Buffer): number => {
@@ -111,27 +162,19 @@ async function* documentsOf(
   let rest: Buffer | undefined = start;
   let lines = 0;
   async function* one(): AsyncGenerator<Uint8Array> {
-    // After its own declaration, which may follow a byte order mark
-    let from = (rest?.indexOf('<') ?? 0) + 1;
+    const boundary = new Boundary();
+    let isOver = false;
     while (rest) {
-      const end = nextDocument(rest, from);
-      if (end !== -1) {
-        const last: Buffer = rest.subarray(0, end);
-        lines += linesIn(last);
-        rest = rest.subarray(end);
-        yield last;
-        return;
-      }
-      const next = await more.next();
-      // A declaration may be cut in two
-      const keep: number = next.done ? 0 : DECLARATION.length;
-      const done: Buffer = rest.subarray(0, Math.max(0, rest.length - keep));
+      const { length, isNext } = boundary.find(rest, isOver);
+      const done: Buffer = rest.subarray(0, length);
       lines += linesIn(done);
-      rest = next.done
-        ? undefined
-        : Buffer.concat([rest.subarray(done.length), Buffer.from(next.value)]);
-      from = Math.max(0, from - done.length);
+      rest = rest.subarray(length);
+      if (isOver && !isNext) rest = undefined;
       yield done;
+      if (isNext || isOver) return;
+      const next = await more.next();
+      if (next.done) isOver = true;
+      else rest = Buffer.concat([rest as Buffer, Buffer.from(next.value)]);
     }
   }
   while (rest) yield { offset: lines, chunks: one() };

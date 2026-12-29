@@ -29,6 +29,8 @@ type Asked<Run extends Command['run']> = Extract<Command, { run: Run }>;
 type Status = 0 | 1;
 
 const CHUNK_LENGTH = 65_536;
+/** Its path can't be replaced, and it may be a file that has other content already. */
+const STDOUT = /^(?:-|\/dev\/(?:stdout|fd\/1)|\/proc\/self\/fd\/1)$/;
 /** Room for the line breaks that `write` adds. */
 const MAX_BYTES = LIMITS.MAX_SITEMAP_BYTES - LIMITS.MAX_SITEMAP_ITEM_LIMIT - 3;
 
@@ -181,7 +183,7 @@ async function write({
     .join('')
     .replace(/^(<\?xml.*?\?>)(<urlset.*?>)/, '$1\n$2\n');
   const xml = Buffer.from(`${text}\n`);
-  const isFile = out !== undefined && out !== '-';
+  const isFile = out !== undefined && !STDOUT.test(out);
   const content = gzip || (isFile && out.endsWith('.gz')) ? gzipSync(xml) : xml;
   if (isFile) await save(out, content);
   else await print(content);
@@ -295,6 +297,7 @@ async function check({
   let lines = '';
   const add = (place: Place, problem: string): void => {
     problems++;
+    process.exitCode = 1; // Also if `| head` ends the command
     const { file, line } = place;
     lines +=
       style === 'github'
@@ -384,8 +387,10 @@ async function diff({ from, to }: Asked<'diff'>): Promise<Status> {
     if (before === undefined) lines.push(paint('green', `+ ${url}`));
     else if (before !== xml) lines.push(paint('yellow', `~ ${url}`));
   }
+  const status = lines.length > 0 ? 1 : 0;
+  process.exitCode = status; // Also if `| head` ends the command
   await print(lines.join(''));
-  return lines.length > 0 ? 1 : 0;
+  return status;
 }
 
 async function run(command: Command): Promise<Status> {

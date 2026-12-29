@@ -17,7 +17,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { createGzip, gunzipSync, gzipSync } from 'node:zlib';
 
 const cli = resolve(import.meta.dirname, '../../dist/cli.js');
 const isWindows = process.platform === 'win32';
@@ -254,6 +254,44 @@ describe('commands', () => {
         '{"url":"a","changefreq":"x\\ty\\nz"}\n{"url":null}\n'
       );
       assert.strictEqual(out, 'a\tx y z\n\t\n');
+    });
+
+    it('does not take a quoted declaration for the next document', () => {
+      const quotes = [
+        '<!-- <?xml version="1.0"?> <![CDATA[ -->',
+        '<!--a--><!-- it\'s <?xml version="1.0"?> -->',
+        '<![CDATA[<?xml version="1.0"?> <!-- ]]>',
+        '<?note <!-- <?xml version="1.0"?>',
+      ];
+      const page = (quote: string): string =>
+        `<url>${quote}<loc>${site}/a</loc></url>\n`;
+      const first = `<!-- <?xml version="1.0"?> -->${HEAD.slice(HEAD.indexOf('<urlset'))}</urlset>\n`;
+      const files = quotes.map((quote, i) =>
+        put(`${i}.xml`, `${HEAD}${page(quote)}</urlset>\n${xml(`${site}/b`)}`)
+      );
+      // Puts each part of the marks at the end of what the command reads at once
+      const pieces = 65_536;
+      for (let i = 0; i < 60; i++) {
+        const before = `${HEAD}<!--`;
+        const pad = 'x'.repeat(pieces - before.length - 3 - i);
+        const text = `${before}${pad}-->${page(quotes[0])}${page(quotes[2])}</urlset>\n`;
+        files.push(put(`long${i}.xml`, text + xml(`${site}/b`)));
+      }
+      const { status, out, err } = run([
+        'read',
+        '-f',
+        'url',
+        ...files,
+        put('first.xml', first),
+      ]);
+      assert.deepStrictEqual([status, err], [0, '']);
+      const lines = out.trimEnd().split('\n');
+      const count = (path: string): number =>
+        lines.filter((line) => line === site + path).length;
+      assert.deepStrictEqual(
+        [lines.length, count('/a'), count('/b')],
+        [quotes.length * 2 + 60 * 3, quotes.length + 60 * 2, quotes.length + 60]
+      );
     });
 
     it('takes gzip, and documents that follow each other', () => {
@@ -583,7 +621,12 @@ describe('commands', () => {
           res.end(index('file:///etc/hosts'));
         } else if (url === '/1.xml.gz') res.end(gzipSync(xml(`${web}/a`)));
         else if (url === '/2.xml') res.end(xml(`${web}/b`));
-        else {
+        else if (url === '/stalls.xml.gz') {
+          const gzip = createGzip();
+          gzip.pipe(res);
+          gzip.write('<html><body>Down</body></html>');
+          gzip.flush();
+        } else {
           res.statusCode = 404;
           res.end();
         }
@@ -620,6 +663,16 @@ describe('commands', () => {
       assert.deepStrictEqual([file.status, file.out], [1, '']);
       assert.match(file.err, /isn't a web address/);
     });
+
+    it(
+      'exits after an error, also if the server stalls',
+      { timeout: 10_000 },
+      async () => {
+        const { status, err } = await runWeb('read', `${web}/stalls.xml.gz`);
+        assert.strictEqual(status, 1);
+        assert.match(err, /stalls\.xml\.gz: This is not a sitemap/);
+      }
+    );
 
     it('exits with 2 if nobody answers', async () => {
       const { status, err } = await runWeb('read', 'http://127.0.0.1:9/s.xml');

@@ -63,7 +63,7 @@ export async function save(path: string, content: Buffer): Promise<void> {
   if (old?.isDirectory()) throw new Stop(`${path}: Is a directory`, 2);
   try {
     if (old && !old.isFile()) {
-      // Such as /dev/stdout, which can't be replaced
+      // Such as a named pipe, which can't be replaced
       await writeFile(target, content);
       return;
     }
