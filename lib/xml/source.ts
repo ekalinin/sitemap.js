@@ -5,6 +5,36 @@ type Chunk = string | Uint8Array;
 // The reader keeps the entries of one piece in memory
 const PIECE_LENGTH = 65_536;
 
+async function* readAll(
+  reader: ReadableStreamDefaultReader<Chunk>
+): AsyncGenerator<Chunk> {
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    yield value;
+  }
+}
+
+/**
+ * The source, and how to stop it. The iterator of a stream can't do that while a read waits,
+ * and gzip is read ahead, so one often does.
+ */
+function stoppable(source: Source): { items: Source; stop: () => unknown } {
+  if (source instanceof ReadableStream) {
+    const reader = (source as ReadableStream<Chunk>).getReader();
+    // The stream may have failed already, and then the reader has thrown its error
+    return {
+      items: readAll(reader),
+      stop: () => reader.cancel().catch(() => undefined),
+    };
+  }
+  const { destroy } = Object(source) as { destroy?: unknown };
+  return {
+    items: source,
+    stop: () => typeof destroy === 'function' && destroy.call(source),
+  };
+}
+
 async function* chunksOf(source: Source): AsyncGenerator<Chunk> {
   if (typeof source === 'string') {
     yield source;
@@ -54,7 +84,8 @@ const isGzip = (start: Chunk): boolean =>
 
 /** The chunks of a source, unzipped if they are gzip. */
 async function* unzipped(source: Source): AsyncGenerator<Chunk> {
-  const chunks = chunksOf(source);
+  const { items, stop } = stoppable(source);
+  const chunks = chunksOf(items);
   try {
     let start = await chunks.next();
     if (start.done) return;
@@ -79,7 +110,9 @@ async function* unzipped(source: Source): AsyncGenerator<Chunk> {
     })();
     yield* isGzip(first) ? gunzip(all) : all;
   } finally {
-    await chunks.return(undefined);
+    stop();
+    // Not awaited, because it waits for the pending read. The error of that read is of no use now
+    chunks.return(undefined).catch(() => undefined);
   }
 }
 

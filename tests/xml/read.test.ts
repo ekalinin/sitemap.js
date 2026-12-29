@@ -222,6 +222,14 @@ describe('readSitemap, text', () => {
   });
 });
 
+const signalled = () => {
+  let resolve = (): void => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+
 describe('readSitemap, sources', () => {
   const xml = sitemap(page('é😀') + page('b'));
   const urls = [`${hostname}/é😀`, `${hostname}/b`];
@@ -315,19 +323,63 @@ describe('readSitemap, sources', () => {
     });
 
     it(`closes a source of ${name} if you leave the loop`, async () => {
-      let closed = false;
-      const all = name === 'gzip' ? gzip : bytes(xml);
+      const chunk = name === 'gzip' ? gzip : bytes(xml);
+      const closed = signalled();
       const source = async function* () {
         try {
-          yield all;
+          yield chunk;
           yield new Uint8Array(1);
         } finally {
-          closed = true;
+          closed.resolve();
         }
       };
       await first(readSitemap(source()));
-      assert.ok(closed);
+      await closed.promise;
     });
+
+    // Gzip is read ahead, so there is a read to stop when you leave
+    const stalled: [string, (closed: () => void) => Source][] = [
+      [
+        'a web stream',
+        (closed) =>
+          new ReadableStream<Uint8Array>({
+            start: (controller) =>
+              controller.enqueue(name === 'gzip' ? gzip : bytes(xml)),
+            cancel: closed,
+          }) as Source,
+      ],
+      [
+        'a Node.js stream',
+        (closed) => {
+          const stream = new Readable({
+            read: () => undefined,
+            destroy(error, done) {
+              closed();
+              done(error);
+            },
+          });
+          stream.push(name === 'gzip' ? gzip : bytes(xml));
+          return stream;
+        },
+      ],
+    ];
+    for (const [kind, open] of stalled) {
+      it(
+        `leaves and closes ${kind} of ${name} that stopped sending`,
+        { timeout: 5000 },
+        async () => {
+          const left = signalled();
+          await first(readSitemap(open(left.resolve)));
+          await left.promise;
+          const limited = signalled();
+          await assert.rejects(
+            read(open(limited.resolve), { maxEntries: 1 }),
+            RangeError
+          );
+          await limited.promise;
+        }
+      );
+    }
   }
 });
 
