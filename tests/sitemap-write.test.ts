@@ -589,6 +589,114 @@ describe('writeSitemap', () => {
     assert.strictEqual(read, false);
   });
 
+  it('uses sitemapHostname for the index URLs and the result url', async () => {
+    const sitemapHostname = 'https://cdn.example.com';
+    const locs = (xml: string): string[] =>
+      [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+
+    const one = await writeSitemap({
+      hostname,
+      sitemapHostname,
+      entries: paths(3),
+      dir: join(dir, 'one'),
+      limit: 3,
+    });
+    assert.strictEqual(one.url, 'https://cdn.example.com/sitemap.xml');
+    assert.deepStrictEqual(locs(await read('one/sitemap.xml')), [
+      'https://example.com/p/1',
+      'https://example.com/p/2',
+      'https://example.com/p/3',
+    ]);
+
+    const split = await writeSitemap({
+      hostname,
+      sitemapHostname,
+      entries: paths(4),
+      dir: join(dir, 'split'),
+      limit: 3,
+    });
+    assert.strictEqual(split.url, 'https://cdn.example.com/sitemap.xml');
+    assert.deepStrictEqual(locs(await read('split/sitemap.xml')), [
+      'https://cdn.example.com/sitemap-0.xml',
+      'https://cdn.example.com/sitemap-1.xml',
+    ]);
+
+    assert.deepStrictEqual(locs(await read('split/sitemap-0.xml')), [
+      'https://example.com/p/1',
+      'https://example.com/p/2',
+      'https://example.com/p/3',
+    ]);
+
+    assert.deepStrictEqual(locs(await read('split/sitemap-1.xml')), [
+      'https://example.com/p/4',
+    ]);
+
+    const withPath = await writeSitemap({
+      hostname,
+      sitemapHostname,
+      publicBasePath: '/maps/',
+      entries: paths(4),
+      dir: join(dir, 'maps'),
+      limit: 3,
+    });
+    assert.strictEqual(
+      withPath.url,
+      'https://cdn.example.com/maps/sitemap.xml'
+    );
+
+    assert.deepStrictEqual(locs(await read('maps/sitemap.xml')), [
+      'https://cdn.example.com/maps/sitemap-0.xml',
+      'https://cdn.example.com/maps/sitemap-1.xml',
+    ]);
+
+    assert.deepStrictEqual(locs(await read('maps/sitemap-0.xml')), [
+      'https://example.com/p/1',
+      'https://example.com/p/2',
+      'https://example.com/p/3',
+    ]);
+  });
+
+  it('rejects an invalid sitemapHostname before writing any file', async () => {
+    const missing = join(dir, 'missing');
+    let readEntries = false;
+    await assert.rejects(
+      writeSitemap({
+        hostname,
+        sitemapHostname: 'javascript:alert(1)',
+        entries: (): string[] => {
+          readEntries = true;
+          return [];
+        },
+        dir: missing,
+      }),
+      InvalidURLError
+    );
+    assert.strictEqual(readEntries, false);
+    await assert.rejects(readdir(missing), { code: 'ENOENT' });
+    assert.deepStrictEqual(await readdir(dir), []);
+  });
+
+  it('writes the same output when sitemapHostname is omitted', async () => {
+    const options = { hostname, entries: () => paths(4), limit: 3 };
+    const omitted = await writeSitemap({
+      ...options,
+      dir: join(dir, 'omitted'),
+    });
+    const explicit = await writeSitemap({
+      ...options,
+      sitemapHostname: hostname,
+      dir: join(dir, 'explicit'),
+    });
+    assert.deepStrictEqual(omitted.url, 'https://example.com/sitemap.xml');
+    assert.strictEqual(explicit.url, omitted.url);
+    for (const name of ['sitemap.xml', 'sitemap-0.xml', 'sitemap-1.xml']) {
+      assert.strictEqual(
+        await read(`omitted/${name}`),
+        await read(`explicit/${name}`)
+      );
+    }
+  });
+
   it('explains how to read a file when entries is a string', async () => {
     const entries = 'urls.txt' as unknown as string[];
     await assert.rejects(renderSitemap({ hostname, entries }), {

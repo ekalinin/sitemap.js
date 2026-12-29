@@ -64,7 +64,8 @@ Takes the [shared options](#shared-options), and:
 
 - **dir** (required): Folder to write to, absolute or relative. `writeSitemap` creates it if it doesn't exist. Don't pass a path from untrusted input.
 - **limit**: Most entries per file, from 1 to 50,000. Default: 45000. A file also ends before it passes 50 MB. For a news sitemap, set `limit: 1000`, because Google allows at most [1,000 `news:news` tags](https://developers.google.com/search/docs/crawling-indexing/sitemaps/news-sitemap#news-sitemap-best-practices) in one sitemap.
-- **publicBasePath**: Public folder of the files, relative to `hostname`. Default: `'./'`
+- **publicBasePath**: Public folder of the files, relative to `hostname`, or to `sitemapHostname` if you set it. Default: `'./'`
+- **sitemapHostname**: Where the sitemap files are hosted, if different from `hostname`. Used for the URLs in the index and for `url` in the result, together with `publicBasePath`. Page URLs still use `hostname`. Must be a valid `http://` or `https://` URL. Default: `hostname`. To submit a sitemap hosted on another site, see Google's rules for [cross-site submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps).
 - **gzip**: Write `.xml.gz` files. Default: `false`
 - **signal**: An `AbortSignal` that stops the run.
 
@@ -426,12 +427,13 @@ await pipeline(
 
 Resolve or reject depending on whether the passed in xml is a valid sitemap or sitemap index.
 This is just a wrapper around the xmlLint command line tool and thus requires
-xmlLint to be installed on the system. It also needs network access, because
-xmlLint downloads the Google and W3C schemas each time.
+xmlLint to be installed on the system. It doesn't need network access, because the
+package includes the sitemaps.org, Google, and W3C schemas. For their sources and
+licenses, see [`schema/README.md`](./schema/README.md).
 
 It rejects with `[error, stderr]` when the xml is invalid, and with `[error]`
-alone when validation could not run, such as when a schema could not be
-downloaded.
+alone when validation could not run, such as when xmlLint is not
+installed.
 
 **Security Note:** This function accepts XML content as a string or Readable stream
 and always pipes it via stdin to xmllint. It does NOT accept file paths to prevent
@@ -524,7 +526,7 @@ Takes a readable stream of text (for example, `fs.createReadStream(path)`) and e
 
 The reader trims surrounding whitespace (including a byte-order mark) and skips blank lines. The optional second argument controls how each remaining line is read:
 
-- Omit `isJSON` to parse lines starting with `{` as JSON. Lines starting with `[` or `"` raise an error. Other lines pass through as URL strings.
+- Omit `isJSON` to parse lines starting with `{` as JSON. Lines starting with `[` or `"` raise an error, and so do other lines with a tab inside them, such as tab-separated columns. The remaining lines pass through as URL strings.
 - `{ isJSON: true }` parses every line as JSON. Use one sitemap item object per line.
 - `{ isJSON: false }` treats every line as a URL string.
 
