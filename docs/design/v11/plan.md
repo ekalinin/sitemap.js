@@ -101,7 +101,7 @@ These issues belong to the plan:
 - [ ] **Result:** one definition answers on Node.js, Express and Workers.
 - [ ] **Unit:** the acceptance criteria of issue 611. Port the checks for `byId()`, made-up keys and `maxAge`. A test counts database reads: one group for each request, and none for a 304 with `version`.
 - [ ] **Live:** run the example in Express and in a Workers runtime. Crawl from the index with two servers whose data differs, and find every page once.
-- [ ] **Speed:** CPU for one sitemap in the Workers runtime, at 1,000, 5,000 and 10,000 pages. In the throwaway version, on an Apple computer, 10,000 took 10.9 ms and 5,000 took 5.4 ms. The free plan allows 10 ms. If 10,000 doesn't fit, the default `size` becomes 5,000. **Settle this here, because changing it later moves pages.**
+- [ ] **Speed:** CPU for one sitemap in the Workers runtime, at 1,000, 5,000 and 10,000 pages. In the throwaway version, on an Apple computer, 10,000 took 10.9 ms and 5,000 took 5.4 ms. The free plan allows 10 ms. If 10,000 doesn't fit, the default `size` becomes 5,000. **Settle this here, because changing it later moves pages.** Settled: with the finished code, 10,000 took 12.5 ms and 5,000 took 6.1 ms, so the default is 5,000.
 
 ## P7. Write a site to files
 
@@ -171,7 +171,7 @@ These issues belong to the plan:
 
 | Question | Settled in |
 | --- | --- |
-| Whether 10,000 pages fit in the free Workers CPU limit | P6 |
+| Whether 5,000 pages fit in the free Workers CPU limit on Cloudflare's own computers. In the Workers runtime on an Apple computer, they took 6.1 ms of the 10 ms | Open |
 | Whether the new writer and reader are as fast as v10. With 50,000 plain pages, the throwaway writer was 20% faster and used 21% more memory, and the throwaway reader was 45% slower | P3, P4 |
 | How S3 and R2 refuse conflicting writes in practice | P12 |
 | Linux and Windows. The prototype ran only on macOS | P2 onward, in CI |

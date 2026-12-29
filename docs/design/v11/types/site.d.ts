@@ -45,12 +45,12 @@ export interface IdGroup {
 export function byId(options: {
   /**
    * The groups that have pages: the ID divided by `size`, rounded down, and when a page in it last changed. Such as
-   * `SELECT id / 10000 AS n, max(changed) AS lastmod FROM book GROUP BY 1`.
+   * `SELECT id / 5000 AS n, max(changed) AS lastmod FROM book GROUP BY 1`.
    */
   groups: (size: number) => Awaitable<Iterable<IdGroup> | AsyncIterable<IdGroup>>;
   /** The entries with IDs from `first` to `last`, both included. Such as `WHERE id BETWEEN first AND last`. */
   entries: (range: { first: number; last: number }) => Awaitable<Entries>;
-  /** IDs per sitemap, 50,000 at most. Don't change it later, because pages would move. @default 10_000 */
+  /** IDs per sitemap, 50,000 at most. Don't change it later, because pages would move. @default 5_000 */
   size?: number;
   maxAge?: number;
 }): KeyedSitemap;

@@ -77,6 +77,14 @@ describe('lib/', () => {
     assert.deepStrictEqual(refused('xml/index.ts'), []);
   });
 
+  it('keeps sitemap/site free of them too', () => {
+    const allowed = /^(?:(?:xml|site)\/.+|constants\.ts|sax)$/;
+    assert.deepStrictEqual(
+      [...reachedFrom('site/index.ts')].filter((name) => !allowed.test(name)),
+      []
+    );
+  });
+
   it('keeps v10 code out of sitemap/files, and Node.js modules in lib/files/folder.ts', () => {
     const allowed = /^(?:(?:xml|files)\/.+|constants\.ts|sax)$/;
     assert.deepStrictEqual(

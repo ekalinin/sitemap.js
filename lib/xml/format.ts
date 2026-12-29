@@ -5,6 +5,7 @@ import {
   SITEMAP_NAMESPACE_URI,
 } from '../constants.js';
 import { parseAddress, parseHostname } from './address.js';
+import { byteLength } from './bytes.js';
 import { Cursor, type List } from './cursor.js';
 import { escapeXml, writePage, writeRef } from './fields.js';
 import { reporter } from './issues.js';
@@ -56,12 +57,6 @@ export interface Output {
   /** There is no document without entries, or if no entry is usable. By default, one is empty and the other fails. */
   nothingIf?: { empty?: boolean; unusable?: boolean };
 }
-
-const encoder = new TextEncoder();
-// eslint-disable-next-line no-control-regex
-const NOT_ASCII = /[^\u0000-\u007F]/;
-export const byteLength = (text: string): number =>
-  NOT_ASCII.test(text) ? encoder.encode(text).length : text.length;
 
 function start({ root, namespaces }: Kind, options: FormatOptions): string {
   let stylesheet = '';

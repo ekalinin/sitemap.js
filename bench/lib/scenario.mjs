@@ -20,7 +20,7 @@ export async function setupScenario({ defaultSize = 1_000_000 } = {}) {
   if (values.hash) await loadHasher();
   const dist = resolve(values.lib, 'dist');
   const lib = await import(pathToFileURL(join(dist, 'index.js')).href);
-  return { lib, cli: join(dist, 'cli.js'), size };
+  return { lib, dist, cli: join(dist, 'cli.js'), size };
 }
 
 export function failOnLog(_level, ...message) {

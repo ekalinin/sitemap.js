@@ -1,4 +1,4 @@
-import { byteLength } from '../xml/format.js';
+import { encodedAtOnce } from '../xml/bytes.js';
 import type { Target } from './types.js';
 
 /** Takes the files of one run. */
@@ -61,25 +61,6 @@ async function join(
   for (const chunk of list) {
     all.set(chunk, position);
     position += chunk.length;
-  }
-  return all;
-}
-
-/** Makes one buffer of the right size, because the garbage of a second one doubles the memory of a run. */
-async function encodedAtOnce(
-  xml: AsyncIterable<string>
-): Promise<Uint8Array<ArrayBuffer>> {
-  const list: string[] = [];
-  let length = 0;
-  for await (const chunk of xml) {
-    list.push(chunk);
-    length += byteLength(chunk);
-  }
-  const encoder = new TextEncoder();
-  const all = new Uint8Array(length);
-  let position = 0;
-  for (const chunk of list) {
-    position += encoder.encodeInto(chunk, all.subarray(position)).written;
   }
   return all;
 }

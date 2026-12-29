@@ -15,7 +15,7 @@ The Basis column says how I know:
 | U1 | Static site builder | Met | `writeSitemap()` or `sitemap build` fills a folder. A bad page stops the build, names itself and leaves the last build in place, also if you log problems | Ran |
 | U2 | One-server app | Met | `serveSitemap()` is one call. It reads the table once for each refresh, and a failed refresh reaches `onRefreshError` | Ran |
 | U3 | Replicated app | Partly | A page can't be missed or repeated between replicas. A replica with older data still gives an older answer | Ran |
-| U4 | Serverless or edge app | Partly | A request reads one group and needs no disk. I haven't measured the first response or the CPU time on a real host | Designed |
+| U4 | Serverless or edge app | Partly | A request reads one group and needs no disk. A sitemap of 5,000 pages took 6 ms of CPU time in the Workers runtime on an Apple computer. I haven't measured a real host | Designed |
 | U5 | Large catalog exporter | Met | `writeSite()` holds one file at a time and can run again. Parallel jobs each write a share, and the index lists only what they wrote | Ran |
 | U6 | Change publisher | Met | `apply()` rewrites only the files that hold the changed pages. A retry reports the same URLs again. This entry point would ship last | Ran |
 | U7 | News publisher | Partly | A news sitemap has its own `maxAge`. Your query must leave out old articles. The library only warns about them | Ran |
@@ -45,7 +45,7 @@ The Basis column says how I know:
 | C10 | Vercel response size | Partly | The same, with a limit of 4.5 MB | Designed |
 | C11 | Lambda freezes | Met | A site does no work after the response | Designed |
 | C12 | Replicas differ | Partly | See U3 | Ran |
-| C13 | Workers memory and CPU | Partly | A request holds one sitemap. Nobody has measured whether 10,000 pages fit in 10 ms | Designed |
+| C13 | Workers memory and CPU | Partly | A request holds one sitemap. In the Workers runtime on an Apple M5 Pro, 5,000 pages took 6.1 ms and 10,000 took 12.5 ms, so the default `size` is 5,000. Nobody has measured a real host, which may be slower | Ran |
 | C14 | Workers I/O | Met | A site keeps nothing between requests | Designed |
 | C15 | Upload length | Met | `write()` gets bytes, not a stream | Ran |
 | C16 | Several writers | Partly | `Store.put()` fails if the object changed, and the library tries again. Eight writers and a `sync()` lost no pages in 20 runs. If the `sync()` data is older than the last change, it still removes that page | Ran |
