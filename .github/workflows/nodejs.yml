@@ -50,9 +50,7 @@ jobs:
         run: npm run test
 
   schema:
-    # On newer Ubuntu versions, xmllint can't download schemas (libxml2 2.15
-    # removed HTTP support)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
