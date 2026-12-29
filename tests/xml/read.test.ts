@@ -268,6 +268,21 @@ describe('readSitemap, sources', () => {
     });
   }
 
+  it('waits for the cleanup of a source, and passes on its error', async () => {
+    const failed = new Error('cleanup');
+    const source = async function* () {
+      try {
+        yield xml;
+      } finally {
+        await new Promise((_, fail) => setTimeout(fail, 5, failed));
+      }
+    };
+    await assert.rejects(
+      first(readSitemap(source())),
+      (error) => error === failed
+    );
+  });
+
   it('is a step for pipeline()', async () => {
     const seen: string[] = [];
     await pipeline(
