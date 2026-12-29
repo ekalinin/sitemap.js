@@ -122,6 +122,8 @@ console.log(`${count} URLs in ${files.length} files. Submit ${url}`);
 
 The address to submit is always `/sitemap.xml`, or `/sitemap.xml.gz` if you set `gzip: true`. If the entries fit in one file, that file is the sitemap. If there are more than 45,000, or more than 50 MB of XML, it is an index of `sitemap-0.xml`, `sitemap-1.xml`, and so on. `serveSitemap()` follows the same rule.
 
+If the sitemaps are hosted on a different host than the pages, such as a CDN, pass `sitemapHostname`. It changes the URLs in the index and the `url` to submit, together with `publicBasePath`. Page URLs still use `hostname`. See Google's rules for [cross-site submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps).
+
 When the promise resolves, every file is complete. If it rejects because an entry or the source failed, the files from your last successful run are unchanged.
 
 ### Append to an existing sitemap

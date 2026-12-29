@@ -133,6 +133,12 @@ export async function entriesTypes(): Promise<void> {
   await sitemap.renderSitemap({ hostname, entries: ['/', { url: '/b' }] });
   await sitemap.writeSitemap({ hostname, dir: 'out', entries: cursor() });
   await sitemap.writeSitemap({ hostname, dir: 'out', entries: cursor });
+  await sitemap.writeSitemap({
+    hostname,
+    sitemapHostname: 'https://cdn.example.com',
+    dir: 'out',
+    entries: cursor(),
+  });
   // eslint-disable-next-line @typescript-eslint/no-misused-promises -- checks the types only
   createServer(sitemap.serveSitemap({ hostname, entries: cursor }));
   // eslint-disable-next-line @typescript-eslint/no-misused-promises -- checks the types only
