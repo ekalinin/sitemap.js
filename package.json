@@ -64,7 +64,7 @@
     ]
   },
   "dependencies": {
-    "@types/node": "^22.0.0 || ^24.0.0 || ^26.0.0",
+    "@types/node": "^24.0.0 || ^26.0.0",
     "sax": "^2.0.0"
   },
   "devDependencies": {
@@ -90,7 +90,7 @@
   },
   "packageManager": "npm@11.17.0",
   "engines": {
-    "node": ">=22.22.1",
+    "node": ">=24.0.0",
     "npm": ">=10.8.2"
   }
 }
