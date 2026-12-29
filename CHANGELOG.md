@@ -311,13 +311,15 @@
 - `xmlLint` rejects with the error of a stream that fails, such as a missing
   file. It used to crash the process. If `sitemap --validate` can't read the
   file, it prints the error on one line, and the exit code changes from 1 to 2.
-- `sitemap --validate` prints which schema could not be downloaded and exits with
-  code 2. It used to call the sitemap invalid and exit with code 1. `xmlLint`
-  rejects with `[error]` alone in that case, instead of `[error, stderr]`. If
-  a Google schema or `xhtml1-strict.xsd` returns an HTTP error, a sitemap that
-  is valid without it still passes. Other failures, such as a missing `xml.xsd`,
-  a web page in place of a schema, or a dropped connection, stop every sitemap
-  from passing.
+- `sitemap --validate` and `xmlLint` work with libxml2 2.15 and later, whose
+  `xmllint` can't download schemas. They used to reject every sitemap with video,
+  image, news or `xhtml:link` tags there. The package now includes the Google and
+  W3C schemas, so validation needs no network access on any version. The schemas
+  have their own copyright notices, which are in `schema/README.md`.
+- If a schema in the package can't be loaded, `sitemap --validate` prints which
+  one and exits with code 2. It used to call the sitemap invalid and exit with
+  code 1. `xmlLint` rejects with `[error]` alone in that case, instead of
+  `[error, stderr]`.
 - `sitemap --validate` and `xmlLint` accept a valid sitemap index (#581). They
   used to reject every index with `No matching global declaration available`.
 - `sitemap --validate` and `xmlLint` work if the path of the installed package
