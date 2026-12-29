@@ -6,13 +6,13 @@ type Chunk = string | Uint8Array;
 const PIECE_LENGTH = 65_536;
 
 /** The stream may have failed already, and then the reader has thrown its error. */
-const cancel = (reader: ReadableStreamDefaultReader<Chunk>): void => {
+const cancel = <T>(reader: ReadableStreamDefaultReader<T>): void => {
   reader.cancel().catch(() => undefined);
 };
 
-async function* readAll(
-  reader: ReadableStreamDefaultReader<Chunk>
-): AsyncGenerator<Chunk> {
+async function* readAll<T>(
+  reader: ReadableStreamDefaultReader<T>
+): AsyncGenerator<T> {
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -25,12 +25,15 @@ async function* readAll(
 }
 
 /**
- * The source, and how to stop it. The iterator of a stream can't do that while a read waits,
+ * The items, and how to stop them. The iterator of a stream can't do that while a read waits,
  * and gzip is read ahead, so one often does.
  */
-function stoppable(source: Source): { items: Source; stop: () => void } {
+export function stoppable<T>(source: Iterable<T> | AsyncIterable<T>): {
+  items: Iterable<T> | AsyncIterable<T>;
+  stop: () => void;
+} {
   if (source instanceof ReadableStream) {
-    const reader = (source as ReadableStream<Chunk>).getReader();
+    const reader = (source as ReadableStream<T>).getReader();
     return { items: readAll(reader), stop: () => cancel(reader) };
   }
   const { destroy } = Object(source) as { destroy?: unknown };
@@ -91,7 +94,7 @@ const isGzip = (start: Chunk): boolean =>
 
 /** The chunks of a source, unzipped if they are gzip. */
 async function* unzipped(source: Source): AsyncGenerator<Chunk> {
-  const { items, stop } = stoppable(source);
+  const { items, stop } = stoppable<Chunk>(source);
   const chunks = chunksOf(items);
   let isReadAhead = false;
   try {

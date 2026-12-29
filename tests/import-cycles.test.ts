@@ -76,4 +76,19 @@ describe('lib/', () => {
     assert.ok(reachedFrom('xml/index.ts').has('constants.ts'));
     assert.deepStrictEqual(refused('xml/index.ts'), []);
   });
+
+  it('keeps v10 code out of sitemap/files, and Node.js modules in lib/files/folder.ts', () => {
+    const allowed = /^(?:(?:xml|files)\/.+|constants\.ts|sax)$/;
+    assert.deepStrictEqual(
+      [...reachedFrom('files/index.ts')].filter((name) => !allowed.test(name)),
+      []
+    );
+
+    assert.deepStrictEqual(
+      [...reachedFrom('files/folder.ts')].filter(
+        (name) => !allowed.test(name) && !name.startsWith('node:')
+      ),
+      []
+    );
+  });
 });

@@ -1,9 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import {
   CORPUS_SIZE,
   CORPUS_XML,
@@ -113,6 +117,38 @@ const v11Read = (name, xml) => async () => {
   };
 };
 
+/** Both versions take the same call, and make the same files. */
+const writeSet = (entryPoint, options) => async () => {
+  const { writeSitemap } = await import(entryPoint);
+  return async ({ pages, count }) => {
+    const dir = await mkdtemp(join(tmpdir(), 'sitemap-against-v10-'));
+    try {
+      const { files } = await writeSitemap({
+        hostname: 'https://www.example.com',
+        entries: urlItems(pages),
+        dir,
+        ...options,
+      });
+      if (!count) return undefined;
+      let found = 0;
+      for (const file of files) {
+        const data = await readFile(file);
+        const xml = String(options.gzip ? gunzipSync(data) : data);
+        found += xml.split('<url>').length - 1;
+      }
+      return found;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+};
+const writeSetJob = (options) => ({
+  pages: 1_000_000,
+  passes: 1,
+  v10: writeSet('../dist/index.js', options),
+  new: writeSet('../dist/lib/files/index.js', options),
+});
+
 const JOBS = {
   'write-urls': {
     pages: 50_000, // The most that one sitemap holds
@@ -144,6 +180,8 @@ const JOBS = {
     v10: v10Read('XMLToSitemapIndexStream', indexXml),
     new: v11Read('readIndex', indexXml),
   },
+  'write-set': writeSetJob({}),
+  'write-set-gzip': writeSetJob({ gzip: true }),
 };
 
 const { values } = parseArgs({
