@@ -1,13 +1,15 @@
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { gunzipSync } from 'node:zlib';
+import { createGunzip, gunzipSync } from 'node:zlib';
 import {
   CORPUS_SIZE,
   CORPUS_XML,
@@ -149,6 +151,48 @@ const writeSetJob = (options) => ({
   new: writeSet('../dist/lib/files/index.js', options),
 });
 
+/** Serves about 41 MB, gzipped and not, to a client that throws it away. */
+const serve = (entryPoint) => async () => {
+  const { serveSitemap } = await import(entryPoint);
+  return async ({ pages, count }) => {
+    const handler = serveSitemap({
+      hostname: 'https://www.example.com',
+      limit: 50_000,
+      entries: () => longUrls(pages),
+    });
+    const server = createServer(handler).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address();
+    try {
+      let found = 0;
+      for (const encoding of ['gzip', 'identity']) {
+        const req = request({
+          host: '127.0.0.1',
+          port,
+          path: '/sitemap.xml',
+          headers: { 'accept-encoding': encoding },
+        }).end();
+        const [res] = await once(req, 'response');
+        const sink = count ? countingSink() : discard();
+        const isGzip = res.headers['content-encoding'] === 'gzip';
+        if (isGzip !== (encoding === 'gzip')) throw new Error('Wrong encoding');
+        await (count && isGzip
+          ? pipeline(res, createGunzip(), sink)
+          : pipeline(res, sink));
+        found = sink.counter?.count;
+      }
+      return found;
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  };
+};
+function* longUrls(size) {
+  const path = 'a-long-title-of-a-page/'.repeat(33);
+  for (let i = 0; i < size; i++) yield `/${path}${i}`;
+}
+
 const JOBS = {
   'write-urls': {
     pages: 50_000, // The most that one sitemap holds
@@ -182,6 +226,12 @@ const JOBS = {
   },
   'write-set': writeSetJob({}),
   'write-set-gzip': writeSetJob({ gzip: true }),
+  serve: {
+    pages: 50_000,
+    passes: 1,
+    v10: serve('../dist/index.js'),
+    new: serve('../dist/lib/files/index.js'),
+  },
 };
 
 const { values } = parseArgs({

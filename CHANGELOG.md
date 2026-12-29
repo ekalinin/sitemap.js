@@ -191,6 +191,11 @@
   a folder or to storage. To divide the work between jobs, pass `part`, such as
   `'2/8'`, and then give the files of every job to `writeSiteIndex`, which lists
   only those. If no page is usable, it fails and leaves the last index.
+- `serveSitemap` in `sitemap/files` takes the same list as the one in `sitemap`,
+  and answers repeat requests with a 304 (#614). `max-age` is the time that the
+  copy has left, so a CDN doesn't keep it for longer. `onRefreshError` gets the
+  error when a refresh fails, and replaces `logger`. The function that you import
+  from `sitemap` works as before.
 - The new entry point `sitemap/site` answers requests without keeping anything
   between them, on Node.js, Express, Workers, Bun and Deno (#611).
   `defineSitemap` takes your lists and callbacks, and answers `/sitemap.xml`
