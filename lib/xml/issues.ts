@@ -1,7 +1,7 @@
 import type { Issue, SharedOptions } from './types.js';
 
-const describe = ({ url, path, message }: Issue): string =>
-  `${url ?? '(no url)'}: ${path} ${message}`;
+const describe = ({ line, url, path, message }: Issue): string =>
+  `${line === undefined ? '' : `line ${line}: `}${url ?? '(no url)'}: ${path} ${message}`;
 
 /** `onIssue` only hears about a problem. `skipInvalid` decides whether to go on. */
 export function reporter({

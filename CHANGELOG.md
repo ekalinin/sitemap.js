@@ -175,6 +175,12 @@
   before. The two differ on bad data: in `sitemap/xml`, a page with an unusable
   URL stops the run unless you pass `skipInvalid`, and other unusable values are
   left out and reported to `onIssue`.
+- `sitemap/xml` also reads. `readSitemap` and `readIndex` read text, bytes, a
+  file stream or a `fetch` body, and detect gzip. `readSet` reads every sitemap
+  that an index lists, and `readLines` reads a list of URLs or JSON lines. What
+  you read, you can write back. They differ from the v10 parsers: a web page or
+  a feed is an error, and so are more entries than `maxEntries`.
+- Bundlers leave out the parts of the package that you don't import.
 - `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
   host than the pages, such as a CDN (#615). It applies to the URLs in the
   index and to `url` in the result, together with `publicBasePath`. Page URLs
