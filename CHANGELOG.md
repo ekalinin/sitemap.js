@@ -4,6 +4,12 @@
 
 ### [BREAKING CHANGES]
 
+#### Node.js 24 or later is required
+
+- The minimum was 22.22.1. [Support for Node.js 22 ends on
+  2027-04-30](https://github.com/nodejs/Release#release-schedule).
+- `@types/node` 22 no longer satisfies the dependency range. Use 24 or 26.
+
 #### `SitemapStream` reports more than 50,000 URLs
 
 - With the default error handler, at `ErrorLevel.THROW` the 50,001st URL fails
