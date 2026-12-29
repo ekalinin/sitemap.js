@@ -168,6 +168,13 @@
 
 ### Features
 
+- The new entry point `sitemap/xml` writes sitemaps without Node.js modules, so
+  it also runs in runtimes such as Cloudflare Workers. `renderSitemap` returns a
+  string. `formatSitemap` and `formatIndex` return chunks of XML that you can
+  loop over or pass to `pipeline()`. `import ... from 'sitemap'` works as
+  before. The two differ on bad data: in `sitemap/xml`, a page with an unusable
+  URL stops the run unless you pass `skipInvalid`, and other unusable values are
+  left out and reported to `onIssue`.
 - `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
   host than the pages, such as a CDN (#615). It applies to the URLs in the
   index and to `url` in the result, together with `publicBasePath`. Page URLs

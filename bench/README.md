@@ -46,6 +46,30 @@ compare numbers from different machines.
 To add a scenario, add a script to `scenarios/` and an entry to `SCENARIOS` in
 `compare.mjs`.
 
+## Check whether `sitemap/xml` is as good as v10
+
+```bash
+npm run build
+node bench/against-v10.mjs
+```
+
+`bench:compare` compares two commits, so it can't compare two functions in one
+build. This command runs the v10 function and the new one on the same data, in
+turns, each in a new process. It exits with 1 if the new one is more than 10%
+slower or has a peak memory that is more than 10% higher, by the median of 10
+rounds. Each process also counts the pages in its output, so a function can't
+pass by doing less.
+
+| Option | Default | Effect |
+|---|---|---|
+| `--only` | All | Comma-separated jobs: `write-urls`, `write-rich` |
+| `--rounds` | 10 | Runs per side |
+| `--selftest` | Off | Checks that v10 passes against itself, and that v10 with a planted delay or 64 MB of extra memory fails |
+
+A run takes about 25 seconds on an Apple M5 Pro. The memory includes the code that
+each side loads. Run it on compiled code only: when Node.js runs TypeScript, its
+compiler alone adds about 30 MB.
+
 ## Read the pull request report
 
 GitHub Actions runs `bench:compare` on each pull request that changes the
