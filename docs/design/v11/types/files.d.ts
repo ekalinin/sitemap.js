@@ -52,13 +52,16 @@ export function writeSitemap(
 /**
  * Writes the site that `defineSitemap()` describes. With `part`, it writes a share of the sitemaps and no index.
  *
+ * With `skipInvalid`, a sitemap whose pages are all unusable isn't written or listed. If that leaves no sitemap, it fails.
+ * With `part`, that is for `writeSiteIndex()` to decide, because another job may have written some.
+ *
  * There is no `gzip`, because the index has the same names that `site.fetch` answers. To compress, do it in `write`
  * and store the file with `Content-Encoding: gzip`.
  */
 export function writeSite(site: Site, options: Target & { part?: Part; signal?: AbortSignal }): Promise<WrittenSitemap>;
 /**
  * Writes the index after parallel jobs. It lists only the files that the jobs wrote, so it can't list a missing one.
- * A sitemap that no job wrote waits for the next run.
+ * A sitemap that no job wrote waits for the next run. Fails if `files` is empty.
  */
 export function writeSiteIndex(
   site: Site,

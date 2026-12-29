@@ -15,7 +15,7 @@ v11 adds four entry points and eight commands. Everything that you import from `
 | P5 | `sitemap/files`: `writeSitemap()` | P3 | |
 | P6 | `sitemap/site`: `defineSitemap()`, `byId()`, `nodeHandler()` | P3 | |
 | P7 | `writeSite()`, `writeSiteIndex()` | P5, P6 | |
-| P8 | `serveSitemap()` | P5 | |
+| P8 | `serveSitemap()` | P5, P6 | |
 | P9 | Commands `write`, `read`, `check`, `diff`, `split` | P4, P5 | Yes |
 | P10 | Commands `build`, `serve` | P7, P9 | Yes |
 | P11 | Docs, examples and deprecations | P8, P10 | Yes |
@@ -28,7 +28,7 @@ P4, P5 and P6 can run at the same time, and so can P7, P8 and P9 once the PRs th
 
 ## Before P2
 
-- [ ] Merge or close [PR 618](https://github.com/ekalinin/sitemap.js/pull/618), [PR 619](https://github.com/ekalinin/sitemap.js/pull/619) and [PR 621](https://github.com/ekalinin/sitemap.js/pull/621). They fix v10 functions, which v11 keeps. P9 changes `cli.ts`, as PR 621 does.
+- [ ] Merge or close [PR 619](https://github.com/ekalinin/sitemap.js/pull/619). It fixes a v10 function, which v11 keeps.
 
 These issues belong to the plan:
 
@@ -46,8 +46,9 @@ These issues belong to the plan:
 - **`index.ts` and the v10 files in `lib/` don't change**, apart from the `@deprecated` tags in P11.
 - **The prototype is evidence, not a source.** It isn't in this repository. Where a step says to port a check of the new behavior, write it in `tests/` from the description here and in the design. v10's checks are already in `tests/`.
 - **Don't release from `master` between P3 and P11.** The entry points are incomplete until then.
-- **Every PR that changes the package updates the changelog**, and passes `npm run test:full`, `npm run test:exhaustive` and `npm run test:memory` on Linux, Windows and macOS.
-- **Measure `master` first**, on the same computer and in the same session, with `npm run bench:compare`.
+- **Every PR that changes the package updates the changelog**, and passes `npm run test:full`, `npm run test:exhaustive` and `npm run test:memory`. CI covers Linux and Windows. It has no macOS job, so run the suite there by hand.
+- **Compare new code with v10 in one build**, on the same computer and in the same session. P3 adds `bench/against-v10.mjs` for that, and it exits with 1 past a limit.
+- **`npm run bench:compare` compares two commits**, so it can't run a function that `master` lacks, and it exits with 0 even after a slowdown. Use it for v10 scenarios, and read its report.
 
 ## P1. Record the design
 
@@ -67,21 +68,22 @@ These issues belong to the plan:
 
 ## P3. Write XML
 
-- [ ] **Files:** `lib/xml/`, `package.json` for the `./xml` export, `tests/xml/`, `tests/import-cycles.test.ts`, `bench/scenarios/`.
+- [ ] **First, make tests in folders run.** `npm test` and `npm run test:coverage` look only at `tests/*.test.ts`. Change both to `"tests/**/*.test.ts"`, with the quotes, so that Node.js finds the files on every system. Add a failing test in `tests/xml/`, see both commands fail, and remove it.
+- [ ] **Files:** `lib/xml/`, `package.json` for the `./xml` export and the test scripts, `tests/xml/`, `tests/import-cycles.test.ts`, `bench/against-v10.mjs`, `bench/README.md`.
 - [ ] **Change:** the entry types, `parseAddress`, `parseDate`, one table for video, image, news and link fields, the check for `skipInvalid` and `onIssue`, `formatSitemap()`, `formatIndex()` and `renderSitemap()`. The table drives writing here and reading in P4.
 - [ ] **Result:** `import { renderSitemap } from 'sitemap/xml'` gives a sitemap with every supported field.
-- [ ] **Unit:** port the checks for addresses, dates, bad pages, other hosts and file names passed as lists. Check that the types match [the signatures](types/xml.d.ts), and that they need no Node.js types. A test walks the imports and fails if `sitemap/xml` reaches a `node:` module.
+- [ ] **Unit:** port the checks for addresses, dates, bad pages, other hosts and file names passed as lists. The address rule covers images, videos and links. A video or news entry without a required field goes as a whole, and `xmllint` accepts what is left. A long title stays. The problems of one entry are reported before the next entry is asked for. Check that the types match [the signatures](types/xml.d.ts), and that they need no Node.js types. A test walks the imports and fails if `sitemap/xml` reaches a `node:` module.
 - [ ] **Live:** `xmllint` accepts a sitemap with every field against the schemas in `schema/`, as `npm run test:schema` does for v10. Bundle it for a Workers runtime, run it there and get the same XML.
-- [ ] **Speed:** `generate-urls` and `generate-rich` with the new function. Fails if it is more than 10% slower than v10's `SitemapStream`, or uses over 10% more memory.
+- [ ] **Speed:** `bench/against-v10.mjs` runs `formatSitemap()` and v10's `SitemapStream` in turns, each in a new process, with plain pages and with rich ones. One sitemap holds 50,000 pages, so a process writes that several times. It exits with 1 if the median is more than 10% slower, or uses over 10% more memory. Prove it: v10 against itself passes, and a copy with a delay fails.
 
 ## P4. Read XML
 
-- [ ] **Files:** `lib/xml/`, `tests/xml/`, `bench/scenarios/`.
+- [ ] **Files:** `lib/xml/`, `tests/xml/`, `bench/against-v10.mjs`.
 - [ ] **Change:** `readSitemap()`, `readIndex()`, `readSet()` and `readLines()`.
 - [ ] **Result:** what you read can be written back, and gives the same XML.
-- [ ] **Unit:** port v10's parser and parser security cases that still apply. Reading goes on after bad data, gives empty lists for missing fields, and fails past 50,000 entries.
+- [ ] **Unit:** port v10's parser and parser security cases that still apply. Reading goes on after bad data, gives empty lists for missing fields, also for `tag` in a video, and fails past 50,000 entries in one sitemap. A web page, a feed and a wrong namespace fail. `readSet()` skips a sitemap when `open` returns `undefined`. Every problem has the right line, also if the text arrives in small chunks. The 21,753 videos in `tests/mocks/perf-data.xml` survive reading and writing.
 - [ ] **Live:** read the sitemaps of three public sites, one of them compressed. `readSet()` finds as many `<loc>` tags as `xmllint` counts.
-- [ ] **Speed:** `parse-xml` and `parse-index`. Fails if it is more than 10% slower than `parseSitemap()`.
+- [ ] **Speed:** `bench/against-v10.mjs`, with `readSitemap()` against `XMLToSitemapItemStream`, and `readIndex()` against `XMLToSitemapIndexStream`. The limits are the same as in P3.
 
 ## P5. Write a list to files
 
@@ -90,7 +92,7 @@ These issues belong to the plan:
 - [ ] **Result:** the same files and names as v10, with dates in the index.
 - [ ] **Unit:** the acceptance criteria of issue 612. Port the checks for `gzip`, byte limits and `Submission`.
 - [ ] **Live:** upload 100,000 pages to an S3-compatible server, and read the set back from it. Make the third upload fail, and check that the index isn't there.
-- [ ] **Speed:** `write-sitemap` with 1,000,000 pages. The baseline is v10, at 219 MB in an earlier run. Fails if it is more than 10% slower or uses over 10% more memory. Add the path to `npm run test:memory`.
+- [ ] **Speed:** `bench/against-v10.mjs`, with both `writeSitemap()` functions and 1,000,000 pages. v10 used 219 MB in an earlier run. The limits are the same as in P3. Add the path to `npm run test:memory`.
 
 ## P6. Answer requests
 
@@ -106,18 +108,18 @@ These issues belong to the plan:
 - [ ] **Files:** `lib/files/`, `tests/files/`.
 - [ ] **Change:** `writeSite()` and `writeSiteIndex()`.
 - [ ] **Result:** parallel jobs build one site, and the index lists only what they wrote.
-- [ ] **Unit:** port the checks for parts in either order, with a key added in between.
+- [ ] **Unit:** port the checks for parts in either order, with a key added in between. With `skipInvalid`, a group with only one bad row isn't written or listed, and the build goes on. If no group has a usable page, it fails.
 - [ ] **Live:** eight processes build 1,000,000 pages. Every file that the index lists exists, and every page is in it once. Stop one process, run its part again, and get the same result.
 - [ ] **Speed:** one process holds one sitemap at a time. Fails if peak memory grows by over 10% from 100,000 to 1,000,000 pages.
 
 ## P8. Serve a list
 
-- [ ] **Files:** `lib/files/`, `tests/files/`.
+- [ ] **Files:** `lib/files/`, `tests/files/`, `bench/against-v10.mjs`.
 - [ ] **Change:** `serveSitemap()` with `onRefreshError`, and the behavior from issue 614.
 - [ ] **Result:** the same call as v10, with conditional requests.
 - [ ] **Unit:** port v10's `serveSitemap()` tests, and the acceptance criteria of issue 614.
 - [ ] **Live:** run it in Express with a database that goes down after the first request. Visitors still get the last copy, and the callback gets the error.
-- [ ] **Speed:** peak memory for a 41 MB sitemap. The baseline is v10. Fails at over 10% more.
+- [ ] **Speed:** `bench/against-v10.mjs`, with both `serveSitemap()` functions and a 41 MB sitemap. Fails at over 10% more memory.
 
 ## P9. Commands for lists
 
@@ -125,9 +127,9 @@ These issues belong to the plan:
 - [ ] **Change:** if the first argument is a command name, the new code runs. Anything else goes to the v10 code, unchanged. v10 flags don't print a note until P11.
 - [ ] **Result:** `sitemap write urls.txt -o sitemap.xml` works, and so does every v10 command line.
 - [ ] **Breaks:** `sitemap read`, where `read` is a file with that exact name. Add it to the changelog.
-- [ ] **Unit:** v10's CLI tests pass without edits. Port the 39 command lines from the prototype.
+- [ ] **Unit:** v10's CLI tests pass without edits. Port the 39 command lines from the prototype. `check --format github` marks the right line, also after a page without a URL. `write --skip-invalid` goes on after broken JSON.
 - [ ] **Live:** port the 13 jobs and the shell checks, and run them on the packed file. Run the pipes on Linux and macOS, and the commands on Windows.
-- [ ] **Speed:** `cli-startup`. Fails if it is more than 10% slower.
+- [ ] **Speed:** `npm run bench:compare -- --only cli-startup`. The report shows at most 10% more time.
 
 ## P10. Commands for sites
 
@@ -170,7 +172,7 @@ These issues belong to the plan:
 | Question | Settled in |
 | --- | --- |
 | Whether 10,000 pages fit in the free Workers CPU limit | P6 |
-| Whether the new writer is as fast as v10. The prototype wasn't compared | P3 |
+| Whether the new writer and reader are as fast as v10. With 50,000 plain pages, the throwaway writer was 20% faster and used 21% more memory, and the throwaway reader was 45% slower | P3, P4 |
 | How S3 and R2 refuse conflicting writes in practice | P12 |
 | Linux and Windows. The prototype ran only on macOS | P2 onward, in CI |
 | Lambda and Vercel. No PR tests them | Open |
