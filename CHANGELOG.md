@@ -10,6 +10,11 @@
   2027-04-30](https://github.com/nodejs/Release#release-schedule).
 - `@types/node` 22 no longer satisfies the dependency range. Use 24 or 26.
 
+#### A file with the name of a command needs a path
+
+`sitemap read` runs the new command `read`. To read a file with the name
+`write`, `read`, `check`, `diff` or `split`, write `sitemap ./read`.
+
 #### `SitemapStream` reports more than 50,000 URLs
 
 - With the default error handler, at `ErrorLevel.THROW` the 50,001st URL fails
@@ -207,13 +212,13 @@
 - The CLI has the commands `write`, `read`, `check`, `diff` and `split`. For
   their options, run `sitemap write --help`. They take several files, standard
   input as `-`, gzip, and a tab between a URL and its date. `write -o` replaces
-  the file only if every line is usable, so
-  `sitemap write sitemap.xml - -o sitemap.xml` adds pages in place. `check`
+  the file only if every line has a usable URL, so
+  `sitemap write sitemap.xml - -o sitemap.xml` adds pages in place. A bad
+  value or a repeated URL is left out with a note. `check`
   lists each problem with its line, also as marks in a GitHub pull request, and
   doesn't need `xmllint`. The exit status is 1 for a problem in the data and 2 if
-  the command can't run. Every other command line works as before, with one
-  exception: to read a file that has the name of a command, such as `read`,
-  write `sitemap ./read`.
+  the command can't run. Every other command line works as before, apart from
+  the breaking change above.
 - Bundlers leave out the parts of the package that you don't import.
 - `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
   host than the pages, such as a CDN (#615). It applies to the URLs in the

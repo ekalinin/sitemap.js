@@ -109,13 +109,57 @@ describe('commands', () => {
       const lines = err.trimEnd().split('\n');
       assert.deepStrictEqual(
         lines.map((line) => line.split(' ')[0]),
-        ['w:1:', 'w:3:', 'w:4:', 'w:5:', 'w:6:', 'w:7:', 'sitemap:']
+        ['w:1:', 'w:3:', 'w:4:', 'note:', 'note:', 'note:', 'sitemap:']
       );
       assert.match(lines[0], /"\/a" must be a full URL.*Add --hostname/);
       assert.doesNotMatch(lines[1], /--hostname/);
-      assert.match(lines[3], /https:\/\/example\.com\/b is already at w:2/);
-      assert.match(lines[6], /because of 6 problems.*--skip-invalid/);
+      assert.match(
+        lines[3],
+        /w:5: https:\/\/example\.com\/b is already at w:2, so this one is left out/
+      );
+      assert.match(lines[6], /because of 3 problems.*--skip-invalid/);
       assert.strictEqual(get('s.xml'), 'before');
+    });
+
+    it('leaves out a bad value and a repeated page, and says so', () => {
+      const bad = `{"url":"${site}/a","priority":7,"changefreq":"daily"}\n`;
+      put('u', `${bad}${site}/b\tsoon\n${site}/a\n`);
+      const notes = [
+        `note: u:1: ${site}/a: priority must be`,
+        `note: u:2: ${site}/b: lastmod `,
+        `note: u:3: ${site}/a is already at u:1, so this one is left out`,
+      ];
+      const commands = [
+        ['write', 'u', '-o', 'out/sitemap.xml'],
+        ['split', 'u', '-H', site, '-o', 'out'],
+      ];
+      for (const args of commands) {
+        const { status, err } = run(args);
+        assert.strictEqual(status, 0, args[0]);
+        const lines = err.trimEnd().split('\n');
+        assert.strictEqual(lines.length, notes.length, err);
+        for (const [i, note] of notes.entries()) {
+          assert.ok(lines[i].startsWith(note), lines[i]);
+          assert.match(lines[i], /, so (?:it|this one) is left out$/);
+        }
+        const made = get('out/sitemap.xml');
+        assert.deepStrictEqual(locs(made), [`${site}/a`, `${site}/b`]);
+        assert.match(made, /<changefreq>daily/);
+        assert.doesNotMatch(made, /priority|lastmod/);
+        rmSync(join(dir, 'out'), { recursive: true });
+      }
+    });
+
+    it('can add the same page again', () => {
+      const add = (): Result =>
+        run(['write', 's.xml', '-', '-o', 's.xml'], `${site}/new\n`);
+      put('s.xml', xml(`${site}/a`));
+      assert.strictEqual(add().status, 0);
+      const once = get('s.xml');
+      const again = add();
+      assert.strictEqual(again.status, 0);
+      assert.match(again.err, /^note: -:1: .*\/new is already at s\.xml:4/);
+      assert.strictEqual(get('s.xml'), once);
     });
 
     it('goes on with --skip-invalid, also after broken JSON', () => {
@@ -498,6 +542,20 @@ describe('commands', () => {
       );
       assert.strictEqual(status, 1);
       assert.strictEqual(out, `- ${site}/c\n+ ${site}/d\n~ ${site}/b\n`);
+    });
+
+    it('notes what it does not compare', () => {
+      put('u', `{"url":"${site}/a","priority":7}\n`);
+      const { status, out, err } = run(['diff', 'u', '-'], `${site}/a\n`);
+      assert.deepStrictEqual([status, out], [0, '']);
+      assert.match(err, /^note: u:1: .*\/a: priority must be .*left out\n$/);
+      put(
+        's.xml',
+        xml(`${site}/a`).replace('</url>', '<priority>7</priority></url>')
+      );
+      const read = run(['diff', '-', 's.xml'], `${site}/a\n`);
+      assert.strictEqual(read.status, 0);
+      assert.match(read.err, /^note: s\.xml:3: .*priority .*left out\n$/);
     });
 
     it('exits with 2 for anything that it can not compare', () => {

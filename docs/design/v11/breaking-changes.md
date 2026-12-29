@@ -108,7 +108,7 @@ An old flag exits with 2, and the message names the new command. In v11, the old
 These also change:
 
 - **Exit status 2** means that the command couldn't run, such as when a file is missing. v10 used 1.
-- **A bad line** means no output at all. v10 printed part of a sitemap.
+- **A bad line** means no output at all. v10 printed part of a sitemap. A line is bad if it has no usable URL. A bad value, such as a priority of 7, or a repeated URL is left out with a note.
 - **An empty list** is an error. v10 wrote a sitemap without pages.
 - **Every file you name** is read. v10 ignored all but the first.
 - **A tab in a list** separates the URL from its `lastmod`. v10 joined them into one URL.

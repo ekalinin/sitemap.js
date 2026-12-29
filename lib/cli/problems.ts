@@ -18,6 +18,11 @@ export function describe(
   return `${url === undefined ? '' : `${url}: `}${path} ${message}`;
 }
 
+/** Notes what the output lacks, though the page is in it. */
+export function noteDropped(place: Place, issue: Issue): void {
+  say(`note: ${at(place)}: ${describe(issue)}, so it is left out`);
+}
+
 /** Notes what is valid but not supported, once for each kind, because every page may have it. */
 export function noteOnce(): (place: Place, issue: Issue) => void {
   const told = new Set<string>();

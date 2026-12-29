@@ -23,7 +23,7 @@ import {
   systemError,
   type Place,
 } from './output.js';
-import { describe, noteOnce } from './problems.js';
+import { describe, noteDropped, noteOnce } from './problems.js';
 
 type Asked<Run extends Command['run']> = Extract<Command, { run: Run }>;
 type Status = 0 | 1;
@@ -76,7 +76,7 @@ function duplicates(
   };
 }
 
-/** The pages for a sitemap. It reports every problem, and then fails if there was one, before anything is written. */
+/** The pages for a sitemap. It reports every bad line, and then fails if there was one, before anything is written. */
 class Pages {
   problems = 0;
   private place: Place = { file: '-' };
@@ -110,7 +110,7 @@ class Pages {
         }
         const problem = duplicateOf(row);
         if (problem !== undefined) {
-          this.count(row.place, problem);
+          say(`note: ${at(row.place)}: ${problem}, so this one is left out`);
           continue;
         }
         count++;
@@ -129,16 +129,15 @@ class Pages {
       throw new Stop('There are no pages, so nothing was written', 1);
   }
 
-  private count(place: Place, problem: string): void {
-    this.problems++;
-    say(`${at(place)}: ${problem}`);
-  }
-
   private tell(place: Place, issue: Issue): void {
     if (issue.effect === 'unsupported') this.note(place, issue);
     else if (issue.effect === 'warning')
       say(`note: ${at(place)}: ${describe(issue)}`);
-    else this.count(place, describe(issue, this.options.hostname));
+    else if (issue.effect === 'value-dropped') noteDropped(place, issue);
+    else {
+      this.problems++;
+      say(`${at(place)}: ${describe(issue, this.options.hostname)}`);
+    }
   }
 }
 
@@ -351,12 +350,21 @@ async function check({
 /** Each page as the XML that it makes, so that a sitemap and a list can be the same. */
 async function contentOf(file: string): Promise<Map<string, string>> {
   const pages = new Map<string, string>();
-  const render = entryWriter(SITEMAP, undefined, () => undefined);
-  const rows = rowsOf(file, (place, issue) => {
+  const note = noteOnce();
+  // What both files lack can't be a difference, so say it
+  const tell = (place: Place, issue: Issue): void => {
+    if (issue.effect === 'value-dropped') noteDropped(place, issue);
+    else if (issue.effect === 'unsupported') note(place, issue);
+  };
+  let place: Place = { file };
+  const render = entryWriter(SITEMAP, undefined, (issue) => tell(place, issue));
+  const rows = rowsOf(file, (where, issue) => {
     if (issue.effect === 'entry-dropped')
-      throw new Stop(describe(issue), 2, place);
+      throw new Stop(describe(issue), 2, where);
+    tell(where, issue);
   });
   for await (const row of rows) {
+    ({ place } = row);
     if (row.kind === 'sitemap') {
       throw new Stop(
         'This is an index, and it lists sitemaps, not pages',
