@@ -2,6 +2,7 @@ import { LIMITS } from '../constants.js';
 import { encodedAtOnce } from '../xml/bytes.js';
 import type { List } from '../xml/cursor.js';
 import {
+  chunksOf,
   Documents,
   format,
   INDEX,
@@ -9,6 +10,7 @@ import {
   type Output,
 } from '../xml/format.js';
 import { locate } from '../xml/location.js';
+import { destroyable, stoppable } from '../xml/source.js';
 import type { Entries, SitemapEntry, SitemapRef } from '../xml/types.js';
 import { isKnown, tagFor } from './etag.js';
 import { isInPart } from './part.js';
@@ -34,6 +36,8 @@ interface Listed {
   key: string;
   lastmod?: SitemapRef['lastmod'];
 }
+
+type Hold = (stop: () => void) => void;
 
 const isFunction = (value: unknown): boolean => typeof value === 'function';
 
@@ -120,7 +124,7 @@ export function defineSitemap(options: SiteOptions): Site {
   new Documents(SITEMAP, [], writing);
 
   /** All of them before the first is read, so that a build doesn't keep a query open. */
-  async function list(): Promise<Listed[]> {
+  async function list(hold: Hold): Promise<Listed[]> {
     const listed: Listed[] = [];
     const add = (one: Listed): void => {
       if (listed.push(one) <= LIMITS.MAX_SITEMAPS_PER_INDEX) return;
@@ -134,7 +138,9 @@ export function defineSitemap(options: SiteOptions): Site {
         continue;
       }
       const seen = new Set<string>();
-      for await (const { key, lastmod } of await section.keys()) {
+      const { items, stop } = stoppable(await section.keys());
+      hold(stop);
+      for await (const { key, lastmod } of items) {
         if (typeof key !== 'string' || !NAME.test(key)) {
           throw new TypeError(
             `A key of the sitemap "${name}" must have 1 to 100 of the characters A-Z a-z 0-9 _ -, and "${String(key)}" doesn't`
@@ -157,34 +163,61 @@ export function defineSitemap(options: SiteOptions): Site {
     return listed;
   }
 
-  async function* index(names?: Iterable<string>): AsyncGenerator<string> {
-    const only = names && new Set(names);
-    const refs = (await list())
-      .filter(({ name }) => only?.has(name) ?? true)
-      .map(({ name, lastmod }) => ({
-        url: base + name,
-        ...(lastmod !== undefined && { lastmod }),
-      }));
-    yield* format(INDEX, refs, { ...(onIssue && { onIssue }) });
-  }
+  const index = (names?: Iterable<string>): AsyncGenerator<string> =>
+    destroyable(async function* (hold) {
+      const only = names && new Set(names);
+      const refs: SitemapRef[] = [];
+      for (const { name, lastmod } of await list(hold)) {
+        if (only && !only.delete(name)) continue;
+        refs.push({
+          url: base + name,
+          ...(lastmod !== undefined && { lastmod }),
+        });
+      }
+      // These were written, and then their keys went away. The files are there, so list them
+      for (const name of only ?? []) {
+        if (sectionOf(name)) refs.push({ url: base + name });
+      }
+      yield* format(INDEX, refs, { ...(onIssue && { onIssue }) });
+    });
 
   /** The XML. It has no chunks if the key has no entries. */
-  async function* xmlOf(
+  const xmlOf = (
     name: string,
     { entries, keys }: Section,
     key: string,
     nothingIf: Output['nothingIf'] = {}
-  ): AsyncGenerator<string> {
-    const found = await entries(key);
-    if (found === undefined || found === null) {
-      if (keys) return;
-      throw new TypeError(`The entries of ${name} must be a list`);
-    }
-    yield* format(SITEMAP, found as List<SitemapEntry>, writing, {
-      name,
-      maxBytes,
-      nothingIf: { ...nothingIf, empty: keys !== undefined },
+  ): ReturnType<typeof destroyable<string>> =>
+    destroyable(async function* (hold) {
+      const found = await entries(key);
+      if (found === undefined || found === null) {
+        if (keys) return;
+        throw new TypeError(`The entries of ${name} must be a list`);
+      }
+      const document = new Documents(
+        SITEMAP,
+        found as List<SitemapEntry>,
+        writing,
+        {
+          name,
+          maxBytes,
+          nothingIf: { ...nothingIf, empty: keys !== undefined },
+        }
+      );
+      hold(() => document.stop());
+      yield* chunksOf(document);
     });
+
+  /** The sitemap with this name. Only its entries tell whether the key exists. */
+  function sectionOf(
+    name: string
+  ): { section: Section; key: string } | undefined {
+    const [, sectionName = '', key] = FILE.exec(name) ?? [];
+    const section = sections.get(sectionName);
+    if (!section || (section.keys === undefined) !== (key === undefined)) {
+      return undefined;
+    }
+    return { section, key: key ?? '' };
   }
 
   function find(
@@ -193,12 +226,8 @@ export function defineSitemap(options: SiteOptions): Site {
     if (!pathname.startsWith(root)) return undefined;
     const name = pathname.slice(root.length);
     if (name === INDEX_NAME) return { name, key: '' };
-    const [, sectionName = '', key] = FILE.exec(name) ?? [];
-    const section = sections.get(sectionName);
-    if (!section || (section.keys === undefined) !== (key === undefined)) {
-      return undefined;
-    }
-    return { name, section, key: key ?? '' };
+    const found = sectionOf(name);
+    return found && { name, ...found };
   }
 
   const missing = (): Response => new Response(null, { status: 404 });
@@ -244,13 +273,16 @@ export function defineSitemap(options: SiteOptions): Site {
   return {
     submission: submissionOf(INDEX_NAME),
     fetch: (request) => answer(request),
-    async *sitemaps(part?: Part) {
-      const isMine = isInPart(part);
-      for (const { name, section, key } of await list()) {
-        if (!isMine(name)) continue;
-        yield { name, xml: xmlOf(name, section, key, { unusable: true }) };
-      }
-    },
+    sitemaps: (part?: Part) =>
+      destroyable(async function* (hold) {
+        const isMine = isInPart(part);
+        for (const { name, section, key } of await list(hold)) {
+          if (!isMine(name)) continue;
+          const xml = xmlOf(name, section, key, { unusable: true });
+          hold(xml.destroy);
+          yield { name, xml };
+        }
+      }),
     index,
   };
 }

@@ -270,7 +270,11 @@ export async function* format(
   output?: Output
 ): AsyncGenerator<string> {
   options.signal?.throwIfAborted();
-  const document = new Documents(kind, entries, options, output);
+  yield* chunksOf(new Documents(kind, entries, options, output));
+}
+
+/** The first document, and then closes the source. */
+export async function* chunksOf(document: Documents): AsyncGenerator<string> {
   let failure: { error: unknown } | undefined;
   try {
     if (await document.open()) yield* document.chunks();

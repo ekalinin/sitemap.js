@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { setImmediate } from 'node:timers/promises';
 import { writeSite, writeSiteIndex, type Target } from 'sitemap/files';
 import {
@@ -281,6 +282,202 @@ describe('writeSite', () => {
     await closed;
     assert.ok(read < 20_000, String(read));
     assert.deepStrictEqual(uploaded, []);
+  });
+
+  it('closes each source after the signal, also one that never answers', async (t) => {
+    const dir = temporaryFolder(t);
+    const node = (): [Readable, () => boolean] => {
+      const stream = new Readable({ objectMode: true, read() {} });
+      return [stream, () => stream.destroyed];
+    };
+    const web = (): [ReadableStream<string>, () => boolean] => {
+      let isClosed = false;
+      const stream = new ReadableStream<string>({
+        cancel() {
+          isClosed = true;
+        },
+      });
+      return [stream, () => isClosed];
+    };
+    for (const make of [node, web]) {
+      const sites: Record<string, (source: never) => SiteOptions['sitemaps']> =
+        {
+          entries: (source) => ({ a: () => source }),
+          keys: (source) => ({ a: { keys: () => source, entries: () => [] } }),
+          groups: (source) => ({
+            a: byId({ groups: () => source, entries: () => [] }),
+          }),
+        };
+      for (const [name, sitemaps] of Object.entries(sites)) {
+        const [source, isClosed] = make();
+        const site = define(sitemaps(source as never));
+        await assert.rejects(
+          writeSite(site, { dir, signal: AbortSignal.timeout(20) }),
+          { name: 'TimeoutError' }
+        );
+        await setImmediate();
+        assert.ok(isClosed(), `${name} of ${make.name}`);
+      }
+      const [source, isClosed] = make();
+      const site = define({
+        a: { keys: () => source as never, entries: () => [] },
+      });
+      await assert.rejects(
+        writeSiteIndex(site, {
+          dir,
+          files: ['sitemap-a.b.xml'],
+          signal: AbortSignal.timeout(20),
+        }),
+        { name: 'TimeoutError' }
+      );
+      await setImmediate();
+      assert.ok(isClosed(), `index of ${make.name}`);
+    }
+  });
+
+  it('closes a source that comes only after the signal', async (t) => {
+    const stream = new Readable({ objectMode: true, read() {} });
+    const { promise, send } = signalled();
+    const site = define({
+      a: async () => {
+        await promise;
+        return stream;
+      },
+    });
+    await assert.rejects(
+      writeSite(site, {
+        dir: temporaryFolder(t),
+        signal: AbortSignal.timeout(20),
+      }),
+      { name: 'TimeoutError' }
+    );
+    send();
+    await setImmediate();
+    await setImmediate();
+    assert.ok(stream.destroyed);
+  });
+
+  it('closes the source if the folder can not be made', async (t) => {
+    const file = join(temporaryFolder(t), 'file');
+    await writeFile(file, '');
+    let isClosed = false;
+    const site = define({
+      a: function* () {
+        try {
+          for (const id of range(5000)) yield `/${id}`;
+        } finally {
+          isClosed = true;
+        }
+      },
+    });
+    await assert.rejects(writeSite(site, { dir: file }), { code: 'EEXIST' });
+    assert.ok(isClosed);
+  });
+
+  it('keeps names that differ only by case apart, or fails', async (t) => {
+    const pages: Record<string, string[]> = { ab: ['/1', '/2'], AB: ['/3'] };
+    const keyed = define({
+      k: {
+        keys: () => Object.keys(pages).map((key) => ({ key })),
+        entries: (key) => pages[key],
+      },
+    });
+    const named = define({ Books: ['/1'], books: ['/2', '/3'] });
+    const dir = temporaryFolder(t);
+    await writeFile(join(dir, 'case'), '');
+    const ignoresCase = existsSync(join(dir, 'CASE'));
+    for (const site of [keyed, named]) {
+      const runs = [
+        () => writeSite(site, { dir }),
+        async () => {
+          const files: string[] = [];
+          for (const part of [
+            '1/7',
+            '2/7',
+            '3/7',
+            '4/7',
+            '5/7',
+            '6/7',
+            '7/7',
+          ]) {
+            files.push(
+              ...(await writeSite(site, { dir, part: part as Part })).files
+            );
+          }
+          return writeSiteIndex(site, { dir, files });
+        },
+      ];
+      for (const run of runs) {
+        if (ignoresCase) {
+          await assert.rejects(run, (error: Error) => {
+            assert.ok(error instanceof TypeError);
+            assert.ok(error.message.startsWith(`${dir} `), error.message);
+            assert.match(
+              error.message,
+              /can't hold both sitemap-\S+ and sitemap-\S+/
+            );
+            return true;
+          });
+          assert.ok(!existsSync(join(dir, 'sitemap.xml')));
+        } else {
+          await run();
+          const stored = await folder(dir);
+          const listed = locs(String(stored.get('sitemap.xml')));
+          assert.strictEqual(
+            listed.flatMap((url) =>
+              locs(String(stored.get(url.slice(hostname.length + 1))))
+            ).length,
+            3
+          );
+          await rm(join(dir, 'sitemap.xml'));
+        }
+      }
+      // Storage tells them apart
+      const { files, write } = bucket();
+      await writeSite(site, { write });
+      assert.strictEqual(files.size, 3);
+    }
+  });
+
+  it('lists what it wrote, also if the keys change before the index', async () => {
+    let looks = 0;
+    const site = define({
+      k: {
+        keys: () =>
+          (++looks % 2 === 1 ? ['a', 'b'] : ['a']).map((key) => ({
+            key,
+            lastmod: '2026-12-01',
+          })),
+        entries: (key) => [`/${key}`],
+      },
+    });
+    const wanted = ['a', 'b'].map((key) => `${hostname}/sitemap-k.${key}.xml`);
+    const one = bucket();
+    await writeSite(site, { write: one.write });
+    assert.deepStrictEqual(locs(one.text('sitemap.xml')), wanted);
+
+    const { text, write } = bucket();
+    const { files } = await writeSite(site, { write, part: '1/1' });
+    await writeSiteIndex(site, { write, files });
+    assert.deepStrictEqual(locs(text('sitemap.xml')), wanted);
+  });
+
+  it('fails if there are no keys, and keeps the last build', async (t) => {
+    const dir = temporaryFolder(t);
+    let ids = range(20);
+    const site = rows(() => ids);
+    await writeSite(site, { dir });
+    const before = await folder(dir);
+    ids = [];
+    await assert.rejects(writeSite(site, { dir }), {
+      name: 'TypeError',
+      message: /has no sitemaps/,
+    });
+    assert.deepStrictEqual(await folder(dir), before);
+    assert.deepStrictEqual(
+      (await writeSite(site, { dir, part: '1/2' })).files,
+      []
+    );
   });
 
   it('needs one target', async () => {

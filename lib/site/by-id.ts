@@ -1,4 +1,5 @@
 import { LIMITS } from '../constants.js';
+import { destroyable, stoppable } from '../xml/source.js';
 import type { Entries } from '../xml/types.js';
 import type { Awaitable, IdGroup, KeyedSitemap, SitemapKey } from './types.js';
 
@@ -40,16 +41,19 @@ export function byId({
   const isGroup = (n: unknown): n is number =>
     typeof n === 'number' && n >= 0 && Number.isSafeInteger((n + 1) * size);
 
-  async function* keys(): AsyncGenerator<SitemapKey> {
-    for await (const { n, lastmod } of await groups(size)) {
-      if (!isGroup(n) || !Number.isInteger(n)) {
-        throw new TypeError(
-          `groups() must give n as a whole number, and gave the ${typeof n} ${String(n)}`
-        );
+  const keys = (): AsyncGenerator<SitemapKey> =>
+    destroyable(async function* (hold) {
+      const { items, stop } = stoppable(await groups(size));
+      hold(stop);
+      for await (const { n, lastmod } of items) {
+        if (!isGroup(n) || !Number.isInteger(n)) {
+          throw new TypeError(
+            `groups() must give n as a whole number, and gave the ${typeof n} ${String(n)}`
+          );
+        }
+        yield { key: String(n), ...(lastmod != null && { lastmod }) };
       }
-      yield { key: String(n), ...(lastmod != null && { lastmod }) };
-    }
-  }
+    });
   return {
     keys,
     entries: (key) => {
