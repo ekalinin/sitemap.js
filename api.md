@@ -382,12 +382,13 @@ await pipeline(
 
 Resolve or reject depending on whether the passed in xml is a valid sitemap or sitemap index.
 This is just a wrapper around the xmlLint command line tool and thus requires
-xmlLint to be installed on the system. It also needs network access, because
-xmlLint downloads the Google and W3C schemas each time.
+xmlLint to be installed on the system. It doesn't need network access, because the
+package includes the sitemaps.org, Google, and W3C schemas. For their sources and
+licenses, see [`schema/README.md`](./schema/README.md).
 
 It rejects with `[error, stderr]` when the xml is invalid, and with `[error]`
-alone when validation could not run, such as when a schema could not be
-downloaded.
+alone when validation could not run, such as when xmlLint is not
+installed.
 
 **Security Note:** This function accepts XML content as a string or Readable stream
 and always pipes it via stdin to xmllint. It does NOT accept file paths to prevent
