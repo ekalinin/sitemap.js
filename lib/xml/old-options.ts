@@ -12,11 +12,12 @@ const REPLACEMENTS: Readonly<Record<string, string>> = {
   xmlns: 'The standard namespaces are always there',
 };
 
-export function refuseOldOptions(options: object): void {
+/** With `owner`, the replacements belong to that function and not to the one that was called. */
+export function refuseOldOptions(options: object, owner?: string): void {
   for (const [option, value] of Object.entries(options)) {
     if (value !== undefined && Object.hasOwn(REPLACEMENTS, option)) {
       throw usageError(
-        `${option} is an option of v10. ${REPLACEMENTS[option]}`
+        `${option} is an option of v10. ${REPLACEMENTS[option]}${owner ? `. The options of a site go in ${owner}` : ''}`
       );
     }
   }

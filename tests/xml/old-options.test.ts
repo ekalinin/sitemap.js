@@ -1,8 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { serveSitemap, writeSitemap } from '../../dist/lib/files/index.js';
-import { defineSitemap } from '../../dist/lib/site/index.js';
+import {
+  serveSitemap,
+  writeSite,
+  writeSiteIndex,
+  writeSitemap,
+} from '../../dist/lib/files/index.js';
+import { byId, defineSitemap } from '../../dist/lib/site/index.js';
 import {
   formatIndex,
   formatSitemap,
@@ -28,6 +33,9 @@ const REPLACEMENTS = {
   xmlns: /always/,
 };
 
+const site = defineSitemap({ hostname, sitemaps: { pages: ['/'] } });
+const write = (): never => assert.fail('It wrote a file');
+
 /** Plain JavaScript gets no type errors, so TypeScript must not see these options. */
 type Call = (options: object) => unknown;
 const calls: Record<string, Call> = {
@@ -47,13 +55,17 @@ const calls: Record<string, Call> = {
     writeSitemap({
       hostname,
       entries: ['/'],
-      write: () => assert.fail('It wrote a file'),
+      write,
       ...options,
     }),
   serveSitemap: (options) =>
     serveSitemap({ hostname, entries: ['/'], ...options }),
   defineSitemap: (options) =>
     defineSitemap({ hostname, sitemaps: { pages: ['/'] }, ...options }),
+  byId: (options) => byId({ groups: () => [], entries: () => [], ...options }),
+  writeSite: (options) => writeSite(site, { write, ...options }),
+  writeSiteIndex: (options) =>
+    writeSiteIndex(site, { write, files: ['sitemap-pages.xml'], ...options }),
 };
 
 describe('v10 options', () => {
@@ -72,6 +84,12 @@ describe('v10 options', () => {
       }
     });
   }
+
+  it('names the function that takes the options of a site', async () => {
+    await assert.rejects(async () => calls.writeSite({ level: 'x' }), {
+      message: /defineSitemap\(\)/,
+    });
+  });
 
   it('may be there without a value', async () => {
     const { level } = {} as { level?: string };

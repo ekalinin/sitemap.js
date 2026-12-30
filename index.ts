@@ -156,9 +156,9 @@ export {
   type SitemapOptions,
   /** @deprecated Use `SplitOptions` from `sitemap/files`. */
   type SplitSitemapOptions,
-  /** @deprecated Use `SharedOptions` from `sitemap/xml`. */
+  /** @deprecated Use `renderSitemap` from `sitemap/xml`. The type of its options is `Parameters<typeof renderSitemap>[0]`. */
   type RenderSitemapOptions,
-  /** @deprecated Use `SplitOptions` from `sitemap/files`. */
+  /** @deprecated Use `writeSitemap` from `sitemap/files`. The type of its options is `Parameters<typeof writeSitemap>[0]`. */
   type WriteSitemapOptions,
   /** @deprecated Use `WrittenSitemap` from `sitemap/files`. */
   type WrittenSitemap,

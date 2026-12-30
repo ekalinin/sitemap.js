@@ -119,6 +119,62 @@ describe('deprecations', () => {
     }
   });
 
+  it('names types that take the same options', () => {
+    assert.deepStrictEqual(
+      struckThrough(`
+import type { renderSitemap } from 'sitemap/xml';
+import type { writeSitemap } from 'sitemap/files';
+export const render: Parameters<typeof renderSitemap>[0] = { hostname: 'https://example.com', entries: [] };
+export const write: Parameters<typeof writeSitemap>[0] = { hostname: 'https://example.com', entries: [], dir: 'public' };
+`),
+      []
+    );
+    for (const [type, use] of [
+      ['RenderSitemapOptions', 'Parameters<typeof renderSitemap>[0]'],
+      ['WriteSitemapOptions', 'Parameters<typeof writeSitemap>[0]'],
+    ]) {
+      const tag = exportsOf('sitemap')
+        .find(({ name }) => name === type)!
+        .getJsDocTags(checker)
+        .find(({ name }) => name === 'deprecated');
+      assert.ok(ts.displayPartsToString(tag?.text).includes(use), type);
+    }
+  });
+
+  it('gives handlers that Node.js takes with exactOptionalPropertyTypes', () => {
+    const file = resolve(root, 'tests/handlers.ts').replaceAll('\\', '/');
+    const strict: ts.CompilerOptions = {
+      ...options,
+      types: ['node'],
+      noEmit: true,
+      exactOptionalPropertyTypes: true,
+    };
+    const host = ts.createCompilerHost(strict);
+    const { getSourceFile, fileExists } = host;
+    host.fileExists = (path) => path === file || fileExists(path);
+    host.getSourceFile = (path, version) =>
+      path === file
+        ? ts.createSourceFile(
+            path,
+            `
+import { createServer } from 'node:http';
+import { serveSitemap } from 'sitemap/files';
+import { defineSitemap, nodeHandler } from 'sitemap/site';
+createServer(serveSitemap({ hostname: 'https://example.com', entries: [] }));
+createServer(nodeHandler(defineSitemap({ hostname: 'https://example.com', sitemaps: { pages: ['/'] } })));
+`,
+            version
+          )
+        : getSourceFile(path, version);
+
+    assert.deepStrictEqual(
+      ts
+        .getPreEmitDiagnostics(ts.createProgram([file], strict, host))
+        .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
+      []
+    );
+  });
+
   it('has every v10 name in the migration guide', () => {
     const guide = readFileSync(resolve(root, 'docs/migrating.md'), 'utf8');
     const missing = old.filter((name) => !guide.includes(`\`${name}\``));

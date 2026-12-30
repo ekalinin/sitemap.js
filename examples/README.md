@@ -1,6 +1,16 @@
 # Examples
 
-Each example runs with Node.js 24 or later. Copy one into your project, run `npm install sitemap`, and change the data.
+Each example runs with Node.js 24 or later. Copy one into your project, install the package, and change the data:
+
+```sh
+npm pkg set type=module
+npm install sitemap
+```
+
+The first command is there because the examples are ES modules, and `npm init` marks a project as CommonJS. If your project must stay CommonJS, skip it and rename what you copy:
+
+- End the name of a `.js` example in `.mjs`.
+- For [site](site), end all three names in `.mts`, change the names in the two `import` lines, and pass `--config sitemap.config.mts` to the CLI.
 
 | Example | What it shows |
 | --- | --- |

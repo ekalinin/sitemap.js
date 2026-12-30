@@ -76,7 +76,9 @@ const xml = await renderSitemap({
 });
 ```
 
-**`SitemapAndIndexStream` and `simpleSitemapAndIndex()` become `writeSitemap()`.** It writes to a folder with `dir`, or sends each file to your function with `write`. The index is `sitemap.xml`, and not `sitemap-index.xml`. Submit the new address, or redirect the old one.
+**`SitemapAndIndexStream` and `simpleSitemapAndIndex()` become `writeSitemap()`.** It writes to a folder with `dir`, or sends each file to your function with `write`. The address is always `sitemap.xml`, and not `sitemap-index.xml`. Submit the new address, or redirect the old one.
+
+A list that fits in one sitemap gets no index: `sitemap.xml` holds the pages, and there is no `sitemap-0.xml`. If you write to the same folder as before, delete the old `sitemap-index.xml` and `sitemap-0.xml`, or they stay there and go out of date.
 
 ```js
 import { createReadStream } from 'node:fs';
@@ -92,7 +94,9 @@ await writeSitemap({
 
 **`parseSitemap(stream)` becomes a loop.** For an array, use `await Array.fromAsync(readSitemap(stream))`.
 
-**In TypeScript, the compiler finds more.** The `write()` method of a stream takes any object, and the new functions check each field.
+**In TypeScript, the new imports need a current `moduleResolution`.** Set it to `node16`, `nodenext` or `bundler`. With `node10`, the compiler finds `sitemap` and not `sitemap/xml`.
+
+**The compiler also finds more.** The `write()` method of a stream takes any object, and the new functions check each field.
 
 - `Array.fromAsync()` needs `ESNext.Array` in the `lib` option.
 - `changefreq` is one of seven words, so a variable of the type `string` doesn't fit. Give it the type `SitemapUrl['changefreq']`, with `SitemapUrl` from `sitemap/xml`.
@@ -109,23 +113,28 @@ Check these after you change an import. The code still runs, but the output diff
 | A video without a thumbnail, title or description | Written with empty tags, and a warning | The whole video is left out, with a warning. The page stays |
 | A news entry without one of its fields | Written with empty tags, and a warning | The whole news entry is left out, with a warning. The page stays |
 | An image without a `url` | Written as `https://example.com/undefined` | Left out, with a warning |
-| An image, video or link address such as `images/a.jpg` | Completed with `hostname` | Left out, with a warning. Without its thumbnail, the whole video goes. Start the address with `/` |
+| An image, video or link address such as `images/a.jpg`, or one that starts with a space | Completed with `hostname`, without the space | Left out, with a warning. Without its thumbnail, the whole video goes. Start the address with `/` |
 | A retired field, such as an image caption or a video price | Written | Left out and reported |
-| A bad `lastmod` | Stops the run | Left out, with a warning |
+| A `lastmod` that JavaScript can't read, such as `soon` | Stops the run | Left out, with a warning |
+| A `lastmod` that isn't on the calendar, such as `2026-02-30` | Written as March 2 | Left out, with a warning |
 | A `lastmod` that only JavaScript reads, such as `Dec 1, 2026` or a number | Converted | Left out, with a warning. `2026-12-01 10:00:00` and HTTP dates are still converted |
 | A page on another host | Written | Written, with one warning for each host |
 | Reading more than 50,000 pages from one sitemap | Stops at 50,000, with a warning | Fails. To read more, raise `maxEntries` |
 | Reading something that isn't a sitemap, such as a web page | An empty list, with warnings | Fails |
 | `files` in the result of `writeSitemap()` | The index is first | The index is last. For its address, use `url` |
-| A date without a time, `2026-12-01` | Written as `2026-12-01T00:00:00.000Z` | Written as you gave it |
+| A `lastmod` without a time, such as `2026-12-01`, `2026-12` or `2026` | Written with a time, as `2026-12-01T00:00:00.000Z` | Written as you gave it |
+| A `lastmod` with a time and a zone, such as `2026-12-01T10:00:00+02:00` | Written in UTC with milliseconds, as `2026-12-01T08:00:00.000Z` | Written as you gave it |
 | `priority: 0.75` | Rounded to `0.8` | Written as `0.75` |
 | `priority: 1` | Written as `1.0` | Written as `1` |
+| A list that fits in one sitemap, once moved from `simpleSitemapAndIndex()` or `SitemapAndIndexStream` | An index and `sitemap-0.xml` | Only `sitemap.xml`, with the pages and no index |
 | The index | No `<lastmod>` | `writeSitemap()` adds the newest `lastmod` in each sitemap. A site adds the date that you give each key |
-| `simpleSitemapAndIndex()`, once moved to `writeSitemap()` | `sitemap-index.xml.gz` | `sitemap.xml`, or `sitemap.xml.gz` with `gzip`. Resubmit the address, or redirect the old one |
+| `simpleSitemapAndIndex()`, once moved to `writeSitemap()` | `sitemap-index.xml.gz`, also for one page | `sitemap.xml`, or `sitemap.xml.gz` with `gzip`. Resubmit the address, or redirect the old one |
 
-A page with an unusable URL still stops the run, as in v10. To leave it out, pass `skipInvalid`. If every page of the run is unusable, it stops anyway.
+`sitemap diff` compares the text of each date. So after you move an import, it lists every page whose `lastmod` is now written as you gave it.
 
 ## Addresses that become errors
+
+A page with an unusable URL stops the run. To leave it out, pass `skipInvalid`. If every page of the run is unusable, it stops anyway. The v10 functions stop only for a URL that they can't read at all, such as `http://[bad`. They write the others, some with a warning.
 
 v10 puts `hostname` in front of anything that isn't a full URL, so a mistake becomes a page. In the new functions, an entry's `url` must be a full `http://` or `https://` URL, or a path that starts with `/` or `./`.
 
@@ -136,6 +145,10 @@ v10 puts `hostname` in front of anything that isn't a full URL, so a mistake bec
 | `'https//typo'` | `https://example.com/https//typo` | Error |
 | `'//cdn.example.com/a'` | `https://cdn.example.com/a` | Error. Write `https:` |
 | `'/a\tb'`, with a tab or line break | `https://example.com/ab` | Error |
+| `' /a'` or `' https://example.com/a'`, with a space in front | `https://example.com/a` | Error. Call `trim()` |
+| `'mailto:a@example.com'`, `'ftp://example.com/a'` | Written, with a warning | Error |
+| An address of 2,048 characters or more, once escaped | Written, with a warning | Error |
+| `new URL('https://example.com/a')`, an object | `https://example.com/a` | Error. Pass its `href` |
 | `'about'`, `'../up'`, `'?q=1'` | `https://example.com/about`, and so on | Error. Start it with `/` |
 
 The last row is the one to look for, because v10 did what you meant. `hostname` can no longer contain a path such as `https://example.com/blog/`. Put the path in each entry.
@@ -157,7 +170,7 @@ The new functions throw a `TypeError` for each of these, and the message names t
 
 ## Entry fields
 
-A field in the first column is left out and reported to `onIssue`. The page stays.
+A field in the first column is left out and reported to `onIssue`. The page stays. Two fields aren't reported, because they only changed how v10 works: `fullPrecisionPriority` and `lastmodrealtime`.
 
 | v10 | New |
 | --- | --- |
@@ -168,7 +181,7 @@ A field in the first column is left out and reported to `onIssue`. The page stay
 | `'uploader:info'` | `uploader: { name, info }` |
 | `links` with `hreflang` | `links` with `lang` |
 | `lastmodfile`, `lastmodISO`, `lastmodrealtime` | `lastmod`. For a file, pass `(await stat(path)).mtime` |
-| `fullPrecisionPriority` | Always on |
+| `fullPrecisionPriority` | Always on. Delete it |
 | `expires`, `ampLink`, `androidLink` | Gone |
 | Image `caption`, `title`, `geoLocation`, `license` | Gone |
 | News `access`, `genres`, `keywords`, `stock_tickers` | Gone |
@@ -186,9 +199,9 @@ In v11, the old flags work as before and print a note to standard error. If a sc
 | `--parse a.xml` | `sitemap read a.xml`. Empty `img`, `video` and `links` lists are left out. It also reads an index, which the flag refuses |
 | `--parse --single-line-json a.xml` | `sitemap read a.xml \| jq -sc .` |
 | `--validate a.xml` | `sitemap check a.xml`, also for an index. It doesn't need `xmllint`, but it isn't a full schema check |
-| `--index --index-base-url URL urls.txt` | `sitemap split urls.txt -H SITE --base URL -o FOLDER`. Leave out `--base` if `URL` is the root of the site. The index goes in the folder, not to standard output |
+| `--index --index-base-url URL urls.txt` | `sitemap split urls.txt -H SITE --base URL -o FOLDER`. Leave out `--base` if `URL` is the root of the site. End `URL` with `/`: v10 drops what comes after the last `/`, so for `https://example.com/path` its files are at the root. The result goes in the folder, not to standard output. A short list gets one `sitemap.xml` and no index |
 | `--prepend old.xml new.txt` | `sitemap write old.xml new.txt` |
-| `--gzip urls.txt` | `sitemap write urls.txt --gzip` |
+| `--gzip urls.txt` | `sitemap write urls.txt --gzip`. `split` takes `--gzip` too. After `read`, write `\| gzip` |
 
 The commands also differ from the flags in these ways:
 
@@ -203,9 +216,11 @@ The commands also differ from the flags in these ways:
 | v10 name | Replacement | What to do |
 | --- | --- | --- |
 | `renderSitemap` | `renderSitemap` from `sitemap/xml` | Change the import. Same call. |
-| `RenderSitemapOptions`, `SitemapOptions` | `SharedOptions` from `sitemap/xml` | See the option table. |
+| `RenderSitemapOptions` | `renderSitemap` from `sitemap/xml` | The type is `Parameters<typeof renderSitemap>[0]`. |
+| `SitemapOptions` | `SharedOptions` from `sitemap/xml` | See the option table. |
 | `writeSitemap` | `writeSitemap` from `sitemap/files` | Change the import. Same call. |
-| `WriteSitemapOptions`, `SplitSitemapOptions` | `SplitOptions` from `sitemap/files` | See the option table. |
+| `WriteSitemapOptions` | `writeSitemap` from `sitemap/files` | The type is `Parameters<typeof writeSitemap>[0]`. |
+| `SplitSitemapOptions` | `SplitOptions` from `sitemap/files` | See the option table. |
 | `WrittenSitemap` | `WrittenSitemap` from `sitemap/files` | Change the import. |
 | `serveSitemap`, `ServeSitemapOptions` | `serveSitemap` from `sitemap/files` | Change the import. With replicas or serverless, move to `defineSitemap()`. |
 | `SitemapHandler` | `NodeHandler` from `sitemap/site` | Renamed. |

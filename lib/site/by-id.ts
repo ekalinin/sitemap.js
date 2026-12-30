@@ -1,5 +1,6 @@
 import { LIMITS } from '../constants.js';
 import { isList } from '../xml/cursor.js';
+import { refuseOldOptions } from '../xml/old-options.js';
 import { destroyable, stoppable } from '../xml/source.js';
 import type { Entries } from '../xml/types.js';
 import { usageError } from '../xml/usage-error.js';
@@ -20,6 +21,7 @@ export function byId({
   entries,
   size = DEFAULT_SIZE,
   maxAge,
+  ...others
 }: {
   /**
    * The groups that have pages: the ID divided by `size`, rounded down, and when a page in it last changed. Such as
@@ -34,6 +36,7 @@ export function byId({
   size?: number;
   maxAge?: number;
 }): KeyedSitemap {
+  refuseOldOptions(others, 'defineSitemap()');
   const max = LIMITS.MAX_SITEMAP_ITEM_LIMIT;
   if (!Number.isInteger(size) || size < 1 || size > max) {
     throw new RangeError(

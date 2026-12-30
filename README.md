@@ -6,7 +6,9 @@ Write, serve and read [sitemaps](https://www.sitemaps.org/), in code or on the c
 npm install sitemap
 ```
 
-You need Node.js 24 or later. If you come from v10, everything that you import from `sitemap` still works. The [migration guide](docs/migrating.md) says what replaces it.
+You need Node.js 24 or later. The code on this page uses ES modules, and `npm init` marks a project as CommonJS. To change that, run `npm pkg set type=module`, or end the name of each file in `.mjs`.
+
+If you come from v10, everything that you import from `sitemap` still works. The [migration guide](docs/migrating.md) says what replaces it.
 
 ## Pick an entry point
 
@@ -71,7 +73,7 @@ Then use it where your site runs:
 | Next.js | `export const GET = site.fetch` |
 | Workers, Bun, Deno | `export default site` |
 
-In a project with `"type": "commonjs"`, which `npm init` sets, name the file `sitemap.config.mts` and pass `--config`.
+In a project that stays CommonJS, name the file `sitemap.config.mts` and pass `--config sitemap.config.mts`. TypeScript files that it imports need names that end in `.mts` too.
 
 For a large site, [split it](api.md#definesitemap) by ID or by month, so that each request reads a small part of your database. See the [example site](examples/site). If your server runs as one process and has one short list, [`serveSitemap`](api.md#servesitemap) needs less code.
 
