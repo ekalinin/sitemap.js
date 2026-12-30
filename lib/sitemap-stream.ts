@@ -31,6 +31,16 @@ import {
   SITEMAP_NAMESPACE_URI,
 } from './constants.js';
 
+// Keyed by symbols, so that a subclass can have a field with the same name.
+// `#private` members would do that too, but they fail behind a Proxy.
+const kUndeclaredPrefixes = Symbol('undeclaredPrefixes');
+const kItemCount = Symbol('itemCount');
+const kDeclareMissingNamespaces = Symbol('declareMissingNamespaces');
+const kChecked = Symbol('checked');
+const kHeadIfFirst = Symbol('headIfFirst');
+const kRenderedXML = Symbol('renderedXML');
+const kCountItem = Symbol('countItem');
+
 const xmlDec = '<?xml version="1.0" encoding="UTF-8"?>';
 export const stylesheetInclude = (url: string): string => {
   const safe = url
@@ -154,8 +164,8 @@ export class SitemapStream extends Transform {
     this.xmlns = value;
   }
 
-  private undeclaredPrefixes: typeof NAMESPACE_PREFIXES = [];
-  private itemCount = 0;
+  private [kUndeclaredPrefixes]: typeof NAMESPACE_PREFIXES = [];
+  private [kItemCount] = 0;
 
   lastmodDateOnly: boolean;
   constructor(opts = defaultStreamOpts) {
@@ -190,12 +200,12 @@ export class SitemapStream extends Transform {
     this.hasHeadOutput = true;
     const { xmlns } = this;
     const head = getURLSetNs(xmlns, this.xslUrl);
-    this.undeclaredPrefixes = findUndeclaredPrefixes(xmlns);
+    this[kUndeclaredPrefixes] = findUndeclaredPrefixes(xmlns);
     return head;
   }
 
-  private declareMissingNamespaces(urlXML: string): string {
-    const declarations = missingDeclarations(urlXML, this.undeclaredPrefixes);
+  private [kDeclareMissingNamespaces](urlXML: string): string {
+    const declarations = missingDeclarations(urlXML, this[kUndeclaredPrefixes]);
     if (!declarations) return urlXML;
     return `<url${declarations}${urlXML.slice('<url'.length)}`;
   }
@@ -207,32 +217,32 @@ export class SitemapStream extends Transform {
    */
   protected itemXML(item: SitemapItemLoose | string): string {
     const smi = normalizeURL(item, this.hostname, this.lastmodDateOnly);
-    const xml = sitemapItemToXML(this.checked(smi));
-    return this.headIfFirst() + this.declareMissingNamespaces(xml);
+    const xml = sitemapItemToXML(this[kChecked](smi));
+    return this[kHeadIfFirst]() + this[kDeclareMissingNamespaces](xml);
   }
 
-  private checked(smi: SitemapItem): SitemapItem {
+  private [kChecked](smi: SitemapItem): SitemapItem {
     return validateSMIOptions(smi, this.level, this.errorHandler);
   }
 
-  private headIfFirst(): string {
+  private [kHeadIfFirst](): string {
     return this.hasHeadOutput ? '' : this.headXML();
   }
 
-  private renderedXML(entry: RenderedEntry): string {
+  private [kRenderedXML](entry: RenderedEntry): string {
     const isCurrent =
       entry.hostname === this.hostname &&
       entry.lastmodDateOnly === this.lastmodDateOnly;
     if (!isCurrent) return this.itemXML(entry.item);
-    this.checked(entry.smi);
-    return this.headIfFirst() + this.declareMissingNamespaces(entry.xml);
+    this[kChecked](entry.smi);
+    return this[kHeadIfFirst]() + this[kDeclareMissingNamespaces](entry.xml);
   }
 
   // A separate method because the same code in _transform takes 2% more CPU time
-  private countItem(): void {
-    this.itemCount++;
+  private [kCountItem](): void {
+    this[kItemCount]++;
     if (
-      this.itemCount === LIMITS.MAX_SITEMAP_ITEM_LIMIT + 1 &&
+      this[kItemCount] === LIMITS.MAX_SITEMAP_ITEM_LIMIT + 1 &&
       this.level !== ErrorLevel.SILENT
     ) {
       this.errorHandler(
@@ -253,9 +263,9 @@ export class SitemapStream extends Transform {
     try {
       xml =
         item instanceof RenderedEntry
-          ? this.renderedXML(item)
+          ? this[kRenderedXML](item)
           : this.itemXML(item);
-      this.countItem();
+      this[kCountItem]();
     } catch (err) {
       callback(toError(err));
       return;

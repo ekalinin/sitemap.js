@@ -36,6 +36,19 @@ import {
   resolveTagName,
 } from './sax-parser-stream.js';
 
+// Keyed by symbols, so that a subclass can have a field with the same name.
+// `#private` members would do that too, but they fail behind a Proxy.
+const kTextCounts = Symbol('textCounts');
+const kInUrl = Symbol('inUrl');
+const kHasNews = Symbol('hasNews');
+const kIgnoringNews = Symbol('ignoringNews');
+const kSeenVideoTags = Symbol('seenVideoTags');
+const kEarlierVideo = Symbol('earlierVideo');
+const kWarn = Symbol('warn');
+const kWarnDropped = Symbol('warnDropped');
+const kTargetFor = Symbol('targetFor');
+const kUnhandledAttr = Symbol('unhandledAttr');
+
 const FIELDS_BY_TAG = new Map(
   [...VIDEO_FIELDS, ...IMAGE_FIELDS, ...PUBLICATION_FIELDS, ...NEWS_FIELDS].map(
     (row) => [row.tag as string, row]
@@ -100,19 +113,19 @@ const defaultStreamOpts: XMLToSitemapItemStreamOptions = {};
  */
 export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   private currentItem: SitemapItem = tagTemplate();
-  private textCounts: TextCounts = new Map();
+  private [kTextCounts]: TextCounts = new Map();
   private currentVideo: VideoItem = videoTemplate();
   private currentImage: Img = { ...imageTemplate };
   private currentLink: LinkItem = { ...linkTemplate };
   private dontpushCurrentLink = false;
-  private inUrl = false;
-  private hasNews = false;
-  private ignoringNews = false;
+  private [kInUrl] = false;
+  private [kHasNews] = false;
+  private [kIgnoringNews] = false;
   /** Tags already seen in the current video, of those it can hold one of */
-  private seenVideoTags = new Set<string>();
+  private [kSeenVideoTags] = new Set<string>();
   /** The current video before a repeated video:price, which may be empty */
-  private earlierVideo?: VideoItem;
-  private warn = (message: string): void => this.report('warn', message);
+  private [kEarlierVideo]?: VideoItem;
+  private [kWarn] = (message: string): void => this.report('warn', message);
 
   constructor(opts = defaultStreamOpts) {
     super(opts, {
@@ -130,8 +143,8 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   }
 
   protected beforeAttributes(tag: string): void {
-    if (tag === TagNames['video:price'] && this.seenVideoTags.has(tag)) {
-      this.earlierVideo = { ...this.currentVideo };
+    if (tag === TagNames['video:price'] && this[kSeenVideoTags].has(tag)) {
+      this[kEarlierVideo] = { ...this.currentVideo };
       delete this.currentVideo.price;
       delete this.currentVideo['price:currency'];
       delete this.currentVideo['price:type'];
@@ -144,38 +157,38 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     resolvedName = resolveTagName(tag)
   ): void {
     if (resolvedName === TagNames.url) {
-      this.inUrl = true;
+      this[kInUrl] = true;
     } else if (resolvedName === TagNames['news:news']) {
-      if (!this.inUrl) {
-        this.ignoringNews = true;
-        this.warnDropped('news:news outside <url> is ignored');
-      } else if (this.hasNews) {
-        this.ignoringNews = true;
-        this.warnDropped('a second news:news in a <url> is ignored');
+      if (!this[kInUrl]) {
+        this[kIgnoringNews] = true;
+        this[kWarnDropped]('news:news outside <url> is ignored');
+      } else if (this[kHasNews]) {
+        this[kIgnoringNews] = true;
+        this[kWarnDropped]('a second news:news in a <url> is ignored');
       } else {
-        this.hasNews = true;
+        this[kHasNews] = true;
       }
     } else if (
       resolvedName === TagNames['video:price'] ||
       resolvedName === TagNames['video:id']
     ) {
-      if (this.seenVideoTags.has(resolvedName)) {
-        this.warnDropped(
+      if (this[kSeenVideoTags].has(resolvedName)) {
+        this[kWarnDropped](
           `a video has more than one ${resolvedName}; only the last one that isn't empty is kept`
         );
       }
-      this.seenVideoTags.add(resolvedName);
+      this[kSeenVideoTags].add(resolvedName);
     }
     if (
       resolvedName.startsWith('news:') &&
-      !this.ignoringNews &&
+      !this[kIgnoringNews] &&
       !this.currentItem.news
     ) {
       this.currentItem.news = newsTemplate();
     }
     if (resolvedName === 'xhtml:link') {
-      if (!this.inUrl) {
-        this.warnDropped('xhtml:link outside <url> is ignored');
+      if (!this[kInUrl]) {
+        this[kWarnDropped]('xhtml:link outside <url> is ignored');
         this.dontpushCurrentLink = true;
         return;
       }
@@ -202,7 +215,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
       } else if (rel === 'alternate') {
         this.dontpushCurrentLink = true;
         if (this.currentItem.androidLink !== undefined) {
-          this.warnDropped(
+          this[kWarnDropped](
             'a <url> has more than one alternate xhtml:link without hreflang or media; only the last one is kept'
           );
         }
@@ -222,19 +235,19 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
       // An alternate link keeps its media
       for (const name of rel === 'alternate' ? ['type'] : ['media', 'type']) {
         if (getAttrValue(tag.attributes[name]) !== undefined) {
-          this.warnDropped(`the ${name} attribute of xhtml:link is dropped`);
+          this[kWarnDropped](`the ${name} attribute of xhtml:link is dropped`);
         }
       }
     }
   }
 
   /** Logs content that is valid but has no place in a SitemapItem. Not an error. */
-  private warnDropped(message: string): void {
+  private [kWarnDropped](message: string): void {
     this.logger('warn', message);
   }
 
   protected onCharData(tag: string, text: string): void {
-    if (this.ignoringNews) return;
+    if (this[kIgnoringNews]) return;
     switch (tag) {
       case 'mobile:mobile':
         break;
@@ -294,12 +307,12 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           this.err(`unhandled text for tag: ${tag} '${text}'`);
           break;
         }
-        const target = this.targetFor(row.part);
+        const target = this[kTargetFor](row.part);
         const value = row.read(
           text,
-          this.warn,
+          this[kWarn],
           target[row.key],
-          this.textCounts
+          this[kTextCounts]
         );
         if (value !== undefined) {
           target[row.key] = value;
@@ -308,7 +321,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     }
   }
 
-  private targetFor(
+  private [kTargetFor](
     part: 'video' | 'image' | 'news' | 'publication'
   ): StringObj {
     if (part === 'video') return this.currentVideo;
@@ -318,14 +331,14 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
   }
 
   protected onAttribute(currentTag: string, attr: QualifiedAttribute): void {
-    if (this.ignoringNews) return;
+    if (this[kIgnoringNews]) return;
     const row = FIELDS_BY_TAG.get(currentTag);
     if (
       currentTag === TagNames['video:id'] &&
       attr.name === 'type' &&
       attr.value !== row?.writeOnlyAttrs?.type
     ) {
-      this.warnDropped(`the type "${attr.value}" of video:id is dropped`);
+      this[kWarnDropped](`the type "${attr.value}" of video:id is dropped`);
     }
     if (
       currentTag === TagNames.urlset ||
@@ -338,21 +351,21 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
     let warned = false;
     const warn = (message: string): void => {
       warned = true;
-      this.warn(message);
+      this[kWarn](message);
     };
     const value = known?.read(attr.value, warn);
     if (row && known && value !== undefined) {
-      const target = this.targetFor(row.part);
+      const target = this[kTargetFor](row.part);
       target[known.key] = value;
       if (row.write === 'ifTruthyOrHasAttr') {
         target[row.key] ??= '';
       }
     } else if (!warned) {
-      this.unhandledAttr(currentTag, attr);
+      this[kUnhandledAttr](currentTag, attr);
     }
   }
 
-  private unhandledAttr(
+  private [kUnhandledAttr](
     tag: string,
     { name, value }: QualifiedAttribute
   ): void {
@@ -380,17 +393,17 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
       case TagNames.url:
         this.emitEntry(this.currentItem);
         this.currentItem = tagTemplate();
-        this.inUrl = false;
-        this.hasNews = false;
+        this[kInUrl] = false;
+        this[kHasNews] = false;
         break;
       case TagNames['news:news']:
-        this.ignoringNews = false;
+        this[kIgnoringNews] = false;
         break;
       case TagNames['video:price']:
-        if (this.earlierVideo?.price && !this.currentVideo.price) {
-          this.currentVideo = this.earlierVideo;
+        if (this[kEarlierVideo]?.price && !this.currentVideo.price) {
+          this.currentVideo = this[kEarlierVideo];
         }
-        this.earlierVideo = undefined;
+        this[kEarlierVideo] = undefined;
         break;
       case TagNames['video:video']:
         if (this.currentItem.video.length < LIMITS.MAX_VIDEOS_PER_URL) {
@@ -402,7 +415,7 @@ export class XMLToSitemapItemStream extends SaxParserStream<SitemapItem> {
           );
         }
         this.currentVideo = videoTemplate();
-        this.seenVideoTags.clear();
+        this[kSeenVideoTags].clear();
         break;
       case TagNames['image:image']:
         if (this.currentItem.img.length < LIMITS.MAX_IMAGES_PER_URL) {
