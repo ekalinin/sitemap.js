@@ -309,17 +309,16 @@ them, or calls the function itself, from compiling. The code still runs.
 
 ### Performance
 
-These numbers compare with 10.0.0, on an Apple M5 Pro with Node.js 24.
+The first four items compare with 10.0.0, on an Apple M5 Pro and on GitHub's
+Linux runners, with Node.js 24.
 
-- Reading is 5 to 6 times as fast: 565 ms instead of 3,686 ms for a sitemap of
-  100,000 URLs. It uses more memory: 165 MB instead of 103 MB in that test. The
-  use levels off. For 60 sitemaps of 50,000 URLs, it peaked at 268 MB, and
-  10.0.0 at 219 MB.
-- Writing entries with images, videos or links takes 17% less time. Writing plain
-  URLs takes 2 to 3% longer.
-- Splitting 100,000 URLs with `SitemapAndIndexStream` takes 6% longer, 207 ms
-  instead of 195 ms, because it now measures each entry to stay below 50 MB.
-- Importing the package takes about 2 ms longer.
+- Reading is 4 to 6 times as fast. Its peak memory is higher, by 3 to 16% on
+  Linux and by up to 64% on the Mac, for a sitemap of 100,000 URLs.
+- Writing entries with images, videos or links takes 12 to 17% less time. Writing
+  100,000 plain URLs takes 3 to 6% longer, because of the added checks.
+- Splitting 100,000 URLs with `SitemapAndIndexStream` takes 6 to 9% longer,
+  mostly because it now measures each entry to stay below 50 MB.
+- Importing the package takes 2 to 3 ms longer.
 - `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
   instead of 868 ms for 100,000 URLs on an Apple M5 Pro. They now join the XML
   into chunks of about 64 KB before compressing it. The XML is the same.
