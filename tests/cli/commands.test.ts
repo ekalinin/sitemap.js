@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   helpFor,
+  helpForAll,
   isCommand,
   parseCommand,
   UsageError,
@@ -163,6 +164,9 @@ describe('command lines', () => {
       new URL('../../docs/design/v11/cli.md', import.meta.url),
       'utf8'
     ).replaceAll('\r\n', '\n');
+    // It comes in v11.1
+    const [, all] = design.replace(/^ {2}sync .*\n/m, '').split('```text\n');
+    assert.strictEqual(helpForAll(), all.split('```')[0]);
     for (const name of names) {
       const [, text] = design.split(`## \`${name}\`\n\n\`\`\`text\n`);
       assert.strictEqual(helpFor(name), text.split('```')[0], name);

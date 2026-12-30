@@ -164,6 +164,26 @@ function isPart(value: string): value is Part {
 export const isCommand = (name: string | undefined): name is Name =>
   name !== undefined && Object.hasOwn(COMMANDS, name);
 
+const GROUPS: Readonly<Record<string, readonly Name[]>> = {
+  'One sitemap': ['write', 'read', 'check', 'diff'],
+  'A whole site': ['split', 'build', 'serve'],
+};
+
+export function helpForAll(): string {
+  const groups = Object.entries(GROUPS).map(
+    ([title, names]) =>
+      `${title}\n${names.map((name) => `  ${name.padEnd(7)}${COMMANDS[name].does}\n`).join('')}\n`
+  );
+  return `Usage: sitemap <command> [options] [file...]
+
+${groups.join('')}With no file, or when the file is -, a command reads standard input.
+A list has a URL per line, or a URL, a tab and a date, or a JSON object.
+Exit status: 0 fine, 1 a problem in the data or a difference, 2 couldn't run.
+
+Run 'sitemap <command> --help' for its options.
+`;
+}
+
 export function helpFor(name: Name): string {
   const { does, use, options, example } = COMMANDS[name];
   const rows = Object.entries<ParseArgsOptionsConfig[string]>(options).map(

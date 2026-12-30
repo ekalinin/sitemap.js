@@ -1,79 +1,32 @@
+// Copies part of a sitemap to a new one
+//   node filter-sitemap.js sitemap.xml blog.xml
 import { createReadStream, createWriteStream } from 'node:fs';
-import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { XMLToSitemapItemStream, SitemapStream } from 'sitemap';
+import { formatSitemap, readSitemap } from 'sitemap/xml';
 
-const filterByPattern = new Transform({
-  objectMode: true,
-  transform(item, encoding, callback) {
-    if (item.url.includes('/blog/')) {
-      callback(undefined, item);
-    } else {
-      // Calling back without an item drops it
-      callback();
-    }
-  },
-});
+const [from, to] = process.argv.slice(2);
 
-const excludeByPattern = new Transform({
-  objectMode: true,
-  transform(item, encoding, callback) {
-    if (item.url.includes('/admin/') || item.url.includes('/private/')) {
-      callback();
-    } else {
-      callback(undefined, item);
-    }
-  },
-});
+const isWanted = ({ url, lastmod }) =>
+  url.includes('/blog/') &&
+  !url.includes('/draft/') &&
+  (lastmod === undefined || new Date(lastmod).getFullYear() >= 2026);
 
-const advancedFilter = new Transform({
-  objectMode: true,
-  transform(item, encoding, callback) {
-    const shouldKeep =
-      item.url.includes('/blog/') ||
-      (item.priority && item.priority >= 0.8) ||
-      item.changefreq === 'daily';
-
-    const isDraft = item.url.includes('/draft/');
-
-    if (shouldKeep && !isDraft) {
-      callback(undefined, item);
-    } else {
-      callback();
-    }
-  },
-});
-
-let keptCount = 0;
-let droppedCount = 0;
-
-const filterWithStats = new Transform({
-  objectMode: true,
-  transform(item, encoding, callback) {
-    if (item.priority && item.priority >= 0.5) {
-      keptCount++;
-      callback(undefined, item);
-    } else {
-      droppedCount++;
-      callback();
-    }
-  },
-});
-
-console.log('Filtering sitemap.xml...');
+let kept = 0;
+let dropped = 0;
 
 await pipeline(
-  createReadStream('./sitemap.xml'),
-  new XMLToSitemapItemStream(),
-  // An item must pass every filter in the list. Remove the ones you don't need
-  filterByPattern,
-  excludeByPattern,
-  advancedFilter,
-  filterWithStats,
-  // Convert the filtered items back to a new sitemap XML
-  new SitemapStream({ hostname: 'https://example.com' }),
-  createWriteStream('./filtered-sitemap.xml')
+  createReadStream(from),
+  readSitemap,
+  async function* (pages) {
+    for await (const page of pages) {
+      if (isWanted(page)) {
+        kept++;
+        yield page;
+      } else dropped++;
+    }
+  },
+  formatSitemap,
+  createWriteStream(to)
 );
 
-console.log('Filtering complete!');
-console.log(`filterWithStats kept ${keptCount} and dropped ${droppedCount}`);
+console.log(`Kept ${kept} and dropped ${dropped}`);

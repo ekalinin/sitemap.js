@@ -151,7 +151,7 @@ These issues belong to the plan:
 ## P11. Docs and deprecations
 
 - [ ] **Files:** `README.md`, `api.md`, `examples/`, `docs/`, `index.ts` and v10 files in `lib/` for `@deprecated` tags only, `cli.ts` for the note, `CHANGELOG.md`.
-- [ ] **Change:** the README starts with the four questions that pick an entry point. Add the tutorial, a migration guide from the [breaking changes](breaking-changes.md), and examples with the new functions. Each `@deprecated` tag names the replacement.
+- [ ] **Change:** the README starts with the four questions that pick an entry point. Add the tutorial, a [migration guide](../../migrating.md) from the breaking changes, and examples with the new functions. Each `@deprecated` tag names the replacement.
 - [ ] **Result:** an editor strikes through v10 names, and v10 flags name the new command on standard error.
 - [ ] **Unit:** a test fails if a v10 name has no replacement or tag.
 - [ ] **Live:** run every example. Take three public projects that use v10, build them against the packed v11 file without changing their code, then migrate one with the guide.

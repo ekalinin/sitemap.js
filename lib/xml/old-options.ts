@@ -1,0 +1,23 @@
+import { usageError } from './usage-error.js';
+
+/** What replaces each option of v10. Without this, `sitemapHostname` would be ignored, and the index would be wrong. */
+const REPLACEMENTS: Readonly<Record<string, string>> = {
+  level: 'Use onIssue, and throw in it to be stricter',
+  logger:
+    'Use onIssue. For failed refreshes in serveSitemap(), use onRefreshError',
+  errorHandler: 'Use skipInvalid to go on, or throw in onIssue to be stricter',
+  publicBasePath: 'Use sitemapBase, which is a path or a full URL',
+  sitemapHostname: 'Use sitemapBase, which is a path or a full URL',
+  lastmodDateOnly: 'Pass a date without a time',
+  xmlns: 'The standard namespaces are always there',
+};
+
+export function refuseOldOptions(options: object): void {
+  for (const [option, value] of Object.entries(options)) {
+    if (value !== undefined && Object.hasOwn(REPLACEMENTS, option)) {
+      throw usageError(
+        `${option} is an option of v10. ${REPLACEMENTS[option]}`
+      );
+    }
+  }
+}

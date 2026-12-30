@@ -1,6 +1,6 @@
 # Public API for v11
 
-This is the approved design. None of it is built yet, and the [build plan](plan.md) says in which order it will be. The signatures compile. The checks and measurements come from a throwaway prototype that isn't in this repository. Nothing ran on a real cloud service.
+This is the approved design. All of it is built except `sitemap/live` and `sitemap sync`, which come in v11.1. The [build plan](plan.md) has the order. The signatures compile. The checks and measurements come from a throwaway prototype that isn't in this repository. Nothing ran on a real cloud service.
 
 ## The shape
 
@@ -13,7 +13,7 @@ One package has four entry points and a CLI. It needs Node.js 24 or later, or a 
 | [`sitemap/site`](types/site.d.ts) | Answer requests | `defineSitemap()`, `byId()` | Nothing |
 | [`sitemap/live`](types/live.d.ts) | Report changes | `openSitemap()` | The published sitemaps |
 
-The [scorecard](scorecard.md) checks the design against every recorded user and constraint. The [breaking changes](breaking-changes.md) list what it costs.
+The [scorecard](scorecard.md) checks the design against every recorded user and constraint. The [migration guide](../../migrating.md) list what it costs.
 
 ## One owner for each fact
 

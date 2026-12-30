@@ -1,4 +1,5 @@
 import { parseAddress, parseHostname } from './address.js';
+import { refuseOldOptions } from './old-options.js';
 import type { SetOptions, Submission } from './types.js';
 
 export interface Location {
@@ -9,10 +10,11 @@ export interface Location {
 }
 
 /** The one rule for where a set of sitemaps is. */
-export function locate({
-  hostname,
-  sitemapBase = '/',
-}: Pick<SetOptions, 'hostname' | 'sitemapBase'>): Location {
+export function locate(
+  options: Pick<SetOptions, 'hostname' | 'sitemapBase'>
+): Location {
+  refuseOldOptions(options);
+  const { hostname, sitemapBase = '/' } = options;
   const own = parseHostname(hostname);
   const base = parseAddress(sitemapBase, hostname);
   if (typeof base !== 'string') {

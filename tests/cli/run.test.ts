@@ -745,8 +745,52 @@ describe('commands', () => {
     const old = run(['urls.txt']);
     assert.strictEqual(old.status, 0);
     assert.strictEqual(run([], `${site}/a\n`).out, old.out);
-    assert.match(run(['--help']).out, /--index-base-url/);
     put('read', `${site}/a\n`);
     assert.strictEqual(run(['./read']).out, old.out);
+    assert.strictEqual(old.err, '');
+  });
+
+  it('prints the help of all commands', () => {
+    for (const args of [['--help'], ['-h'], ['--parse', '--help']]) {
+      const { status, out, err } = run(args);
+      assert.deepStrictEqual({ status, err }, { status: 0, err: '' });
+      assert.match(out, /^Usage: sitemap <command>/);
+    }
+  });
+
+  it('names the new command for each v10 flag, once and on standard error', () => {
+    put('old.xml', xml(`${site}/old`));
+    put('urls.txt', `${site}/new\n`);
+    const indexed = ['--index', '--index-base-url', `${site}/`];
+    for (const [args, flag, command] of [
+      [['--parse', 'old.xml'], '--parse', 'sitemap read FILE'],
+      [
+        ['old.xml', '--single-line-json', '--parse'],
+        '--single-line-json',
+        'sitemap read FILE | jq -sc .',
+      ],
+      [['--validate', 'old.xml'], '--validate', 'sitemap check FILE'],
+      [['--prepend=old.xml', 'urls.txt'], '--prepend', 'sitemap write OLD NEW'],
+      [
+        [...indexed, '--limit', '5', '--gzip', 'urls.txt'],
+        '--index',
+        'sitemap split FILE -H SITE --base URL -o FOLDER',
+      ],
+      [['--gzip', 'urls.txt'], '--gzip', 'sitemap write FILE --gzip'],
+    ] as const) {
+      const { err } = run([...args]);
+      const notes = err.split('\n').filter((line) => /^note: /.test(line));
+      assert.deepStrictEqual(notes, [
+        `note: ${flag} is deprecated. Use: ${command}`,
+      ]);
+    }
+  });
+
+  it('keeps notes out of the output, and gives none for a file or a version', () => {
+    put('--parse', `${site}/a\n`);
+    assert.strictEqual(run(['--', '--parse']).err, '');
+    assert.strictEqual(run(['--version']).err, '');
+    put('old.xml', xml(`${site}/old`));
+    assert.doesNotMatch(run(['--parse', 'old.xml']).out, /note/);
   });
 });

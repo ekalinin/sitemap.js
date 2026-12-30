@@ -1,24 +1,102 @@
-# Breaking changes
+# Move from v10 to v11
 
-This is part of the approved [design](README.md). Nothing here is built yet.
+v11 keeps every v10 function. The new ones have their own entry points, so you can move one import at a time, or wait. v12 removes the old ones.
 
-The next release is already a major, because the changelog's Unreleased section has breaking changes. So the change has two steps:
+| What | In v11 | In v12 |
+| --- | --- | --- |
+| `import { … } from 'sitemap'` | Works as in v10, and your editor strikes the names through | Gone |
+| Old CLI flags, such as `--parse` | Work, and print a note that names the new command | Exit with 2 |
+| `sitemap/xml`, `sitemap/files`, `sitemap/site` and the CLI commands | New | Stay |
 
-1. **v11 adds.** The new functions get their own entry points: `sitemap/xml`, `sitemap/files`, `sitemap/site` and `sitemap/live`. Everything you import from `sitemap` keeps working and is marked deprecated. It needs Node.js 24 or later, where v10 needs 22.22.1. [Support for Node.js 22 ends on 2027-04-30](https://github.com/nodejs/Release).
-2. **v12 removes** the `sitemap` entry point. Everything on this page happens when you change an import, or at v12 at the latest.
+## Upgrade the package
 
-For most people, moving to v12 means changing one import:
+1. Use Node.js 24 or later. v10 needed 22.22.1.
+2. Install v11, and read the breaking changes in the [changelog](../CHANGELOG.md). They affect some v10 code that you don't change.
+3. Run your tests, and compare a sitemap from before the upgrade with a new one:
+
+   ```sh
+   npx sitemap diff old.xml new.xml
+   ```
+
+   It prints a line for each page that was added, removed or changed. It doesn't compare the [fields that are gone](#entry-fields), and says which ones it found.
+
+## Move one import
+
+Pick the entry point for what your code does, as in the [README](../README.md). For many projects, only the import changes:
 
 ```diff
 -import { writeSitemap } from 'sitemap';
 +import { writeSitemap } from 'sitemap/files';
 ```
 
+Then run `sitemap diff` again, and read the next two sections if anything differs. Your data goes through stricter checks.
+
+### Common changes
+
+**A stream becomes a function.** Pass it to `pipeline()` without calling it. This is v10:
+
+```js
+import { createReadStream, createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { SitemapStream, XMLToSitemapItemStream } from 'sitemap';
+
+await pipeline(
+  createReadStream('old.xml'),
+  new XMLToSitemapItemStream(),
+  new SitemapStream(),
+  createWriteStream('new.xml')
+);
+```
+
+This is v11:
+
+```js
+import { createReadStream, createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { formatSitemap, readSitemap } from 'sitemap/xml';
+
+await pipeline(
+  createReadStream('old.xml'),
+  readSitemap,
+  formatSitemap,
+  createWriteStream('new.xml')
+);
+```
+
+To pass options, wrap the function: `(pages) => formatSitemap(pages, { hostname })`.
+
+**`write()` and `end()` become a list.** `streamToPromise(stream)` becomes `renderSitemap()`, which returns a string and not a `Buffer`:
+
+```js
+import { renderSitemap } from 'sitemap/xml';
+
+const xml = await renderSitemap({
+  hostname: 'https://example.com',
+  entries: ['/', { url: '/blog', changefreq: 'daily' }],
+});
+```
+
+**`SitemapAndIndexStream` and `simpleSitemapAndIndex()` become `writeSitemap()`.** It writes to a folder with `dir`, or sends each file to your function with `write`. The index is `sitemap.xml`, and not `sitemap-index.xml`. Submit the new address, or redirect the old one.
+
+```js
+import { createReadStream } from 'node:fs';
+import { writeSitemap } from 'sitemap/files';
+import { readLines } from 'sitemap/xml';
+
+await writeSitemap({
+  hostname: 'https://example.com',
+  entries: readLines(createReadStream('urls.txt')),
+  dir: './public',
+});
+```
+
+**`parseSitemap(stream)` becomes a loop.** For an array, use `await Array.fromAsync(readSitemap(stream))`. In TypeScript, that needs `ESNext.Array` in the `lib` option.
+
 ## Changes that raise no error
 
-Check these first. The code still runs, but the output differs.
+Check these after you change an import. The code still runs, but the output differs.
 
-| Change | v10 | v12 |
+| Change | v10 function | New function |
 | --- | --- | --- |
 | A bad value, such as a priority of 7 | Written anyway, with a warning | Left out, with a warning. The page stays |
 | A number given as a string, such as `view_count: '12'` from a database | Written | Left out, with a warning. Convert it with `Number()` |
@@ -43,9 +121,9 @@ A page with an unusable URL still stops the run, as in v10. To leave it out, pas
 
 ## Addresses that become errors
 
-v10 puts `hostname` in front of anything that isn't a full URL, so a mistake becomes a page. From v12, an entry's `url` must be a full `http://` or `https://` URL, or a path that starts with `/` or `./`.
+v10 puts `hostname` in front of anything that isn't a full URL, so a mistake becomes a page. In the new functions, an entry's `url` must be a full `http://` or `https://` URL, or a path that starts with `/` or `./`.
 
-| `url` | v10, with `https://example.com` | v12 |
+| `url` | v10 function, with `https://example.com` | New function |
 | --- | --- | --- |
 | `''` | `https://example.com/` | Error |
 | `'example.com/a'` | `https://example.com/example.com/a` | Error |
@@ -58,27 +136,27 @@ The last row is the one to look for, because v10 did what you meant. `hostname` 
 
 ## Options
 
-Plain JavaScript gets no type errors, so v12 throws a `TypeError` for each of these and names the replacement.
+The new functions throw a `TypeError` for each of these, and the message names the replacement.
 
-| v10 | v12 |
+| v10 option | Replacement |
 | --- | --- |
-| `level`, `logger` | `onIssue`. Like a logger, it can't make the run go on |
+| `level`, `logger` | `onIssue`. Like a logger, it can't make the run go on. To write nothing, pass `() => {}` |
 | `errorHandler` | `skipInvalid: true` to go on, or throw from `onIssue` to be stricter |
 | `logger` in `serveSitemap()`, for failed refreshes | `onRefreshError` |
 | `publicBasePath`, `sitemapHostname` | `sitemapBase`, a path or a full URL |
 | `lastmodDateOnly` | Pass a date without a time |
-| `xmlns` | Nothing. The standard namespaces are always declared, and custom ones are gone |
+| `xmlns` | Nothing. The standard namespaces are always there, and custom ones are gone |
 
 `hostname`, `entries`, `dir`, `limit`, `gzip`, `signal`, `maxAge`, `timeout` and `xslUrl` don't change.
 
 ## Entry fields
 
-The compiler derived this list from v10's types.
+A field in the first column is left out and reported to `onIssue`. The page stays.
 
-| v10 | v12 |
+| v10 | New |
 | --- | --- |
 | `priority` or video `rating` as a string | A number |
-| `family_friendly`, `requires_subscription`, `live` as `'yes'` or `'no'` | `true` or `false`, which v10 also accepts |
+| `family_friendly`, `requires_subscription`, `live` as `'yes'` or `'no'` | `true` or `false`, which the v10 functions also accept |
 | `restriction: 'IE GB'` with `'restriction:relationship': 'deny'` | `restriction: { deny: ['IE', 'GB'] }` |
 | `platform` with `'platform:relationship'` | `platform: { allow: ['web', 'tv'] }` |
 | `'uploader:info'` | `uploader: { name, info }` |
@@ -94,30 +172,29 @@ Reading a sitemap and writing it back loses the fields that are gone. The reader
 
 ## CLI
 
-| v10 | v12 |
+In v11, the old flags work as before and print a note to standard error. If a script fails when anything is on standard error, change the flags first.
+
+| Old flags | New command |
 | --- | --- |
-| `sitemap < urls.txt`, `sitemap urls.txt` | Still works, and prints the new form, `sitemap write urls.txt`, to standard error |
-| `--parse a.xml` | `sitemap read a.xml`. Empty `img`, `video` and `links` lists are left out. It also reads an index, which v10 refused |
+| `sitemap < urls.txt`, `sitemap urls.txt` | `sitemap write urls.txt`. The old form also stays in v12 |
+| `--parse a.xml` | `sitemap read a.xml`. Empty `img`, `video` and `links` lists are left out. It also reads an index, which the flag refuses |
+| `--parse --single-line-json a.xml` | `sitemap read a.xml \| jq -sc .` |
 | `--validate a.xml` | `sitemap check a.xml`, also for an index. It doesn't need `xmllint`, but it isn't a full schema check |
-| `--index --index-base-url URL` | `sitemap split -H SITE --base URL -o DIR`. Leave out `--base` if `URL` is the root of the site. The index goes in the folder, not to standard output |
-| `--prepend old.xml` | `sitemap write old.xml new.txt` |
-| `--parse --single-line-json` | `sitemap read a.xml \| jq -sc .` |
+| `--index --index-base-url URL urls.txt` | `sitemap split urls.txt -H SITE --base URL -o FOLDER`. Leave out `--base` if `URL` is the root of the site. The index goes in the folder, not to standard output |
+| `--prepend old.xml new.txt` | `sitemap write old.xml new.txt` |
+| `--gzip urls.txt` | `sitemap write urls.txt --gzip` |
 
-An old flag exits with 2, and the message names the new command. In v11, the old flags still work.
+The commands also differ from the flags in these ways:
 
-These also change:
-
-- **Exit status 2** means that the command couldn't run, such as when a file is missing. v10 used 1.
-- **A bad line** means no output at all. v10 printed part of a sitemap. A line is bad if it has no usable URL. A bad value, such as a priority of 7, or a repeated URL is left out with a note.
-- **An empty list** is an error. v10 wrote a sitemap without pages.
-- **Every file you name** is read. v10 ignored all but the first.
-- **A tab in a list** separates the URL from its `lastmod`. v10 joined them into one URL.
+- **Exit status 2** means that the command couldn't run, such as when a file is missing. The flags use 1.
+- **A bad line** means no output at all. The flags print part of a sitemap. A line is bad if it has no usable URL. A bad value, such as a priority of 7, or a repeated URL is left out with a note.
+- **An empty list** is an error. The flags write a sitemap without pages.
+- **Every file you name** is read. The flags accept one.
+- **A tab in a list** separates the URL from its `lastmod`. For the flags, it is an error.
 
 ## Every v10 export
 
-A script made this table from v10's exports, so none is missing.
-
-| v10 | Now | What to do |
+| v10 name | Replacement | What to do |
 | --- | --- | --- |
 | `renderSitemap` | `renderSitemap` from `sitemap/xml` | Change the import. Same call. |
 | `RenderSitemapOptions`, `SitemapOptions` | `SharedOptions` from `sitemap/xml` | See the option table. |
@@ -149,5 +226,5 @@ A script made this table from v10's exports, so none is missing.
 | `EnumChangefreq`, `EnumYesNo`, `EnumAllowDeny` | `SitemapUrl` from `sitemap/xml` | Plain values: `'daily'`, `true`, `{ allow: [...] }`. |
 | `TagNames`, `IndexTagNames`, `StringObj` | Nothing | Internal. No replacement. |
 | `LIMITS`, `DEFAULT_SITEMAP_ITEM_LIMIT` | Nothing | Splitting is automatic, and other functions fail with a `RangeError` that names the limit. |
-| 12 names: `validateSMIOptions` to `isAllowDeny` | `Issue` from `sitemap/xml` | Every function checks its input. To check data only, loop over `formatSitemap()` with `onIssue` and `skipInvalid`. |
-| 38 names: `NoURLError` to `InvalidXMLAttributeNameError` | `Issue` from `sitemap/xml` | Bad data is an `Issue` with a `path`. A bad option is a `TypeError` or `RangeError`. |
+| `validateSMIOptions`, `validateURL`, `validatePath`, `validateLimit`, `validatePublicBasePath`, `validateXSLUrl`, `validators`, `isPriceType`, `isResolution`, `isValidChangeFreq`, `isValidYesNo`, `isAllowDeny` | `Issue` from `sitemap/xml` | Every function checks its input. To check data only, loop over `formatSitemap()` with `onIssue` and `skipInvalid`. |
+| `NoURLError`, `NoConfigError`, `ChangeFreqInvalidError`, `PriorityInvalidError`, `InvalidVideoFormat`, `MissingVideoLocation`, `InvalidVideoDuration`, `InvalidVideoDescription`, `InvalidVideoRating`, `InvalidAttrValue`, `InvalidAttr`, `InvalidNewsFormat`, `InvalidNewsAccessValue`, `XMLLintUnavailable`, `InvalidVideoTitle`, `InvalidVideoViewCount`, `InvalidVideoTagCount`, `InvalidVideoCategory`, `InvalidVideoFamilyFriendly`, `InvalidVideoYesNo`, `InvalidFieldSize`, `InvalidLinkHreflang`, `InvalidVideoRestriction`, `InvalidVideoRestrictionRelationship`, `InvalidVideoPlatformRelationship`, `InvalidDate`, `InvalidVideoPriceType`, `InvalidVideoResolution`, `InvalidVideoPriceCurrency`, `EmptyStream`, `EmptySitemap`, `InvalidPathError`, `InvalidHostnameError`, `InvalidURLError`, `InvalidLimitError`, `InvalidPublicBasePathError`, `InvalidXSLUrlError`, `InvalidXMLAttributeNameError` | `Issue` from `sitemap/xml` | Bad data is an `Issue` with a `path`. A bad option is a `TypeError` or `RangeError`. |
