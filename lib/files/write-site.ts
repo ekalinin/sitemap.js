@@ -5,6 +5,8 @@ import type { Files } from './target.js';
 import type { Target, WrittenFiles, WrittenSitemap } from './types.js';
 
 const INDEX_NAME = 'sitemap.xml';
+/** In chunks that hold whole entries. */
+const LISTED_NAME = /([^/<]+)<\/loc>/g;
 
 /** Counts a tag in chunks that hold whole entries, which is how a site makes them. */
 class Counter {
@@ -98,7 +100,7 @@ export async function writeSite(
 
 /**
  * Writes the index after parallel jobs. It lists only the files that the jobs wrote, so it can't list a missing one.
- * A sitemap that no job wrote waits for the next run. Fails if `files` is empty.
+ * A sitemap that no job wrote waits for the next run. Fails if `files` is empty, or has a sitemap that the site lacks.
  */
 export async function writeSiteIndex(
   site: Site,
@@ -115,10 +117,11 @@ export async function writeSiteIndex(
     throw new TypeError('files must be a list, not a string');
   }
   const names = Array.from(written, (file) => file.replace(/^.*[/\\]/s, ''));
-  if (names.length === 0) {
+  // `files` of a whole build has the index too
+  const sitemaps = names.filter((name) => name !== INDEX_NAME);
+  if (sitemaps.length === 0) {
     throw new TypeError('No job wrote a sitemap, so there is nothing to list');
   }
-  const sitemaps = new Counter('<sitemap>');
   let stop = (): void => undefined;
   const work = async (to: Files): Promise<void> => {
     if (typeof target.dir === 'string') {
@@ -127,13 +130,20 @@ export async function writeSiteIndex(
     }
     const listed = site.index(names);
     ({ stop } = stoppable(listed));
-    const index = sitemaps.count(listed, signal);
     await to.add(
       (async function* () {
-        yield* index;
-        if (sitemaps.total === 0) {
+        const unlisted = new Set(sitemaps);
+        for await (const chunk of listed) {
+          signal?.throwIfAborted();
+          for (const [, name] of chunk.matchAll(LISTED_NAME)) {
+            unlisted.delete(name);
+          }
+          yield chunk;
+        }
+        const [name] = unlisted;
+        if (name !== undefined) {
           throw new TypeError(
-            `The site has no sitemap with one of the names in files, such as ${names[0]}`
+            `The site has no ${name}, so the index can't list it. Use the same site for every job`
           );
         }
       })(),

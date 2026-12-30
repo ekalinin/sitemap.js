@@ -1,6 +1,6 @@
 import { LIMITS } from '../constants.js';
 import { encodedAtOnce } from '../xml/bytes.js';
-import type { List } from '../xml/cursor.js';
+import { isList, type List } from '../xml/cursor.js';
 import {
   chunksOf,
   Documents,
@@ -12,9 +12,16 @@ import {
 import { locate } from '../xml/location.js';
 import { destroyable, stoppable } from '../xml/source.js';
 import type { Entries, SitemapEntry, SitemapRef } from '../xml/types.js';
+import { usageError } from '../xml/usage-error.js';
 import { isKnown, tagFor } from './etag.js';
 import { isInPart } from './part.js';
-import type { KeyedSitemap, Part, Site, SiteOptions } from './types.js';
+import type {
+  KeyedSitemap,
+  Part,
+  Site,
+  SitemapKey,
+  SiteOptions,
+} from './types.js';
 
 const DEFAULT_MAX_AGE = 3600;
 const INDEX_NAME = 'sitemap.xml';
@@ -93,7 +100,17 @@ function sectionFor(name: string, given: Given): Section {
   };
 }
 
+const typeOf = (value: unknown): string =>
+  value === null || value === undefined
+    ? String(value)
+    : `the type ${typeof value}`;
+
 export function defineSitemap(options: SiteOptions): Site {
+  if (typeof Object(options).sitemaps !== 'object' || !options.sitemaps) {
+    throw usageError(
+      'defineSitemap() needs an object with hostname and sitemaps'
+    );
+  }
   const { base, submissionOf } = locate(options);
   const root = new URL(base).pathname;
   const siteMaxAge = checkMaxAge('maxAge', options.maxAge ?? DEFAULT_MAX_AGE);
@@ -138,9 +155,21 @@ export function defineSitemap(options: SiteOptions): Site {
         continue;
       }
       const seen = new Set<string>();
-      const { items, stop } = stoppable(await section.keys());
+      const keys: unknown = await section.keys();
+      if (!isList(keys)) {
+        throw usageError(
+          `keys of the sitemap "${name}" must return a list, such as an array, and returned ${typeOf(keys)}`
+        );
+      }
+      const { items, stop } = stoppable(keys);
       hold(stop);
-      for await (const { key, lastmod } of items) {
+      for await (const item of items) {
+        if (typeof item !== 'object' || item === null) {
+          throw usageError(
+            `keys of the sitemap "${name}" must give objects such as { key: '2026-12' }, and gave ${typeOf(item)}`
+          );
+        }
+        const { key, lastmod } = item as SitemapKey;
         if (typeof key !== 'string' || !NAME.test(key)) {
           throw new TypeError(
             `A key of the sitemap "${name}" must have 1 to 100 of the characters A-Z a-z 0-9 _ -, and "${String(key)}" doesn't`
@@ -192,7 +221,12 @@ export function defineSitemap(options: SiteOptions): Site {
       const found = await entries(key);
       if (found === undefined || found === null) {
         if (keys) return;
-        throw new TypeError(`The entries of ${name} must be a list`);
+        throw usageError(`The entries of ${name} must be a list`);
+      }
+      if (!isList(found)) {
+        throw usageError(
+          `The entries of ${name} must be a list, such as an array, and are ${typeOf(found)}`
+        );
       }
       const document = new Documents(
         SITEMAP,

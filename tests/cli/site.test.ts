@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  cpSync,
   existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -86,7 +88,7 @@ describe('commands for a site', () => {
         cwd: dir,
         input,
         encoding: 'utf8',
-        timeout: 30_000,
+        timeout: 10_000,
         env: envOf({ BOOKS }),
       }
     );
@@ -187,7 +189,7 @@ describe('commands for a site', () => {
         ],
         ['public/sitemap.xml\n', /-:1: .*is not a sitemap that build --part/],
         ['', /^sitemap: No job wrote a sitemap/],
-        ['sitemap-other.xml\n', /no sitemap with one of the names/],
+        ['sitemap-other.xml\n', /The site has no sitemap-other\.xml/],
       ] as const) {
         const { status, out, err } = run(['build', '--finish', '-o', 'p'], {
           input,
@@ -200,6 +202,46 @@ describe('commands for a site', () => {
       const { status, err } = run(['build', '--finish', '-o', 'p', 'nope']);
       assert.strictEqual(status, 2);
       assert.match(err, /^sitemap: nope: No such file/);
+    });
+
+    it('never lists fewer sitemaps than the parts printed', () => {
+      put(
+        'sitemap.config.ts',
+        SHOP.replace(
+          'pages: [',
+          "...(process.env.BOOKS === 'a' && { extra: ['/x'] }), pages: ["
+        )
+      );
+      const list = run(['build', '-o', 'p', '--part', '1/1']).out;
+      const more = run(['build', '-o', 'p', '--part', '1/1'], {
+        BOOKS: 'a',
+      }).out;
+      const finish = ['build', '--finish', '-o', 'p'];
+      assert.strictEqual(run(finish, { input: list }).status, 0);
+      const index = get('p/sitemap.xml');
+      const isNoFile =
+        /^sitemap: -:1: .* is not a sitemap that build --part printed/;
+      for (const [input, message] of [
+        // An unquoted shell variable, and lists joined without a line break
+        [list.replaceAll('\n', ' '), isNoFile],
+        [list.replaceAll('\n', ''), isNoFile],
+        ['sitemap-pages.xmlsitemap-books.a.xml\n', isNoFile],
+        [
+          'sitemap-pages.xmlsitemap-pages.xml\n',
+          /sitemap-pages\.xmlsitemap-pages\.xml/,
+        ],
+        // The config has no such sitemap now
+        [more, /^sitemap: The site has no sitemap-extra\.xml/],
+        [
+          'sitemap-pages.xml\nsitemap-books.xml\n',
+          /^sitemap: The site has no sitemap-books\.xml/,
+        ],
+      ] as const) {
+        const { status, out, err } = run(finish, { input });
+        assert.deepStrictEqual([status, out], [1, ''], input);
+        assert.match(err, message);
+        assert.strictEqual(get('p/sitemap.xml'), index, input);
+      }
     });
 
     it('names a bad page, and leaves the last build alone', () => {
@@ -226,16 +268,18 @@ describe('commands for a site', () => {
     it('keeps the output of the config out of the list', () => {
       put(
         'sitemap.config.ts',
-        `console.log('loading'); console.table([1]);\n${SHOP.replace("'/about'", "'/about', { url: '/x', priority: 7 }")}`
+        `import { log } from 'node:console';
+console.log('one'); console.table([1]); log('two'); process.stdout.write('three\\n');
+${SHOP.replace("'/about'", "'/about', { url: '/x', priority: 7 }")}`
       );
       const { status, out, err } = run(['build', '-o', 'p', '--part', '1/1']);
       assert.strictEqual(status, 0);
-      assert.ok(
-        out.split('\n').every((line) => /^(?:p.sitemap-.*xml)?$/.test(line)),
-        out
-      );
-      assert.match(err, /loading/);
-      assert.match(err, /priority/);
+      const lines = out.trimEnd().split('\n');
+      assert.strictEqual(lines.length, 4);
+      for (const line of lines) assert.match(line, /^p.sitemap-.*xml$/);
+      for (const text of [/one/, /two/, /three/, /priority/]) {
+        assert.match(err, text);
+      }
     });
 
     it('ends, also if the config leaves something open', () => {
@@ -246,6 +290,95 @@ describe('commands for a site', () => {
       for (const args of [['build', '-o', 'p'], ['serve']]) {
         assert.strictEqual(run(args).status, 2, args[0]);
       }
+    });
+
+    it('stops if the config waits forever', () => {
+      const never = 'new Promise(() => {})';
+      for (const content of [
+        site(`sitemaps: { pages: ['/'], news: () => ${never} }`),
+        `await ${never};\n`,
+      ]) {
+        put('sitemap.config.ts', content);
+        const { status, out, err } = run(['build', '-o', 'p']);
+        assert.deepStrictEqual([status, out], [2, ''], err);
+        assert.match(
+          err,
+          /^sitemap: sitemap\.config\.ts waits for something that never answers/
+        );
+
+        assert.ok(
+          !existsSync(join(dir, 'p')) ||
+            readdirSync(join(dir, 'p')).length === 0
+        );
+      }
+      assert.strictEqual(run(['serve']).status, 2);
+    });
+
+    it('stops at an error that nobody catches', () => {
+      for (const failure of [
+        "void Promise.reject(new Error('lost'));",
+        "setTimeout(() => { throw new Error('lost'); });",
+      ]) {
+        put(
+          'sitemap.config.ts',
+          site(
+            `sitemaps: { a: ['/'], b: async () => { ${failure} await new Promise((done) => setTimeout(done, 500)); return ['/b']; } }`
+          )
+        );
+        const { status, out, err } = run(['build', '-o', 'p']);
+        assert.deepStrictEqual([status, out], [2, ''], err);
+        assert.match(err, /^sitemap: Error: lost[\s\S]*sitemap\.config\.ts:2/);
+        assert.deepStrictEqual(readdirSync(join(dir, 'p')), []);
+      }
+    });
+
+    it('names the callback that returns something else than a list', () => {
+      const keyed = (keys: string): string =>
+        site(
+          `sitemaps: { books: { keys: ${keys} as any, entries: () => ['/'] } }`
+        );
+      for (const [content, message] of [
+        [
+          keyed('(async () => {})'),
+          /^sitemap: keys of the sitemap "books" must return a list/,
+        ],
+        [
+          keyed('(() => ({ rows: [] }))'),
+          /^sitemap: keys of the sitemap "books" must return a list/,
+        ],
+        [
+          keyed('(() => [null])'),
+          /^sitemap: keys of the sitemap "books" must .*null/,
+        ],
+        [
+          site('sitemaps: { books: (() => ({ rows: [] })) as any }'),
+          /^sitemap: The entries of sitemap-books\.xml must be a list/,
+        ],
+        [
+          `${HEAD}export default (defineSitemap as any)();\n`,
+          /^sitemap: defineSitemap\(\) needs/,
+        ],
+      ] as const) {
+        put('sitemap.config.ts', content);
+        const { status, err } = run(['build', '-o', 'p']);
+        assert.strictEqual(status, 2, err);
+        assert.match(err, message);
+        assert.strictEqual(err.split('\n').length, 2, err);
+      }
+    });
+
+    it('explains the errors of another copy of this package', () => {
+      // As with a global command and a package of the project
+      const copy = join(dir, 'node_modules/sitemap');
+      cpSync(dist, join(copy, 'dist'), { recursive: true });
+      cpSync(join(dist, '../package.json'), join(copy, 'package.json'));
+      put(
+        'sitemap.config.ts',
+        "import { defineSitemap } from 'sitemap/site';\nexport default defineSitemap({ hostname: 'https://example.com', sitemaps: { pages: ['nope'] } });\n"
+      );
+      const { status, err } = run(['build', '-o', 'p']);
+      assert.strictEqual(status, 1);
+      assert.match(err, /^sitemap: nope: url must be .*\n$/);
     });
 
     it('says what is wrong with a config', () => {
@@ -295,9 +428,31 @@ describe('commands for a site', () => {
           /^sitemap: sitemap\.config\.ts is a module, but .*"module", or .*\.mts.*\n$/
         );
       }
+      if (process.platform !== 'win32') {
+        symlinkSync(join(dir, 'sitemap.config.ts'), join(dir, 'link.ts'));
+        const { err } = run(['build', '-o', 'p', '-c', 'link.ts']);
+        assert.match(err, /^sitemap: link\.ts is a module, but/);
+      }
+      put('x.cts', SHOP);
+      const { err } = run(['build', '-o', 'p', '-c', 'x.cts']);
+      assert.match(
+        err,
+        /^sitemap: x\.cts is a module, but \.cts means CommonJS/
+      );
+      assert.doesNotMatch(err, /package\.json/);
       put('sitemap.config.mts', SHOP);
       const other = run(['build', '-o', 'p', '-c', 'sitemap.config.mts']);
       assert.deepStrictEqual([other.status, other.err], [0, '']);
+    });
+
+    it('takes a config that TypeScript compiled to CommonJS', () => {
+      put(
+        'x.cjs',
+        `Object.defineProperty(exports, '__esModule', { value: true });
+exports.default = require(${JSON.stringify(join(dist, 'lib/site/index.js'))}).defineSitemap({ hostname: '${hostname}', sitemaps: { a: ['/'] } });\n`
+      );
+      const { status, err } = run(['build', '-o', 'p', '-c', 'x.cjs']);
+      assert.deepStrictEqual([status, err], [0, '']);
     });
 
     it('shows where an entries function failed, and why', () => {
@@ -357,6 +512,21 @@ describe('commands for a site', () => {
       const address = await start();
       assert.match(address, /:\d+\/maps\/sitemap\.xml$/);
       assert.strictEqual((await fetch(address)).status, 200);
+    });
+
+    it('says that the port is not allowed', (t) => {
+      put('sitemap.config.ts', SHOP);
+      const { status, err } = run(['serve', '-p', '1']);
+      // Windows and some containers allow it, and then the test stops the server
+      if (status === null) {
+        t.skip('This computer allows port 1');
+        return;
+      }
+      assert.strictEqual(status, 2);
+      assert.match(
+        err,
+        /^sitemap: Port 1 is not allowed\. For another, use --port\n$/
+      );
     });
 
     it('says that the port is taken', async () => {

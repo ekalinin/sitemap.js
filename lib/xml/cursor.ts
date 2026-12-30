@@ -4,7 +4,7 @@ type Items<T> = Iterable<T> | AsyncIterable<T>;
 /** A list, or a function that gets one. */
 export type List<T> = Items<T> | (() => Items<T> | Promise<Items<T>>);
 
-const isList = (value: unknown): value is Items<unknown> =>
+export const isList = (value: unknown): value is Items<unknown> =>
   typeof value === 'object' &&
   value !== null &&
   (Symbol.asyncIterator in value || Symbol.iterator in value);

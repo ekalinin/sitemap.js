@@ -61,7 +61,7 @@ export function writeSitemap(
 export function writeSite(site: Site, options: Target & { part?: Part; signal?: AbortSignal }): Promise<WrittenSitemap>;
 /**
  * Writes the index after parallel jobs. It lists only the files that the jobs wrote, so it can't list a missing one.
- * A sitemap that no job wrote waits for the next run. Fails if `files` is empty.
+ * A sitemap that no job wrote waits for the next run. Fails if `files` is empty, or has a sitemap that the site lacks.
  */
 export function writeSiteIndex(
   site: Site,
