@@ -191,7 +191,10 @@ Reading a sitemap and writing it back loses the fields that are gone. The reader
 
 ## CLI
 
-In v11, the old flags work as before and print a note to standard error. If a script fails when anything is on standard error, change the flags first.
+In v11, the old flags work as before and print a note to standard error. Change the flags first in these scripts:
+
+- **A script that fails** when anything is on standard error.
+- **A script that sends standard error to the same file,** as `sitemap --gzip urls.txt > sitemap.xml.gz 2>&1` does. The note ends up in the file, and the file can't be read. Leave out `2>&1`.
 
 | Old flags | New command |
 | --- | --- |

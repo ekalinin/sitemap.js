@@ -10,6 +10,19 @@
   2027-04-30](https://github.com/nodejs/Release#release-schedule).
 - `@types/node` 22 no longer satisfies the dependency range. Use 24 or 26.
 
+#### The parsers match elements by namespace
+
+- `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
+  in a namespace that they don't recognize, and report it as an unhandled tag,
+  such as `{unrecognized}x:loc`.
+  They used to match it by its name or prefix.
+- **A sitemap with `xmlns="https://www.sitemaps.org/schemas/sitemap/0.9"` parses
+  to an empty list.** The namespace starts with `http://`, not `https://`. At the
+  default level, you get warnings and no error. Any other wrong namespace URI has
+  the same effect. A sitemap that declares no namespace parses as before.
+- `sitemap --prepend` exits with code 1 if it can't read any URL from the
+  existing file, such as one with a wrong namespace URI or a sitemap index.
+
 #### A file with the name of a command needs a path
 
 `sitemap read` runs the new command `read`. To read a file with the name
@@ -38,7 +51,9 @@
 - The parser streams no longer have a `saxStream` property. sax 2 removed the
   Node.js stream it exposed.
 - Documents passed as bytes are decoded with the encoding that their XML
-  declaration names, such as ISO-8859-1. They used to be rejected.
+  declaration names, such as ISO-8859-1. They used to be rejected. If the
+  declaration is wrong, such as `ISO-8859-1` on a file that is UTF-8, the text is
+  garbled and there is no error: `café` becomes `cafÃ©`.
 - `@types/sax` is no longer a dependency, because sax 2 includes its own types.
 
 #### `SitemapAndIndexStream` rejects limits that are not integers
@@ -86,17 +101,6 @@
 - `writeSitemap` and `serveSitemap` do the same for the size of their index,
   according to their `level` and `logger`. `simpleSitemapAndIndex` and
   `sitemap --index` log the warnings.
-
-#### The parsers match elements by namespace
-
-- `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
-  in a namespace that they don't recognize, and report it as an unhandled tag,
-  such as `{unrecognized}x:loc`.
-  They used to match it by its name or prefix. A sitemap with a wrong namespace
-  URI, such as one that starts with `https://` instead of `http://`, loses those
-  entries. A sitemap that declares no namespace parses as before.
-- `sitemap --prepend` exits with code 1 if it can't read any URL from the
-  existing file, such as one with a wrong namespace URI or a sitemap index.
 
 #### The validator, the normalizer, the writer and the parsers follow the same field rules
 
@@ -172,6 +176,24 @@
 - An empty value, a value that isn't a string, and a null byte still throw
   `InvalidPathError`. `validatePath()` and `publicBasePath` work as before.
 
+#### Types of input fields are wider
+
+These types accept more than before. That can stop TypeScript code that reads
+them, or calls the function itself, from compiling. The code still runs.
+
+- `SitemapItemLoose['changefreq']` is `EnumChangefreq` or a string such as
+  `'daily'`.
+- `VideoItemLoose['player_loc:allow_embed']` is `EnumYesNo` or a boolean.
+- `getSitemapStream` in the options of `SitemapAndIndexStream` returns a tuple or
+  a `Promise` for one, and the last item is a `Writable` and not a `WriteStream`.
+
+#### A video without a title or description no longer stops the stream
+
+- If `title` or `description` is `undefined`, `SitemapStream` writes an empty tag
+  and logs an `InvalidVideoFormat` warning, as it does for an empty string. It
+  used to fail with a `TypeError`. To stop on such a video, use
+  `ErrorLevel.THROW`.
+
 ### Deprecations
 
 - Everything that you import from `sitemap` still works, and v12 removes it. Each
@@ -179,8 +201,9 @@
   it through. Lint rules such as `@typescript-eslint/no-deprecated` report it. The
   [migration guide](docs/migrating.md) lists every name, option and field.
 - The CLI flags of v10, such as `--parse`, still work. They print a note to
-  standard error that names the new command. `sitemap --help` lists the commands
-  in place of the flags.
+  standard error that names the new command. If a script sends standard error to
+  the same file, as `> sitemap.xml.gz 2>&1` does, the note ends up in the sitemap
+  and breaks it. `sitemap --help` lists the commands in place of the flags.
 
 ### Features
 
@@ -259,9 +282,10 @@
   one is needed. If the entries fail partway, existing files stay unchanged. The
   stream classes and `simpleSitemapAndIndex` work as before.
 - `SitemapItemLoose` accepts `changefreq` as a string, such as `'daily'`, as
-  well as an `EnumChangefreq` member (#379). TypeScript still rejects a value
-  that the sitemap schema doesn't define. `SitemapItem`, which `parseSitemap`
-  returns, still uses the enum.
+  well as an `EnumChangefreq` member (#379). Code that reads the field may need a
+  change, as [Types of input fields are wider](#types-of-input-fields-are-wider)
+  explains. TypeScript still rejects a value that the sitemap schema doesn't
+  define. `SitemapItem`, which `parseSitemap` returns, still uses the enum.
 - `renderSitemap`, `writeSitemap` and `serveSitemap` log a warning for each
   sitemap that has more than 1,000 entries with `news`, the most that Google
   allows (#587). To split a news sitemap at that size, pass `limit: 1000`.
@@ -285,6 +309,17 @@
 
 ### Performance
 
+These numbers compare with 10.0.0, on an Apple M5 Pro with Node.js 24.
+
+- Reading is 5 to 6 times as fast: 565 ms instead of 3,686 ms for a sitemap of
+  100,000 URLs. It uses more memory: 165 MB instead of 103 MB in that test. The
+  use levels off. For 60 sitemaps of 50,000 URLs, it peaked at 268 MB, and
+  10.0.0 at 219 MB.
+- Writing entries with images, videos or links takes 17% less time. Writing plain
+  URLs takes 2 to 3% longer.
+- Splitting 100,000 URLs with `SitemapAndIndexStream` takes 6% longer, 207 ms
+  instead of 195 ms, because it now measures each entry to stay below 50 MB.
+- Importing the package takes about 2 ms longer.
 - `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
   instead of 868 ms for 100,000 URLs on an Apple M5 Pro. They now join the XML
   into chunks of about 64 KB before compressing it. The XML is the same.
@@ -316,11 +351,12 @@
 - `sitemap` exits with code 2 if you pass more than one input file. It used to
   read the first one, ignore the others and exit 0, even if they didn't exist.
 - `sitemap --parse` ends its last line with a newline, so `wc -l` and
-  `while read` no longer miss the last page. The output of `ObjectStreamToJSON`
-  is the same as before.
-- `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
-  output back (#573). With `--single-line-json`, an empty sitemap now prints
-  `[]` instead of `]` (#574).
+  `while read` no longer miss the last page. `ObjectStreamToJSON` still doesn't
+  end its last line.
+- `sitemap --parse`, `ObjectStreamToJSON` and `IndexObjectStreamToJSON` escape
+  U+2028 and U+2029, so the CLI can read its own output back (#573). For an empty
+  sitemap, `--single-line-json` and both streams with `lineSeparated: false` now
+  give `[]` instead of `]` (#574).
 - The CLI, `simpleSitemapAndIndex` and `lineSeparatedURLsToSitemapOptions` skip
   blank lines, trim whitespace and accept a byte-order mark. A line that starts
   with `[` or `"` is an error unless you set `isJSON`. `simpleSitemapAndIndex`
