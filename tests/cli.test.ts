@@ -42,14 +42,14 @@ describe('cli', () => {
     const { stdout } = await exec('node ./dist/cli.js --help', {
       encoding: 'utf8',
     });
-    assert.match(stdout, /--single-line-json[^\n]+one JSON array/);
+    assert.match(stdout, /^Usage: sitemap <command>/);
   });
 
   it('accepts -h as an alias for --help', async () => {
     const { stdout } = await exec('node ./dist/cli.js -h', {
       encoding: 'utf8',
     });
-    assert.ok(stdout.includes('--index-base-url'));
+    assert.match(stdout, /^Usage: sitemap <command>/);
   });
 
   it('exits with code 2 on an unknown option', async () => {
@@ -368,7 +368,10 @@ describe('cli', () => {
       await assert.rejects(
         exec(`node ./dist/cli.js ${args}`, { encoding: 'utf8' }),
         (err: { code: number; stdout: string; stderr: string }) => {
-          assert.match(err.stderr, /^ENOENT: .*no-such-file\.txt'\n$/);
+          assert.match(
+            err.stderr,
+            /^(?:note: --\w+ is deprecated\. .*\n)?ENOENT: .*no-such-file\.txt'\n$/
+          );
           assert.strictEqual(err.stdout, '');
           assert.strictEqual(err.code, code);
           return true;
@@ -678,7 +681,7 @@ describe('cli', () => {
         'set -o pipefail; node ./dist/cli.js --parse ./tests/mocks/perf-data.xml | head -c 10 > /dev/null',
         { encoding: 'utf8', shell: '/bin/bash' }
       );
-      assert.strictEqual(stderr, '');
+      assert.match(stderr, /^note: --parse is deprecated\. .*\n$/);
     }
   );
 

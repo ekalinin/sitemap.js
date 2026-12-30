@@ -32,13 +32,14 @@ async function* stepsOf(
 async function* entriesOf<T>(
   document: SitemapDocument,
   source: Source,
-  { onIssue, onLine, maxEntries = 0, signal }: ReadOptions
+  options: ReadOptions
 ): AsyncGenerator<T> {
+  const { onLine, maxEntries = 0, signal } = options;
   if (typeof maxEntries !== 'number' || !(maxEntries >= 0)) {
     throw new TypeError(`maxEntries must be a number, and is ${maxEntries}`);
   }
   signal?.throwIfAborted();
-  const report = reporter({ ...(onIssue && { onIssue }), skipInvalid: true });
+  const report = reporter({ ...options, skipInvalid: true });
 
   for await (const step of stepsOf(document, source)) {
     signal?.throwIfAborted();

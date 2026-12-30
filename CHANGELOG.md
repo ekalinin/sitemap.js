@@ -167,10 +167,20 @@
   as `v1..2` (#478). Each of these used to throw `InvalidPathError`.
 - **If your app passes untrusted input to `destinationDir`, validate it first.**
   The library no longer rejects absolute or `..` paths, so such input can now
-  write sitemap files to any folder that the process can write to. `api.md`
+  write sitemap files to any folder that the process can write to. `docs/api-v10.md`
   shows how to check a path against a base folder.
 - An empty value, a value that isn't a string, and a null byte still throw
   `InvalidPathError`. `validatePath()` and `publicBasePath` work as before.
+
+### Deprecations
+
+- Everything that you import from `sitemap` still works, and v12 removes it. Each
+  name has an `@deprecated` tag that names the replacement, so an editor strikes
+  it through. Lint rules such as `@typescript-eslint/no-deprecated` report it. The
+  [migration guide](docs/migrating.md) lists every name, option and field.
+- The CLI flags of v10, such as `--parse`, still work. They print a note to
+  standard error that names the new command. `sitemap --help` lists the commands
+  in place of the flags.
 
 ### Features
 
@@ -226,6 +236,9 @@
   a build between jobs, save what `build --part 2/8` prints, and give the lists
   of all jobs to `build --finish`. In a package with `"type": "commonjs"`, which
   `npm init` sets, name the file `sitemap.config.mts` and pass `--config`.
+- `sitemap/xml`, `sitemap/files` and `sitemap/site` throw a `TypeError` for an
+  option of v10, such as `sitemapHostname`, and name the replacement. In plain
+  JavaScript, it would otherwise be ignored.
 - Bundlers leave out the parts of the package that you don't import.
 - `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
   host than the pages, such as a CDN (#615). It applies to the URLs in the

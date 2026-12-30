@@ -1,4 +1,5 @@
 import type { Part, Site } from '../site/types.js';
+import { refuseOldOptions } from '../xml/old-options.js';
 import { stoppable } from '../xml/source.js';
 import { writeFiles } from './run.js';
 import type { Files } from './target.js';
@@ -66,6 +67,7 @@ export async function writeSite(
   site: Site,
   { part, signal, ...target }: Target & { part?: Part; signal?: AbortSignal }
 ): Promise<WrittenSitemap> {
+  refuseOldOptions(target, 'defineSitemap()');
   const pages = new Counter('<url>');
   let stop = (): void => undefined;
   const work = async (to: Files): Promise<void> => {
@@ -113,6 +115,7 @@ export async function writeSiteIndex(
     signal?: AbortSignal;
   }
 ): Promise<WrittenFiles> {
+  refuseOldOptions(target, 'defineSitemap()');
   if (typeof written === 'string') {
     throw new TypeError('files must be a list, not a string');
   }

@@ -1,4 +1,5 @@
 // Adds URLs to a set of sitemaps and their index. Of the existing sitemaps, it rewrites only the last one
+// From v11.1, sitemap/live does this. Until then, this example uses the functions of v10
 //   node add-urls.js <folder> <file with one new URL per line> [URLs per sitemap]
 import {
   createReadStream,
@@ -28,7 +29,7 @@ const urlOf = (number) => new URL(nameOf(number), hostname).href;
 const [dir, newUrls] = process.argv.slice(2);
 const limit = Number(process.argv[4] ?? 45000);
 
-// ErrorLevel.THROW stops the run for most content that the parser can't read. The README lists what it drops
+// ErrorLevel.THROW stops the run for most content that the parser can't read. docs/api-v10.md lists what it drops
 const parse = (name, Parser) =>
   compose(
     createReadStream(join(dir, name)),

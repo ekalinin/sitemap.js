@@ -745,8 +745,70 @@ describe('commands', () => {
     const old = run(['urls.txt']);
     assert.strictEqual(old.status, 0);
     assert.strictEqual(run([], `${site}/a\n`).out, old.out);
-    assert.match(run(['--help']).out, /--index-base-url/);
     put('read', `${site}/a\n`);
     assert.strictEqual(run(['./read']).out, old.out);
+    assert.strictEqual(old.err, '');
+  });
+
+  it('prints the help of all commands', () => {
+    for (const args of [['--help'], ['-h'], ['--parse', '--help']]) {
+      const { status, out, err } = run(args);
+      assert.deepStrictEqual({ status, err }, { status: 0, err: '' });
+      assert.match(out, /^Usage: sitemap <command>/);
+    }
+  });
+
+  it('refuses a bad flag and prints the version as v10 does, also with --help', () => {
+    for (const bad of [['--bogus', '--help'], ['--help=1'], ['--limit']]) {
+      const { status, out, err } = run(bad);
+      assert.deepStrictEqual({ status, out }, { status: 2, out: '' });
+      assert.doesNotMatch(err, /^note: /m);
+    }
+    assert.match(run(['--version', '--help']).out, /^\d+\.\d+\.\d+\S*\n$/);
+  });
+
+  it('names the new command for each v10 flag, once and on standard error', () => {
+    put('old.xml', xml(`${site}/old`));
+    put('urls.txt', `${site}/new\n`);
+    const indexed = ['--index', '--index-base-url', `${site}/`, 'urls.txt'];
+    const split = 'sitemap split FILE -H SITE --base URL -o FOLDER';
+    const array = ['--single-line-json', '--parse', 'old.xml'];
+    const prepended = ['--prepend=old.xml', 'urls.txt'];
+    for (const [args, flag, command] of [
+      [['--parse', 'old.xml'], '--parse', 'sitemap read FILE'],
+      [array, '--parse', 'sitemap read FILE | jq -sc .'],
+      [[...array, '--gzip'], '--parse', 'sitemap read FILE | jq -sc . | gzip'],
+      [['--validate', 'old.xml'], '--validate', 'sitemap check FILE'],
+      [indexed, '--index', split],
+      [
+        [...indexed, '--limit', '5', '--gzip'],
+        '--index',
+        `${split} --limit N --gzip`,
+      ],
+      [prepended, '--prepend', 'sitemap write OLD NEW'],
+      [[...prepended, '--gzip'], '--prepend', 'sitemap write OLD NEW --gzip'],
+      [['--gzip', 'urls.txt'], '--gzip', 'sitemap write FILE --gzip'],
+      // v10 ignores these two here
+      [
+        ['--single-line-json', '--validate', 'old.xml'],
+        '--validate',
+        'sitemap check FILE',
+      ],
+      [['--limit', '5', 'urls.txt'], '--limit', 'sitemap write FILE'],
+    ] as const) {
+      const { err } = run([...args]);
+      const notes = err.split('\n').filter((line) => /^note: /.test(line));
+      assert.deepStrictEqual(notes, [
+        `note: ${flag} is deprecated. Use: ${command}`,
+      ]);
+    }
+  });
+
+  it('keeps notes out of the output, and gives none for a file or a version', () => {
+    put('--parse', `${site}/a\n`);
+    assert.strictEqual(run(['--', '--parse']).err, '');
+    assert.strictEqual(run(['--version']).err, '');
+    put('old.xml', xml(`${site}/old`));
+    assert.doesNotMatch(run(['--parse', 'old.xml']).out, /note/);
   });
 });

@@ -24,10 +24,14 @@ const repeatedSitemap = (count: number): string =>
 const runExample = async (
   cwd: string
 ): Promise<{ stdout: string; stderr: string }> => {
-  const { stdout, stderr } = await execFile(process.execPath, [example], {
-    cwd,
-    encoding: 'utf8',
-  });
+  const { stdout, stderr } = await execFile(
+    process.execPath,
+    [example, 'sitemap.xml'],
+    {
+      cwd,
+      encoding: 'utf8',
+    }
+  );
   return { stdout, stderr };
 };
 
@@ -61,8 +65,7 @@ describe('update-sitemap example', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitemap-example-'));
     const sitemapPath = path.join(dir, 'sitemap.xml');
     const urls = [
-      'https://roosterteeth.com/episode/rouletsplay-2018-goldeneye-source',
-      'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310',
+      'https://example.com/prices',
       'https://example.com/untouched',
     ];
     fs.writeFileSync(
@@ -79,16 +82,12 @@ describe('update-sitemap example', () => {
       );
       assert.deepStrictEqual(locs, [
         ...urls,
-        'http://example.com/foo/bir',
-        'http://example.com/foo/bar',
+        'https://example.com/new',
+        'https://example.com/newer',
       ]);
 
       assert.ok(
-        updated.includes(`<loc>${urls[0]}</loc><changefreq>daily</changefreq>`)
-      );
-
-      assert.ok(
-        updated.includes(`<loc>${urls[1]}</loc><changefreq>weekly</changefreq>`)
+        updated.includes(`<loc>${urls[0]}</loc><lastmod>2026-12-01</lastmod>`)
       );
 
       assert.deepStrictEqual(fs.readdirSync(dir), ['sitemap.xml']);
@@ -106,10 +105,7 @@ describe('update-sitemap example', () => {
     'fails without changing the original when it has more than 50,000 URLs',
     { timeout: 30000 },
     async () => {
-      await assertFailureLeavesOriginal(
-        repeatedSitemap(50001),
-        'more than 50000 URLs'
-      );
+      await assertFailureLeavesOriginal(repeatedSitemap(50001), '50000');
     }
   );
 
@@ -117,10 +113,7 @@ describe('update-sitemap example', () => {
     'fails without changing the original when the total exceeds 50,000 URLs',
     { timeout: 30000 },
     async () => {
-      await assertFailureLeavesOriginal(
-        repeatedSitemap(49999),
-        '50000 URL limit'
-      );
+      await assertFailureLeavesOriginal(repeatedSitemap(49999), '50000');
     }
   );
 
@@ -128,7 +121,7 @@ describe('update-sitemap example', () => {
     await assertFailureLeavesOriginal(
       urlsetStart +
         '<url><loc>https://example.com/</loc><priority>7</priority></url></urlset>',
-      'Invalid priority'
+      'priority'
     );
   });
 

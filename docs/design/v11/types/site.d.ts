@@ -97,8 +97,8 @@ export function defineSitemap(options: SiteOptions): Site;
 
 /** The parts of Node's request and response that a handler uses, so that this file needs no Node.js types. */
 export interface NodeRequest {
-  method?: string;
-  url?: string;
+  method?: string | undefined;
+  url?: string | undefined;
   headers: Readonly<Record<string, string | string[] | undefined>>;
 }
 export interface NodeResponse {

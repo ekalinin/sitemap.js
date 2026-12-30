@@ -69,4 +69,4 @@ The Basis column says how I know:
 | C24 | Other teams own services | Partly | `byId()` needs no new column, and freshness needs no purge. Serving from another host still needs somebody to edit `robots.txt` | Designed |
 | C25 | Dependency reviews | Met | It needs the same two dependencies as v10 | Designed |
 | C26 | Older Node.js and module formats | Not met | It needs Node.js 24 and ES modules. Node.js 22 loses support on 2027-04-30. Teams that can't move stay on v10 | Designed |
-| C27 | Breaking upgrades | Partly | v11 only adds, in new entry points. v12 needs a new import for everyone and changes [some output](breaking-changes.md) | Typechecked |
+| C27 | Breaking upgrades | Partly | v11 only adds, in new entry points. v12 needs a new import for everyone and changes [some output](../../migrating.md) | Typechecked |
