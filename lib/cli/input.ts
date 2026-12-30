@@ -33,7 +33,7 @@ const ENDS: Record<string, string> = {
 const LONGEST_MARK = '<![CDATA['.length;
 const IS_XML = /^(?:\u00EF\u00BB\u00BF)?\s*</;
 
-async function* bytesOfFile(file: string): AsyncGenerator<Uint8Array> {
+export async function* bytesOfFile(file: string): AsyncGenerator<Uint8Array> {
   if (file === '-' && process.stdin.isTTY) {
     say('Reading from the keyboard. Press Ctrl+D to finish');
   }

@@ -1,5 +1,6 @@
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import { LIMITS } from '../constants.js';
+import type { Part } from '../site/types.js';
 
 /** What a command line asks for. `-` is standard input, and there is always a file. */
 export type Command =
@@ -28,12 +29,20 @@ export type Command =
       base: string | undefined;
       limit: number | undefined;
       gzip: boolean;
-    };
+    }
+  | { run: 'build'; config: string; out: string; part: Part | undefined }
+  /** `build --finish`. The files hold what the parts printed. */
+  | { run: 'finish'; config: string; out: string; files: string[] }
+  | { run: 'serve'; config: string; port: number };
 
 const text = { type: 'string' } as const;
 const flag = { type: 'boolean' } as const;
 const hostname = { ...text, short: 'H' } as const;
 const out = { ...text, short: 'o' } as const;
+const config = { ...text, short: 'c' } as const;
+const DEFAULT_CONFIG = 'sitemap.config.ts';
+const DEFAULT_PORT = 3000;
+const MAX_PORT = 65_535;
 
 /** The parser and the help both come from this table. */
 const COMMANDS = {
@@ -67,6 +76,18 @@ const COMMANDS = {
     use: '[file...]',
     options: { hostname, out, base: text, limit: text, gzip: flag },
     example: 'sitemap split books.txt -H https://example.com -o public',
+  },
+  build: {
+    does: `Write the sitemaps that ${DEFAULT_CONFIG} describes`,
+    use: '',
+    options: { config, out, part: text, finish: flag },
+    example: 'sitemap build -o public',
+  },
+  serve: {
+    does: 'Serve them on this computer',
+    use: '',
+    options: { config, port: { ...text, short: 'p' } },
+    example: 'sitemap serve -p 8080',
   },
 } as const satisfies Record<
   string,
@@ -104,6 +125,16 @@ const OPTIONS: Record<string, readonly [value: string, does: string]> = {
     'Where the files will be served, if not at the root of the site',
   ],
   limit: ['N', 'URLs per sitemap. The default is 45,000'],
+  config: ['FILE', `The default is ${DEFAULT_CONFIG}`],
+  part: [
+    'N/M',
+    'Do a share of the work, and print the files. Save that for --finish',
+  ],
+  finish: [
+    '',
+    'Write the index of the files that the parts printed. Give those lists as files or standard input',
+  ],
+  port: ['N', `The default is ${DEFAULT_PORT}`],
 };
 
 const FIELDS: readonly string[] = [
@@ -125,6 +156,11 @@ export class UsageError extends Error {
   }
 }
 
+function isPart(value: string): value is Part {
+  const [, job, jobs] = (/^(\d+)\/(\d+)$/.exec(value) ?? []).map(Number);
+  return job > 0 && job <= jobs;
+}
+
 export const isCommand = (name: string | undefined): name is Name =>
   name !== undefined && Object.hasOwn(COMMANDS, name);
 
@@ -137,7 +173,7 @@ export function helpFor(name: Name): string {
     }
   );
   const list = rows.length > 0 ? `${rows.join('')}\n` : '';
-  return `Usage: sitemap ${name}${list && ' [options]'} ${use}\n\n${does}.\n\n${list}  ${example}\n`;
+  return `Usage: sitemap ${name}${list && ' [options]'}${use && ` ${use}`}\n\n${does}.\n\n${list}  ${example}\n`;
 }
 
 export function parseCommand(name: Name, args: readonly string[]): Command {
@@ -164,6 +200,25 @@ export function parseCommand(name: Name, args: readonly string[]): Command {
   };
   const need = (option: string): string =>
     get(option) ?? fail(`${name} needs --${option}`);
+  const whole = (
+    option: string,
+    min: number,
+    max: number
+  ): number | undefined => {
+    const value = get(option);
+    if (value === undefined) return undefined;
+    const isInRange =
+      /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max;
+    return isInRange
+      ? Number(value)
+      : fail(`--${option} must be a whole number from ${min} to ${max}`);
+  };
+  const noFiles = (): void => {
+    if (positionals.length === 0) return;
+    fail(
+      `${name} takes no file. For another config, use --config ${positionals[0]}`
+    );
+  };
   if (positionals.filter((file) => file === '-').length > 1) {
     fail('Standard input can be read only once');
   }
@@ -200,22 +255,39 @@ export function parseCommand(name: Name, args: readonly string[]): Command {
         ? { run: name, from, to }
         : fail(`diff takes two files, and got ${positionals.length}`);
     }
-    case 'split': {
-      const limit = get('limit');
-      const max = LIMITS.MAX_SITEMAP_ITEM_LIMIT;
-      const isWhole = limit === undefined || /^\d+$/.test(limit);
-      if (!isWhole || Number(limit) < 1 || Number(limit) > max) {
-        fail(`--limit must be a whole number from 1 to ${max}`);
-      }
+    case 'split':
       return {
         run: name,
         files,
         hostname: need('hostname'),
         out: need('out'),
         base: get('base'),
-        limit: limit === undefined ? undefined : Number(limit),
+        limit: whole('limit', 1, LIMITS.MAX_SITEMAP_ITEM_LIMIT),
         gzip,
       };
+    case 'build': {
+      const to = { config: get('config') ?? DEFAULT_CONFIG, out: need('out') };
+      const part = get('part');
+      if (values.finish === true) {
+        if (part !== undefined) {
+          fail(
+            'Use --part for a share of the work, and --finish after all of them, not both at once'
+          );
+        }
+        return { run: 'finish', ...to, files };
+      }
+      noFiles();
+      if (part !== undefined && !isPart(part)) {
+        fail(`--part must look like 2/8, and is "${part}"`);
+      }
+      return { run: name, ...to, part: part as Part | undefined };
     }
+    case 'serve':
+      noFiles();
+      return {
+        run: name,
+        config: get('config') ?? DEFAULT_CONFIG,
+        port: whole('port', 0, MAX_PORT) ?? DEFAULT_PORT,
+      };
   }
 }

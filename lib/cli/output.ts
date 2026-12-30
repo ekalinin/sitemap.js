@@ -11,6 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import type { Submission } from '../xml/types.js';
 
 /** A file, `-` or a web address, and a line in it. */
 export interface Place {
@@ -52,8 +53,44 @@ export const say = (line: string): void => {
   process.stderr.write(`${line}\n`);
 };
 
+let write: typeof process.stdout.write | undefined;
+
 export async function print(data: string | Uint8Array): Promise<void> {
-  if (!process.stdout.write(data)) await once(process.stdout, 'drain');
+  const isRoom = write ? write(data) : process.stdout.write(data);
+  if (!isRoom) await once(process.stdout, 'drain');
+}
+
+/** Sends what others write to standard output, such as a config, to standard error. `print()` still writes there. */
+export function keepOutput(): void {
+  const { stdout, stderr } = process;
+  write ??= stdout.write.bind(stdout);
+  stdout.write = stderr.write.bind(stderr);
+}
+
+/** Ends the command once everything is printed, also if something else still runs. */
+export async function leave(): Promise<never> {
+  const { stdout, stderr } = process;
+  for (const flush of [
+    write ?? stdout.write.bind(stdout),
+    stderr.write.bind(stderr),
+  ]) {
+    await new Promise<void>((resolve) => flush('', () => resolve()));
+  }
+  process.exit();
+}
+
+/** Says what is left to do before a search engine accepts the sitemaps. */
+export function sayNextStep(
+  { needs, robotsTxt, url }: Submission,
+  robotsUrl: string
+): void {
+  if (needs === 'robots.txt') {
+    say(`To finish, add this line to ${robotsUrl}: ${robotsTxt}`);
+  } else if (needs === 'search-console') {
+    say(
+      `These sitemaps cover only pages under ${new URL('.', url).href}. For the rest of the site, submit ${url} in Search Console`
+    );
+  }
 }
 
 /** Replaces a file in one step, so that nobody reads half of it. Leaves it alone if it has the same content. */

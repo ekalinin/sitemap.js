@@ -522,6 +522,30 @@ describe('writeSite', () => {
 });
 
 describe('writeSiteIndex', () => {
+  it('fails if the site lacks a sitemap that a job wrote', async (t) => {
+    const dir = temporaryFolder(t);
+    const site = define({
+      a: ['/a'],
+      b: { keys: () => [], entries: () => [] },
+    });
+    await writeSite(site, { dir });
+    const before = await folder(dir);
+    for (const name of [
+      'sitemap-old.xml',
+      'sitemap-b.xml',
+      'sitemap-a.k.xml',
+    ]) {
+      await assert.rejects(
+        writeSiteIndex(site, { dir, files: ['sitemap-a.xml', name] }),
+        { name: 'TypeError', message: new RegExp(`The site has no ${name}`) }
+      );
+      assert.deepStrictEqual(await folder(dir), before);
+    }
+    // The list of a whole build has the index too, and a repeated part repeats its files
+    const files = ['x/sitemap-a.xml', 'sitemap-a.xml', 'sitemap.xml'];
+    await writeSiteIndex(site, { dir, files });
+  });
+
   const parts: Part[] = ['1/3', '2/3', '3/3'];
 
   it('lists only the files that the jobs wrote, in any order', async (t) => {
@@ -608,7 +632,7 @@ describe('writeSiteIndex', () => {
     await assert.rejects(writeSiteIndex(site, { dir, files }), /No job wrote/);
     await assert.rejects(
       writeSiteIndex(site, { dir, files: ['public'] }),
-      /no sitemap with one of the names.* public/
+      /The site has no public,/
     );
 
     await assert.rejects(

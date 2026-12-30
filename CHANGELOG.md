@@ -13,7 +13,8 @@
 #### A file with the name of a command needs a path
 
 `sitemap read` runs the new command `read`. To read a file with the name
-`write`, `read`, `check`, `diff` or `split`, write `sitemap ./read`.
+`write`, `read`, `check`, `diff`, `split`, `build` or `serve`, write
+`sitemap ./read`.
 
 #### `SitemapStream` reports more than 50,000 URLs
 
@@ -219,6 +220,12 @@
   doesn't need `xmllint`. The exit status is 1 for a problem in the data and 2 if
   the command can't run. Every other command line works as before, apart from
   the breaking change above.
+- The commands `build` and `serve` take the site from `sitemap.config.ts`, whose
+  default export is what `defineSitemap` returns. `sitemap build -o public`
+  writes the files that `sitemap serve` answers with on `localhost`. To divide
+  a build between jobs, save what `build --part 2/8` prints, and give the lists
+  of all jobs to `build --finish`. In a package with `"type": "commonjs"`, which
+  `npm init` sets, name the file `sitemap.config.mts` and pass `--config`.
 - Bundlers leave out the parts of the package that you don't import.
 - `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
   host than the pages, such as a CDN (#615). It applies to the URLs in the

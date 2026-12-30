@@ -1,6 +1,8 @@
 import { LIMITS } from '../constants.js';
+import { isList } from '../xml/cursor.js';
 import { destroyable, stoppable } from '../xml/source.js';
 import type { Entries } from '../xml/types.js';
+import { usageError } from '../xml/usage-error.js';
 import type { Awaitable, IdGroup, KeyedSitemap, SitemapKey } from './types.js';
 
 /** 10,000 pages took 12.5 ms of CPU time in the Workers runtime on an Apple M5 Pro, and the free plan allows 10 ms. */
@@ -43,9 +45,14 @@ export function byId({
 
   const keys = (): AsyncGenerator<SitemapKey> =>
     destroyable(async function* (hold) {
-      const { items, stop } = stoppable(await groups(size));
+      const found: unknown = await groups(size);
+      if (!isList(found)) {
+        throw usageError('groups() must return a list, such as an array');
+      }
+      const { items, stop } = stoppable(found);
       hold(stop);
-      for await (const { n, lastmod } of items) {
+      for await (const item of items) {
+        const { n, lastmod } = Object(item) as IdGroup;
         if (!isGroup(n) || !Number.isInteger(n)) {
           throw new TypeError(
             `groups() must give n as a whole number, and gave the ${typeof n} ${String(n)}`
