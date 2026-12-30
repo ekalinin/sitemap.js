@@ -97,8 +97,8 @@ const VARIANTS = [
   },
   {
     name: 'rotation continues after the stream is destroyed',
-    find: 'if (!this.destroyed) {\n                this.startSitemap(',
-    replace: 'if (true) {\n                this.startSitemap(',
+    find: 'if (!this.destroyed) {\n                this[kStartSitemap](',
+    replace: 'if (true) {\n                this[kStartSitemap](',
     expect: ['stopped-stays-stopped'],
   },
   {

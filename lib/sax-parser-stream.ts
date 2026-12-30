@@ -11,6 +11,10 @@ import { LIMITS, PREFIX_BY_NAMESPACE_URI } from './constants.js';
 import { createCharDataBuffer } from './utils.js';
 import { resolveLogger } from './logger.js';
 
+// Keyed by symbols, so that a subclass can have a field with the same name.
+// `#private` members would do that too, but they fail behind a Proxy.
+const kSaxParser = Symbol('saxParser');
+
 export function resolveTagName(tag: QualifiedTag): string {
   const { name, uri, local } = tag;
   if (!uri) {
@@ -38,7 +42,7 @@ export abstract class SaxParserStream<T> extends Transform {
   errorCount: number;
   /** Number of entries emitted or dropped past `maxEntries` */
   entryCount: number;
-  private saxParser: SAXParser<true>;
+  private [kSaxParser]: SAXParser<true>;
   private maxEntries: number;
   private overflowMessage: (maxEntries: number) => string;
 
@@ -58,7 +62,7 @@ export abstract class SaxParserStream<T> extends Transform {
     this.logger = resolveLogger(this.level, opts.logger);
     // No onerror handler: in strict mode write() and close() then throw, which
     // _transform and _flush turn into a stream error.
-    this.saxParser = new SAXParser(true, {
+    this[kSaxParser] = new SAXParser(true, {
       xmlns: true,
       strictEntities: true,
       // No sax trim: it trims each text chunk separately, dropping whitespace
@@ -74,7 +78,7 @@ export abstract class SaxParserStream<T> extends Transform {
     });
     const openTags: string[] = [];
 
-    this.saxParser.onopentag = (tag): void => {
+    this[kSaxParser].onopentag = (tag): void => {
       const name = resolveTagName(tag);
       openTags.push(name);
       charData.openTag(name);
@@ -92,10 +96,10 @@ export abstract class SaxParserStream<T> extends Transform {
       }
       this.onOpenTag(tag, name);
     };
-    this.saxParser.ontext = charData.append;
-    this.saxParser.oncdata = charData.append;
+    this[kSaxParser].ontext = charData.append;
+    this[kSaxParser].oncdata = charData.append;
 
-    this.saxParser.onclosetag = (tag): void => {
+    this[kSaxParser].onclosetag = (tag): void => {
       charData.closeTag();
       this.onCloseTag(openTags.pop() ?? tag);
     };
@@ -134,7 +138,7 @@ export abstract class SaxParserStream<T> extends Transform {
     callback: TransformCallback
   ): void {
     try {
-      this.saxParser.write(data);
+      this[kSaxParser].write(data);
       process.nextTick(() =>
         callback(this.level === ErrorLevel.THROW ? this.error : null)
       );
@@ -149,7 +153,7 @@ export abstract class SaxParserStream<T> extends Transform {
       return;
     }
     try {
-      this.saxParser.close();
+      this[kSaxParser].close();
       callback();
     } catch (error) {
       callback(error as Error);

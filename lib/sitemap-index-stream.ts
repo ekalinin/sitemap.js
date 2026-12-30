@@ -36,6 +36,17 @@ import {
 } from './constants.js';
 import { validateLimit, validateURL, validateXSLUrl } from './validation.js';
 
+// Keyed by symbols, so that a subclass can have a field with the same name.
+// `#private` members would do that too, but they fail behind a Proxy.
+const kIndexedSitemaps = Symbol('indexedSitemaps');
+const kIndexBytes = Symbol('indexBytes');
+const kCountIndexEntry = Symbol('countIndexEntry');
+const kReportOverLimit = Symbol('reportOverLimit');
+const kSitemapCount = Symbol('sitemapCount');
+const kStartSitemap = Symbol('startSitemap');
+const kReportOversized = Symbol('reportOversized');
+const kWriteMeasured = Symbol('writeMeasured');
+
 export { IndexTagNames };
 
 const xmlDec = '<?xml version="1.0" encoding="UTF-8"?>';
@@ -113,8 +124,8 @@ export class SitemapIndexStream extends Transform {
   xslUrl?: string;
   logger: Logger;
   private hasHeadOutput: boolean;
-  private indexedSitemaps = 0;
-  private indexBytes = closetag.length;
+  private [kIndexedSitemaps] = 0;
+  private [kIndexBytes] = closetag.length;
 
   /**
    * `SitemapIndexStream` is a Transform stream that takes `IndexItem`s or sitemap URL strings and outputs a stream of sitemap index XML.
@@ -155,24 +166,24 @@ export class SitemapIndexStream extends Transform {
       stylesheet = stylesheetInclude(this.xslUrl);
     }
     const head = xmlDec + stylesheet + sitemapIndexTagStart;
-    this.indexBytes += Buffer.byteLength(head);
+    this[kIndexBytes] += Buffer.byteLength(head);
     this.push(head);
   }
 
-  private countIndexEntry(xml: string): void {
+  private [kCountIndexEntry](xml: string): void {
     const { MAX_SITEMAPS_PER_INDEX, MAX_SITEMAP_BYTES } = LIMITS;
-    if (this.indexedSitemaps === MAX_SITEMAPS_PER_INDEX) {
-      this.reportOverLimit(`${MAX_SITEMAPS_PER_INDEX} sitemaps`);
+    if (this[kIndexedSitemaps] === MAX_SITEMAPS_PER_INDEX) {
+      this[kReportOverLimit](`${MAX_SITEMAPS_PER_INDEX} sitemaps`);
     }
-    const bytes = this.indexBytes + Buffer.byteLength(xml);
-    if (this.indexBytes <= MAX_SITEMAP_BYTES && bytes > MAX_SITEMAP_BYTES) {
-      this.reportOverLimit(`${MAX_SITEMAP_BYTES} bytes`);
+    const bytes = this[kIndexBytes] + Buffer.byteLength(xml);
+    if (this[kIndexBytes] <= MAX_SITEMAP_BYTES && bytes > MAX_SITEMAP_BYTES) {
+      this[kReportOverLimit](`${MAX_SITEMAP_BYTES} bytes`);
     }
-    this.indexedSitemaps++;
-    this.indexBytes = bytes;
+    this[kIndexedSitemaps]++;
+    this[kIndexBytes] = bytes;
   }
 
-  private reportOverLimit(limit: string): void {
+  private [kReportOverLimit](limit: string): void {
     const message = `Sitemap index exceeds the limit of ${limit}`;
     if (this.level === ErrorLevel.THROW) {
       throw new RangeError(message);
@@ -242,7 +253,7 @@ export class SitemapIndexStream extends Transform {
         ...(lastmod ? [element(IndexTagNames.lastmod, lastmod)] : []),
         ctag(IndexTagNames.sitemap),
       ];
-      this.countIndexEntry(entry.join(''));
+      this[kCountIndexEntry](entry.join(''));
       entry.forEach((part) => this.push(part));
       callback();
     } catch (error) {
@@ -393,7 +404,7 @@ function measure(
  * before `finish` will be emitted. Failure to read the stream will result in hangs.
  */
 export class SitemapAndIndexStream extends SitemapIndexStream {
-  private sitemapCount: number;
+  private [kSitemapCount]: number;
   private getSitemapStream: getSitemapStreamFunc;
   private limit: number;
   private current?: OpenSitemap;
@@ -415,7 +426,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
    */
   constructor(opts: SitemapAndIndexStreamOptions) {
     super(opts);
-    this.sitemapCount = 0;
+    this[kSitemapCount] = 0;
     this.getSitemapStream = opts.getSitemapStream;
     this.limit = opts.limit ?? DEFAULT_SITEMAP_ITEM_LIMIT;
 
@@ -429,29 +440,29 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
   ): void {
     const { current } = this;
     if (!current) {
-      this.startSitemap(item, encoding, callback);
+      this[kStartSitemap](item, encoding, callback);
       return;
     }
     if (current.items < this.limit) {
       const entry = measure(current, item);
       if (current.bytes + entry.bytes <= LIMITS.MAX_SITEMAP_BYTES) {
-        this.writeMeasured(current, entry, callback);
+        this[kWriteMeasured](current, entry, callback);
         return;
       }
     }
     this.closeCurrentSitemap().then(() => {
       if (!this.destroyed) {
-        this.startSitemap(item, encoding, callback);
+        this[kStartSitemap](item, encoding, callback);
       }
     }, callback);
   }
 
-  private startSitemap(
+  private [kStartSitemap](
     item: SitemapItemLoose,
     encoding: string,
     callback: TransformCallback
   ): void {
-    const sitemapIndex = this.sitemapCount;
+    const sitemapIndex = this[kSitemapCount];
     const onError = (err: unknown): void => {
       if (!this.destroyed) {
         callback(
@@ -484,12 +495,12 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       try {
         next = this.createSitemap(tuple, encoding, sitemapIndex);
         entry = measure(next, item);
-        this.reportOversized(next.bytes + entry.bytes);
+        this[kReportOversized](next.bytes + entry.bytes);
       } catch (err) {
         callback(err as Error);
         return;
       }
-      this.writeMeasured(next, entry, callback);
+      this[kWriteMeasured](next, entry, callback);
     };
 
     if (!Array.isArray(result) && typeof result?.then === 'function') {
@@ -499,7 +510,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     }
   }
 
-  private reportOversized(bytes: number): void {
+  private [kReportOversized](bytes: number): void {
     if (bytes <= LIMITS.MAX_SITEMAP_BYTES) return;
     const message = `Sitemap entry produces a ${bytes}-byte sitemap, exceeding the ${LIMITS.MAX_SITEMAP_BYTES}-byte limit`;
     if (this.level === ErrorLevel.THROW) {
@@ -518,7 +529,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
     this.current = undefined;
   }
 
-  private writeMeasured(
+  private [kWriteMeasured](
     current: OpenSitemap,
     { chunk, bytes }: MeasuredEntry,
     callback: TransformCallback
@@ -602,7 +613,7 @@ export class SitemapAndIndexStream extends SitemapIndexStream {
       }
     });
     finishedBoth.catch((err: Error) => this.destroy(err));
-    this.sitemapCount++;
+    this[kSitemapCount]++;
     const rendersAhead = usesOwnEntryMethods(sitemap);
     const current = {
       sitemap,
