@@ -83,7 +83,7 @@ describe('writeSitemap', () => {
     );
   });
 
-  it('makes the files and addresses that v10 makes', async (t) => {
+  it('makes the files and addresses that v10 makes, without unused namespaces', async (t) => {
     for (const gzip of [false, true]) {
       for (const count of [2, 5]) {
         const dir = temporaryFolder(t);
@@ -101,9 +101,30 @@ describe('writeSitemap', () => {
         const text = (data?: Buffer): string =>
           String(gzip ? gunzipSync(data!) : data);
         for (const name of a.keys()) {
-          assert.strictEqual(text(a.get(name)), text(b.get(name)), name);
+          const without = text(b.get(name)).replace(/ xmlns:\w+="[^"]*"/g, '');
+          assert.strictEqual(text(a.get(name)), without, name);
         }
       }
+    }
+  });
+
+  it('counts the namespaces of late pages as part of maxBytes', async () => {
+    const { files, write } = bucket();
+    const maxBytes = 40_000;
+    const { count } = await writeSitemap({
+      hostname,
+      entries: Array.from({ length: 3000 }, (_, i) => ({
+        url: `/${i}`,
+        ...(i % 500 > 400 && { img: '/i.png' }),
+      })),
+      write,
+      maxBytes,
+    });
+    assert.strictEqual(count, 3000);
+    const sitemaps = [...files].filter(([name]) => name !== 'sitemap.xml');
+    assert.ok(sitemaps.some(([, xml]) => /<url xmlns:/.test(String(xml))));
+    for (const [name, xml] of sitemaps) {
+      assert.ok(xml.byteLength <= maxBytes, `${name} has ${xml.byteLength}`);
     }
   });
 

@@ -7,7 +7,12 @@ import {
 import { parseAddress, parseHostname } from './address.js';
 import { byteLength } from './bytes.js';
 import { Cursor, type List } from './cursor.js';
-import { escapeXml, writePage, writeRef } from './fields.js';
+import {
+  escapeXml,
+  writePage,
+  writeRef,
+  type NamespacePrefix,
+} from './fields.js';
 import { reporter } from './issues.js';
 import type {
   FormatOptions,
@@ -22,19 +27,16 @@ const CHUNK_LENGTH = 16_384;
 
 interface Kind {
   root: string;
-  namespaces: string;
   tag: string;
   write: typeof writePage;
 }
 export const SITEMAP: Kind = {
   root: 'urlset',
-  namespaces: NAMESPACE_PREFIXES.map((name) => ` ${NAMESPACES[name]}`).join(''),
   tag: 'url',
   write: writePage,
 };
 export const INDEX: Kind = {
   root: 'sitemapindex',
-  namespaces: '',
   tag: 'sitemap',
   write: writeRef,
 };
@@ -44,7 +46,7 @@ interface Rendered {
   url: string;
   xml: string;
   lastmod: string | undefined;
-  hasNews: boolean;
+  prefixes: readonly NamespacePrefix[];
 }
 
 export interface Output {
@@ -58,14 +60,23 @@ export interface Output {
   nothingIf?: { empty?: boolean; unusable?: boolean };
 }
 
-function start({ root, namespaces }: Kind, options: FormatOptions): string {
+/** Always in the same order, so that the same pages make the same file. */
+const declare = (prefixes: readonly NamespacePrefix[]): string =>
+  prefixes.length === 0
+    ? ''
+    : NAMESPACE_PREFIXES.filter((name) => prefixes.includes(name))
+        .map((name) => ` ${NAMESPACES[name]}`)
+        .join('');
+
+/** Up to where the root declares the namespaces of its entries. */
+function start({ root }: Kind, options: FormatOptions): string {
   let stylesheet = '';
   if (options.xslUrl !== undefined) {
     const url = parseAddress(options.xslUrl, options.hostname);
     if (typeof url !== 'string') throw new TypeError(`xslUrl ${url.problem}`);
     stylesheet = `<?xml-stylesheet type="text/xsl" href="${escapeXml(url)}"?>`;
   }
-  return `<?xml version="1.0" encoding="UTF-8"?>${stylesheet}<${root} xmlns="${SITEMAP_NAMESPACE_URI}"${namespaces}>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>${stylesheet}<${root} xmlns="${SITEMAP_NAMESPACE_URI}"`;
 }
 
 /** Turns one entry into XML at a time, or `undefined` for one that is left out. */
@@ -100,7 +111,7 @@ export function entryWriter(
       }
     }
 
-    const { xml, notes } = write(entry, hostname);
+    const { xml, notes, prefixes } = write(entry, hostname);
     for (const { effect, path, message } of notes) {
       tell(effect, path.slice(1), message);
     }
@@ -109,7 +120,7 @@ export function entryWriter(
       xml: `<${tag}><loc>${escapeXml(address)}</loc>${xml}</${tag}>`,
       // The first field in the table
       lastmod: /^<lastmod>([^<]*)/.exec(xml)?.[1],
-      hasNews: xml.includes('<news:news>'),
+      prefixes,
     };
   };
 }
@@ -163,7 +174,10 @@ export class Documents {
     return !this.isNothing;
   }
 
-  /** The next document as chunks. */
+  /**
+   * The next document as chunks. The root goes out with the first chunk, so it declares the namespaces that the
+   * entries in that chunk use. A later entry declares any other on its own element.
+   */
   async *chunks(): AsyncGenerator<string> {
     const {
       isSplit = false,
@@ -172,16 +186,22 @@ export class Documents {
       maxBytes = LIMITS.MAX_SITEMAP_BYTES,
     } = this.output;
     const tail = `</${this.kind.root}>`;
-    let text = this.head;
-    let bytes = byteLength(text) + tail.length;
+    const { head } = this;
+    let declared: readonly NamespacePrefix[] = [];
+    let isRootOut = false;
+    let text = '';
+    let bytes = byteLength(head) + '>'.length + tail.length;
     let entries = 0;
     let news = 0;
     let newest = -Infinity;
     this.lastmod = undefined;
 
     while (this.next !== undefined) {
-      const { url, xml, lastmod, hasNews } = this.next;
-      const size = byteLength(xml);
+      const { url, xml, lastmod, prefixes } = this.next;
+      const missing = prefixes.filter((name) => !declared.includes(name));
+      const declaration = declare(missing);
+      // ASCII, and as long on the root as on an entry
+      const size = byteLength(xml) + declaration.length;
       const isFull = entries === maxEntries || bytes + size > maxBytes;
       if (isFull && isSplit && entries > 0) break;
       if (isFull) {
@@ -193,7 +213,10 @@ export class Documents {
       }
       bytes += size;
       entries++;
-      if (hasNews && ++news === LIMITS.MAX_NEWS_PER_SITEMAP + 1) {
+      if (
+        prefixes.includes('news') &&
+        ++news === LIMITS.MAX_NEWS_PER_SITEMAP + 1
+      ) {
         this.report({
           effect: 'warning',
           path: 'news',
@@ -208,15 +231,22 @@ export class Documents {
           this.lastmod = lastmod;
         }
       }
-      text += xml;
+      if (isRootOut && declaration !== '') {
+        const opening = `<${this.kind.tag}`;
+        text += `${opening}${declaration}${xml.slice(opening.length)}`;
+      } else {
+        if (declaration !== '') declared = [...declared, ...missing];
+        text += xml;
+      }
       if (text.length >= CHUNK_LENGTH) {
-        yield text;
+        yield isRootOut ? text : `${head}${declare(declared)}>${text}`;
+        isRootOut = true;
         text = '';
       }
       const waiting = this.advance();
       if (waiting) await waiting;
     }
-    yield text + tail;
+    yield `${isRootOut ? '' : `${head}${declare(declared)}>`}${text}${tail}`;
   }
 
   /** Closes the source, as leaving a loop does. After an error, that error is the one to throw. */

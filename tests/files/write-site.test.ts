@@ -89,6 +89,21 @@ describe('writeSite', () => {
     assert.deepStrictEqual([...store.types], ['application/xml']);
   });
 
+  it('counts pages that declare a namespace themselves', async () => {
+    const { text, write } = bucket();
+    const { count } = await writeSite(
+      define({
+        a: range(5000).map((i) => ({
+          url: `/${i}`,
+          ...(i > 4000 && { img: '/i.png' }),
+        })),
+      }),
+      { write }
+    );
+    assert.match(text('sitemap-a.xml'), /<url xmlns:image=/);
+    assert.strictEqual(count, 5000);
+  });
+
   it('counts pages in a sitemap of many chunks', async () => {
     const { text, write } = bucket();
     const { count } = await writeSite(

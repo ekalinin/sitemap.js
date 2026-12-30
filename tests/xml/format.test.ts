@@ -5,18 +5,19 @@ import { pipeline } from 'node:stream/promises';
 import {
   formatIndex,
   formatSitemap,
+  readSitemap,
   renderSitemap,
   type Entries,
 } from 'sitemap/xml';
-import { count, hostname, join } from './helpers.ts';
+import { all, count, hostname, join } from './helpers.ts';
 
 const HEAD =
   '<?xml version="1.0" encoding="UTF-8"?>' +
-  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"' +
-  ' xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"' +
-  ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' +
-  ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' +
-  ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">';
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
+const NEWS = ' xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"';
+const XHTML = ' xmlns:xhtml="http://www.w3.org/1999/xhtml"';
+const IMAGE = ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"';
+const VIDEO = ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"';
 const MAX_BYTES = 52_428_800;
 
 function* paths(size: number, length = 0): Generator<string> {
@@ -94,6 +95,83 @@ describe('renderSitemap', () => {
   });
 });
 
+describe('namespaces', () => {
+  const img = 'https://example.com/i.png';
+  const video = {
+    thumbnail_loc: '/t.png',
+    title: 'T',
+    description: 'D',
+    content_loc: '/v.mp4',
+  };
+  const news = {
+    publication: { name: 'N', language: 'en' },
+    publication_date: new Date(),
+    title: 'T',
+  };
+  const links = [{ lang: 'de', url: '/de' }];
+  const root = (xml: string): string => /<urlset[^>]*>/.exec(xml)![0];
+  const declared = (xml: string): string[] =>
+    Array.from(root(xml).matchAll(/xmlns:(\w+)/g), ([, name]) => name);
+  const quiet = { hostname, onIssue: (): void => undefined };
+
+  it('declares only those that the entries use', async () => {
+    for (const [entry, want] of [
+      [{}, []],
+      [{ img }, ['image']],
+      [{ video }, ['video']],
+      [{ news }, ['news']],
+      [{ links }, ['xhtml']],
+      [{ img: [], video: [], links: [] }, []],
+      // Left out, so nothing uses the namespace
+      [{ img: [{}], video: [{}], links: [{}], news: {} }, []],
+      [{ img: [{}, img] }, ['image']],
+    ] as [object, string[]][]) {
+      const entries = [{ url: '/a', ...entry }] as never;
+      const xml = await renderSitemap({ ...quiet, entries });
+      assert.deepStrictEqual(declared(xml), want, JSON.stringify(entry));
+    }
+  });
+
+  it('has the same root in whatever order the entries use them', async () => {
+    const entries = [{ video }, { links }, { img }, { news }].map((entry) => ({
+      url: '/a',
+      ...entry,
+    }));
+    const one = await renderSitemap({ hostname, entries });
+    const other = await renderSitemap({
+      hostname,
+      entries: entries.toReversed(),
+    });
+    assert.strictEqual(root(one), root(other));
+    assert.strictEqual(
+      root(one),
+      `${root(HEAD).slice(0, -1)}${NEWS}${XHTML}${IMAGE}${VIDEO}>`
+    );
+  });
+
+  it('declares one that starts after the first chunk on each entry that uses it', async () => {
+    const entries = Array.from({ length: 2000 }, (_, i) => ({
+      url: `/${i}`,
+      ...(i < 1500 ? { links } : i % 2 ? { img, links } : {}),
+    }));
+    const xml = await renderSitemap({ hostname, entries });
+    assert.deepStrictEqual(declared(xml), ['xhtml']);
+    assert.strictEqual(count(xml, `<url${IMAGE}><loc>`), 250);
+    assert.strictEqual(count(xml, '<url><loc>'), 1750);
+
+    const pages = await all(
+      readSitemap(xml, { onIssue: ({ message }) => assert.fail(message) })
+    );
+    assert.strictEqual(pages.length, 2000);
+    assert.strictEqual(pages.filter((page) => page.img?.length).length, 250);
+  });
+
+  it('declares nothing in an index', async () => {
+    const xml = await join(formatIndex(['/a.xml'], { hostname }));
+    assert.ok(!xml.includes('xmlns:'));
+  });
+});
+
 describe('formatSitemap', () => {
   it('is a step for pipeline()', async () => {
     let xml = '';
@@ -139,7 +217,7 @@ describe('formatSitemap', () => {
   });
 
   it('holds 50 MB at most, counted in bytes', async () => {
-    const empty = Buffer.byteLength(`${HEAD}</urlset>`);
+    const empty = Buffer.byteLength(`${HEAD}${NEWS}</urlset>`);
     // Each title is 3 bytes per character, so a count of characters is too low
     const news = {
       publication: { name: 'N', language: 'en' },
