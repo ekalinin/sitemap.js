@@ -5,7 +5,8 @@ import { dirname, resolve } from 'node:path';
 import ts from 'typescript';
 
 const root = resolve(import.meta.dirname!, '..');
-const user = resolve(root, 'tests/user.ts');
+/** TypeScript names files with forward slashes, also on Windows. */
+const user = resolve(root, 'tests/user.ts').replaceAll('\\', '/');
 const options: ts.CompilerOptions = {
   module: ts.ModuleKind.NodeNext,
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
