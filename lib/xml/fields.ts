@@ -1,7 +1,13 @@
-import { INVALID_XML_CHARS_REGEX, LIMITS } from '../constants.js';
+import {
+  INVALID_XML_CHARS_REGEX,
+  LIMITS,
+  NAMESPACE_PREFIXES,
+} from '../constants.js';
 import { parseAddress, type Problem } from './address.js';
 import { isOldNews, parseDate } from './date.js';
 import type { Issue } from './types.js';
+
+export type NamespacePrefix = (typeof NAMESPACE_PREFIXES)[number];
 
 /** Something to report about a value that is written, or about a part of it. */
 export interface Note {
@@ -26,6 +32,7 @@ interface Occurrence {
   most?: number;
 }
 interface WriteField extends Occurrence {
+  tag?: string;
   write: Write;
 }
 /** What to read from an element: a value, or an object with fields of its own. */
@@ -174,20 +181,37 @@ interface Shape {
   /** What v10 wrote and Google no longer reads, or what has another form now. */
   retired?: readonly string[];
 }
+const REPLACEMENTS: Readonly<Record<string, string>> = {
+  lastmodISO: 'lastmod',
+  lastmodfile: 'lastmod, with the mtime of the file',
+  'uploader:info': 'uploader: { name, info }',
+};
+
+interface WrittenFields {
+  xml: string;
+  notes: Note[];
+  prefixes: readonly NamespacePrefix[];
+  lost?: Problem;
+}
+const NO_PREFIXES: readonly NamespacePrefix[] = [];
 
 /**
  * Writes the fields in the order of the table, which is the order in the XML
  * schema. `lost` says why a required field is unusable, so the object is too.
  */
 function writer({ fields, retired = [] }: Shape) {
-  const table = Object.entries(fields);
-  return (
-    given: object,
-    hostname?: string
-  ): { xml: string; notes: Note[]; lost?: Problem } => {
+  const table = Object.entries(fields).map(([key, field]) => ({
+    key,
+    ...field,
+    prefix: NAMESPACE_PREFIXES.find((name) =>
+      field.tag?.startsWith(`${name}:`)
+    ),
+  }));
+  return (given: object, hostname?: string): WrittenFields => {
     const values = given as Values;
     let xml = '';
     const notes: Note[] = [];
+    let prefixes = NO_PREFIXES;
     /** Returns the problem of a value that is left out. */
     const add = (value: unknown, write: Write, path: string) => {
       const written = write(value, hostname);
@@ -199,24 +223,31 @@ function writer({ fields, retired = [] }: Shape) {
       return undefined;
     };
 
-    for (const [key, { write, required, most }] of table) {
+    for (const { key, write, required, most, prefix } of table) {
       const value = values[key];
       if (value === undefined || value === null) {
-        if (required) return { xml, notes, lost: { problem: `has no ${key}` } };
+        if (required) {
+          return { xml, notes, prefixes, lost: { problem: `has no ${key}` } };
+        }
         continue;
       }
       const isList = most !== undefined;
       const list: readonly unknown[] =
         isList && Array.isArray(value) ? value : [value];
+      const before = xml.length;
       for (const [i, one] of list.entries()) {
         const path = isList ? `.${key}[${i}]` : `.${key}`;
         const problem = add(one, write, path);
         if (problem === undefined) continue;
         if (required) {
           const lost = { problem: `has no usable ${key}. It ${problem}` };
-          return { xml, notes, lost };
+          return { xml, notes, prefixes, lost };
         }
         notes.push({ effect: 'value-dropped', path, message: problem });
+      }
+      const isNew = prefix !== undefined && !prefixes.includes(prefix);
+      if (isNew && xml.length > before) {
+        prefixes = [...prefixes, prefix];
       }
       if (isList && list.length > most) {
         notes.push({
@@ -228,13 +259,14 @@ function writer({ fields, retired = [] }: Shape) {
     }
     for (const key of retired) {
       if (values[key] === undefined || values[key] === null) continue;
+      const replacement = REPLACEMENTS[key];
       notes.push({
         effect: 'unsupported',
         path: `.${key}`,
-        message: 'is no longer supported',
+        message: `is no longer supported${replacement ? `. Use ${replacement}` : ''}`,
       });
     }
-    return { xml, notes };
+    return { xml, notes, prefixes };
   };
 }
 
@@ -458,9 +490,13 @@ const link: Field = {
   attributes: ['rel', 'hreflang', 'media', 'href'],
   write: (value, hostname) => {
     const written = writeLink(value, hostname);
-    return 'problem' in written || / (?:hreflang|media)="/.test(written.xml)
-      ? written
-      : { problem: 'has no usable lang or media' };
+    if ('problem' in written || / (?:hreflang|media)="/.test(written.xml)) {
+      return written;
+    }
+    const { hreflang } = value as Values;
+    return {
+      problem: `has no usable lang or media${hreflang === undefined ? '' : '. Use lang, not hreflang'}`,
+    };
   },
   read: (_body, { rel, hreflang, media, href }) => {
     if (rel?.trim().toLowerCase() !== 'alternate' || !(hreflang || media)) {

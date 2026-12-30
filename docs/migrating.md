@@ -127,6 +127,7 @@ Check these after you change an import. The code still runs, but the output diff
 | `priority: 0.75` | Rounded to `0.8` | Written as `0.75` |
 | `priority: 1` | Written as `1.0` | Written as `1` |
 | A list that fits in one sitemap, once moved from `simpleSitemapAndIndex()` or `SitemapAndIndexStream` | An index and `sitemap-0.xml` | Only `sitemap.xml`, with the pages and no index |
+| Namespaces, such as `xmlns:image` | All four are on `<urlset>`, unless you turn them off | `<urlset>` has those that the first pages use. A later page that needs another has it on its own `<url>`. If you add elements to the finished XML, declare their namespace. If you search it for `<url>`, search for `</url>` |
 | The index | No `<lastmod>` | `writeSitemap()` adds the newest `lastmod` in each sitemap. A site adds the date that you give each key |
 | `simpleSitemapAndIndex()`, once moved to `writeSitemap()` | `sitemap-index.xml.gz`, also for one page | `sitemap.xml`, or `sitemap.xml.gz` with `gzip`. Resubmit the address, or redirect the old one |
 
@@ -151,7 +152,7 @@ v10 puts `hostname` in front of anything that isn't a full URL, so a mistake bec
 | `new URL('https://example.com/a')`, an object | `https://example.com/a` | Error. Pass its `href` |
 | `'about'`, `'../up'`, `'?q=1'` | `https://example.com/about`, and so on | Error. Start it with `/` |
 
-The last row is the one to look for, because v10 did what you meant. `hostname` can no longer contain a path such as `https://example.com/blog/`. Put the path in each entry.
+The last row is the one to look for, because v10 did what you meant. `hostname` can no longer contain a path such as `https://example.com/blog/`. Put the path in each entry, as in `/blog/a`. This also applies to GitHub Pages, where `https://user.github.io/repo/` becomes the hostname `https://user.github.io` and entries such as `/repo/a`.
 
 ## Options
 
@@ -163,8 +164,8 @@ The new functions throw a `TypeError` for each of these, and the message names t
 | `errorHandler` | `skipInvalid: true` to go on, or throw from `onIssue` to be stricter |
 | `logger` in `serveSitemap()`, for failed refreshes | `onRefreshError` |
 | `publicBasePath`, `sitemapHostname` | `sitemapBase`, a path or a full URL |
-| `lastmodDateOnly` | Pass a date without a time |
-| `xmlns` | Nothing. The standard namespaces are always there, and custom ones are gone |
+| `lastmodDateOnly` | If it's `false`, delete it. If it's `true`, pass a date without a time, such as `date.toISOString().slice(0, 10)` |
+| `xmlns` | Delete it. A sitemap declares the standard namespaces that its pages use. Custom namespaces and `xsi:schemaLocation` are gone |
 
 `hostname`, `entries`, `dir`, `limit`, `gzip`, `signal`, `maxAge`, `timeout` and `xslUrl` don't change.
 
@@ -180,12 +181,16 @@ A field in the first column is left out and reported to `onIssue`. The page stay
 | `platform` with `'platform:relationship'` | `platform: { allow: ['web', 'tv'] }` |
 | `'uploader:info'` | `uploader: { name, info }` |
 | `links` with `hreflang` | `links` with `lang` |
-| `lastmodfile`, `lastmodISO`, `lastmodrealtime` | `lastmod`. For a file, pass `(await stat(path)).mtime` |
+| `lastmodISO` | `lastmod`, with the same value. If an entry has both, keep the value of `lastmodISO`, because v10 uses that one |
+| `lastmodfile` | `lastmod`, with `(await stat(path)).mtime` |
+| `lastmodrealtime` | Delete it |
 | `fullPrecisionPriority` | Always on. Delete it |
 | `expires`, `ampLink`, `androidLink` | Gone |
-| Image `caption`, `title`, `geoLocation`, `license` | Gone |
+| Image `caption`, `title`, `geoLocation`, `license` | Gone. Google [retired them in 2022](https://developers.google.com/search/blog/2022/05/spring-cleaning-sitemap-extensions). Yandex [still documents them](https://yandex.com/support/images/en/sitemap-images) |
 | News `access`, `genres`, `keywords`, `stock_tickers` | Gone |
 | Video `category`, `gallery_loc`, `price`, `id`, their attributes, `'player_loc:autoplay'`, `'player_loc:allow_embed'` | Gone |
+
+If you pass the current time as `lastmod`, leave it out instead. Every page then looks changed on each run, and Google uses `lastmod` only if it's [consistently accurate](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap).
 
 Reading a sitemap and writing it back loses the fields that are gone. The reader reports each one it finds.
 

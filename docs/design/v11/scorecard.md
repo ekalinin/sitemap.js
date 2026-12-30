@@ -1,6 +1,6 @@
 # How the design does against the users and constraints
 
-This checks the [design](README.md) against each entry in [Users and constraints](../users-and-constraints.md). The result is 17 met, 20 partly met, 1 not met.
+This checks the [design](README.md) against each entry in [Users and constraints](../users-and-constraints.md). The result is 16 met, 22 partly met, 1 not met.
 
 The Basis column says how I know:
 
@@ -23,6 +23,7 @@ The Basis column says how I know:
 | U9 | Auditor or migrator | Partly | The reader reports bad values and pages without a URL, with their lines, and continues. A web page in place of a sitemap is an error. Broken XML ends the read at that point | Ran |
 | U10 | Shell user | Met | The CLI passes the 13 jobs and the shell checks. A failed command in a pipe can no longer empty a sitemap | Ran |
 | U11 | Stream integrator | Partly | Each step is a function for `pipeline()`. The v10 stream classes go away in v12, so their code changes once | Typechecked |
+| U12 | Framework or plugin author | Partly | The sitemap calls of Astro, VitePress, Docusaurus and Gatsby give the same pages when rewritten with the new functions. Astro and Gatsby need `renderSitemap()` and `formatIndex()`, because `writeSitemap()` chooses the file names | Ran |
 
 ## The protocol and search engines
 
@@ -35,7 +36,7 @@ The Basis column says how I know:
 | C5 | Another host needs `robots.txt` | Partly | `needs` says `robots.txt`, and `robotsTxt` is the line to add. The library doesn't check your live file | Ran |
 | C6 | Accurate `lastmod` | Partly | The library never makes up a date for files and sites, and converts database dates. It can't tell if yours is right | Ran |
 | C7 | News limits | Partly | More than 1,000 articles, or one older than two days, is a warning and not an error | Designed |
-| C8 | Retired video fields | Met | They have no types. The reader reports them and continues | Typechecked |
+| C8 | Retired video and image fields | Partly | They have no types. The reader reports them and continues. That includes four image fields that Yandex still documents | Typechecked |
 
 ## Hosting
 

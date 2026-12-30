@@ -110,6 +110,19 @@ describe('an address', () => {
     assert.match(bad.xml, /<video:uploader>U<\/video:uploader>/);
   });
 
+  it('says where the path of a hostname goes', async () => {
+    const entries = ['/a'];
+    await assert.rejects(
+      renderSitemap({ hostname: 'https://example.github.io/repo/', entries }),
+      /Put the path in the url of each entry/
+    );
+
+    await assert.rejects(
+      renderSitemap({ hostname: 'ftp://example.com', entries }),
+      ({ message }: Error) => !message.includes('Put the path')
+    );
+  });
+
   for (const bad of [
     'example.com',
     'https://example.com/blog',

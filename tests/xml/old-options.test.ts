@@ -30,7 +30,7 @@ const REPLACEMENTS = {
   publicBasePath: /sitemapBase/,
   sitemapHostname: /sitemapBase/,
   lastmodDateOnly: /without a time/,
-  xmlns: /always/,
+  xmlns: /Delete it/,
 };
 
 const site = defineSitemap({ hostname, sitemaps: { pages: ['/'] } });

@@ -125,7 +125,7 @@ describe('pipes', { skip: process.platform === 'win32' }, () => {
     const before = readFileSync(join(dir, 'sitemap.xml'), 'utf8');
     for (const command of [
       'sitemap read nope.xml | grep -v x | sitemap write -o sitemap.xml',
-      'head -c 550 sitemap.xml > cut.xml; sitemap read cut.xml | sitemap write -o sitemap.xml',
+      'head -c 200 sitemap.xml > cut.xml; sitemap read cut.xml | sitemap write -o sitemap.xml',
       'sitemap read sitemap.xml | grep nothing | sitemap write -o sitemap.xml',
     ]) {
       const [status] = shell(command);

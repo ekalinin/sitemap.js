@@ -8,8 +8,9 @@ const REPLACEMENTS: Readonly<Record<string, string>> = {
   errorHandler: 'Use skipInvalid to go on, or throw in onIssue to be stricter',
   publicBasePath: 'Use sitemapBase, which is a path or a full URL',
   sitemapHostname: 'Use sitemapBase, which is a path or a full URL',
-  lastmodDateOnly: 'Pass a date without a time',
-  xmlns: 'The standard namespaces are always there',
+  lastmodDateOnly:
+    'Delete it. For a date without a time, pass one, such as 2026-12-01',
+  xmlns: 'Delete it. A sitemap declares the namespaces that its pages use',
 };
 
 /** With `owner`, the replacements belong to that function and not to the one that was called. */

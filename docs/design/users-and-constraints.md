@@ -23,6 +23,7 @@ We inferred these from the project's documentation, examples and issues, and fro
 | U9 | **Auditor or migrator** | Someone else's sitemaps, often imperfect | A script or notebook | To read whatever is there, and see where the problems are |
 | U10 | **Shell user** | A text file of URLs | A terminal or CI step | Something that works with pipes and scripts |
 | U11 | **Stream integrator** | Their own data streams | An existing codebase | Control over each step, and upgrades that don't break their code |
+| U12 | **Framework or plugin author** | The pages and options of other people's sites | A build step or a server, inside a framework | To pass on their users' options, choose the file names, and upgrade without changing their users' output |
 
 One person can be several of these. A shop can be U3 for its pages, U5 for its catalog and U7 for its blog.
 
@@ -53,7 +54,7 @@ The Basis column says how far to trust each entry:
 | C5 | A sitemap on another host needs a `Sitemap:` line in the site's `robots.txt` | Documented: [sitemaps.org protocol](https://www.sitemaps.org/protocol.html) |
 | C6 | Google uses `lastmod` only if it's consistently accurate, and ignores `priority` and `changefreq` | Documented: [Google on building a sitemap](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) |
 | C7 | A news sitemap lists articles from the last two days, with at most 1,000 `news:news` tags | Documented: [Google on news sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/news-sitemap) |
-| C8 | Google retired some video fields in 2022, such as `price` and `category`. Sites that still use them don't have to act | Documented: [Google's 2022 announcement](https://developers.google.com/search/blog/2022/05/spring-cleaning-sitemap-extensions) |
+| C8 | Google retired some video fields in 2022, such as `price` and `category`, and the image fields `caption`, `title`, `geo_location` and `license`. Sites that still use them don't have to act. Yandex [still documents the four image fields](https://yandex.com/support/images/en/sitemap-images) | Documented: [Google's 2022 announcement](https://developers.google.com/search/blog/2022/05/spring-cleaning-sitemap-extensions) |
 
 ### Hosting
 
@@ -100,7 +101,7 @@ These needs and limits pull against each other. Different archetypes would settl
 
 ## Open questions
 
-- Which archetypes are most common?
+- Which archetypes are most common? Counted by downloads, U12 stands between the library and most users: in the week to 2026-12-28, `@astrojs/sitemap` had 7.5 million and `sitemap` had 9.6 million.
 - How large are typical sites, and how often do their pages change?
 - How much CPU does producing a full sitemap take (C13)?
 - How often do crawlers request each sitemap?

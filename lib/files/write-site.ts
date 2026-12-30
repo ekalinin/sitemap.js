@@ -68,7 +68,7 @@ export async function writeSite(
   { part, signal, ...target }: Target & { part?: Part; signal?: AbortSignal }
 ): Promise<WrittenSitemap> {
   refuseOldOptions(target, 'defineSitemap()');
-  const pages = new Counter('<url>');
+  const pages = new Counter('</url>');
   let stop = (): void => undefined;
   const work = async (to: Files): Promise<void> => {
     const names: string[] = [];

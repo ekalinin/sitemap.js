@@ -251,6 +251,30 @@ describe('an unusable value', () => {
     assert.doesNotMatch(xml, /caption|price|info=|genres|\/amp/);
   });
 
+  it('names what replaces it, if something does', async () => {
+    const { issues } = await render({
+      url: '/a',
+      lastmodISO: '2026-12-01',
+      lastmodfile: 'a.md',
+      expires: '2026-12-01',
+      video: { ...video, 'uploader:info': '/u' },
+      links: [{ hreflang: 'de', url: '/de' }, { url: '/fr' }],
+    } as unknown as SitemapUrl);
+    assert.deepStrictEqual(
+      Object.fromEntries(issues.map(({ path, message }) => [path, message])),
+      {
+        'video[0].uploader:info':
+          'is no longer supported. Use uploader: { name, info }',
+        'links[0]': 'has no usable lang or media. Use lang, not hreflang',
+        'links[1]': 'has no usable lang or media',
+        expires: 'is no longer supported',
+        lastmodISO: 'is no longer supported. Use lastmod',
+        lastmodfile:
+          'is no longer supported. Use lastmod, with the mtime of the file',
+      }
+    );
+  });
+
   it('is written as a decimal if it is a very small number', async () => {
     const { xml } = await render({ url: '/a', priority: 1e-7 });
     assert.match(xml, /<priority>0\.0000001<\/priority>/);

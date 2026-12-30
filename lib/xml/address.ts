@@ -42,8 +42,12 @@ export function parseHostname(hostname: string): string {
     !LIMITS.URL_PROTOCOL_REGEX.test(hostname) ||
     url.href !== `${url.origin}/`
   ) {
+    const advice =
+      url && url.pathname !== '/'
+        ? '. Put the path in the url of each entry'
+        : '';
     throw new TypeError(
-      `hostname must look like https://example.com, and is "${hostname}"`
+      `hostname must look like https://example.com, and is "${hostname}"${advice}`
     );
   }
   return url.origin;

@@ -7,7 +7,12 @@ import {
 import { parseAddress, parseHostname } from './address.js';
 import { byteLength } from './bytes.js';
 import { Cursor, type List } from './cursor.js';
-import { escapeXml, writePage, writeRef } from './fields.js';
+import {
+  escapeXml,
+  writePage,
+  writeRef,
+  type NamespacePrefix,
+} from './fields.js';
 import { reporter } from './issues.js';
 import type {
   FormatOptions,
@@ -22,19 +27,16 @@ const CHUNK_LENGTH = 16_384;
 
 interface Kind {
   root: string;
-  namespaces: string;
   tag: string;
   write: typeof writePage;
 }
 export const SITEMAP: Kind = {
   root: 'urlset',
-  namespaces: NAMESPACE_PREFIXES.map((name) => ` ${NAMESPACES[name]}`).join(''),
   tag: 'url',
   write: writePage,
 };
 export const INDEX: Kind = {
   root: 'sitemapindex',
-  namespaces: '',
   tag: 'sitemap',
   write: writeRef,
 };
@@ -42,9 +44,9 @@ export const INDEX: Kind = {
 type Entry = SitemapEntry | SitemapRef;
 interface Rendered {
   url: string;
-  xml: string;
+  content: string;
   lastmod: string | undefined;
-  hasNews: boolean;
+  prefixes: readonly NamespacePrefix[];
 }
 
 export interface Output {
@@ -58,19 +60,30 @@ export interface Output {
   nothingIf?: { empty?: boolean; unusable?: boolean };
 }
 
-function start({ root, namespaces }: Kind, options: FormatOptions): string {
+const declare = (prefixes: readonly NamespacePrefix[]): string =>
+  prefixes.length === 0
+    ? ''
+    : NAMESPACE_PREFIXES.filter((name) => prefixes.includes(name))
+        .map((name) => ` ${NAMESPACES[name]}`)
+        .join('');
+
+function rootOf(
+  { root }: Kind,
+  options: FormatOptions
+): (prefixes: readonly NamespacePrefix[]) => string {
   let stylesheet = '';
   if (options.xslUrl !== undefined) {
     const url = parseAddress(options.xslUrl, options.hostname);
     if (typeof url !== 'string') throw new TypeError(`xslUrl ${url.problem}`);
     stylesheet = `<?xml-stylesheet type="text/xsl" href="${escapeXml(url)}"?>`;
   }
-  return `<?xml version="1.0" encoding="UTF-8"?>${stylesheet}<${root} xmlns="${SITEMAP_NAMESPACE_URI}"${namespaces}>`;
+  return (prefixes) =>
+    `<?xml version="1.0" encoding="UTF-8"?>${stylesheet}<${root} xmlns="${SITEMAP_NAMESPACE_URI}"${declare(prefixes)}>`;
 }
 
 /** Turns one entry into XML at a time, or `undefined` for one that is left out. */
 export function entryWriter(
-  { tag, write }: Kind,
+  { write }: Kind,
   hostname: string | undefined,
   report: (issue: Issue) => void
 ) {
@@ -100,16 +113,16 @@ export function entryWriter(
       }
     }
 
-    const { xml, notes } = write(entry, hostname);
+    const { xml, notes, prefixes } = write(entry, hostname);
     for (const { effect, path, message } of notes) {
       tell(effect, path.slice(1), message);
     }
     return {
       url: url as string,
-      xml: `<${tag}><loc>${escapeXml(address)}</loc>${xml}</${tag}>`,
+      content: `<loc>${escapeXml(address)}</loc>${xml}`,
       // The first field in the table
       lastmod: /^<lastmod>([^<]*)/.exec(xml)?.[1],
-      hasNews: xml.includes('<news:news>'),
+      prefixes,
     };
   };
 }
@@ -124,7 +137,7 @@ export class Documents {
   lastmod: string | undefined;
 
   private readonly cursor: Cursor<Entry>;
-  private readonly head: string;
+  private readonly root: ReturnType<typeof rootOf>;
   private readonly report: (issue: Issue) => void;
   private readonly render: ReturnType<typeof entryWriter>;
   private next: Rendered | undefined;
@@ -137,7 +150,7 @@ export class Documents {
     private readonly options: FormatOptions,
     private readonly output: Output = {}
   ) {
-    this.head = start(kind, options);
+    this.root = rootOf(kind, options);
     this.report = reporter(options);
     this.render = entryWriter(kind, options.hostname, this.report);
     this.cursor = new Cursor(entries);
@@ -172,16 +185,28 @@ export class Documents {
       maxBytes = LIMITS.MAX_SITEMAP_BYTES,
     } = this.output;
     const tail = `</${this.kind.root}>`;
-    let text = this.head;
-    let bytes = byteLength(text) + tail.length;
+    let declared: readonly NamespacePrefix[] = [];
+    let isRootOut = false;
+    let text = '';
+    let bytes = byteLength(this.root(declared)) + tail.length;
     let entries = 0;
     let news = 0;
     let newest = -Infinity;
     this.lastmod = undefined;
+    const flush = (): string => {
+      const chunk = isRootOut ? text : this.root(declared) + text;
+      isRootOut = true;
+      text = '';
+      return chunk;
+    };
 
     while (this.next !== undefined) {
-      const { url, xml, lastmod, hasNews } = this.next;
-      const size = byteLength(xml);
+      const { url, content, lastmod, prefixes } = this.next;
+      const missing = prefixes.filter((name) => !declared.includes(name));
+      const declaration = declare(missing);
+      const { tag } = this.kind;
+      const xml = `<${tag}${isRootOut ? declaration : ''}>${content}</${tag}>`;
+      const size = byteLength(xml) + (isRootOut ? 0 : byteLength(declaration));
       const isFull = entries === maxEntries || bytes + size > maxBytes;
       if (isFull && isSplit && entries > 0) break;
       if (isFull) {
@@ -193,7 +218,10 @@ export class Documents {
       }
       bytes += size;
       entries++;
-      if (hasNews && ++news === LIMITS.MAX_NEWS_PER_SITEMAP + 1) {
+      if (
+        prefixes.includes('news') &&
+        ++news === LIMITS.MAX_NEWS_PER_SITEMAP + 1
+      ) {
         this.report({
           effect: 'warning',
           path: 'news',
@@ -208,15 +236,15 @@ export class Documents {
           this.lastmod = lastmod;
         }
       }
-      text += xml;
-      if (text.length >= CHUNK_LENGTH) {
-        yield text;
-        text = '';
+      if (!isRootOut && missing.length > 0) {
+        declared = [...declared, ...missing];
       }
+      text += xml;
+      if (text.length >= CHUNK_LENGTH) yield flush();
       const waiting = this.advance();
       if (waiting) await waiting;
     }
-    yield text + tail;
+    yield flush() + tail;
   }
 
   /** Closes the source, as leaving a loop does. After an error, that error is the one to throw. */
