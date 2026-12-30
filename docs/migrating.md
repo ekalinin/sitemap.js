@@ -18,7 +18,7 @@ v11 keeps every v10 function. The new ones have their own entry points, so you c
    npx sitemap diff old.xml new.xml
    ```
 
-   It prints a line for each page that was added, removed or changed. It doesn't compare the [fields that are gone](#entry-fields), and says which ones it found.
+   It prints a line for each page that was added, removed or changed. It compares sitemaps and not an index, and it leaves out the [fields that are gone](#entry-fields). It says which ones it found.
 
 ## Move one import
 
@@ -90,7 +90,13 @@ await writeSitemap({
 });
 ```
 
-**`parseSitemap(stream)` becomes a loop.** For an array, use `await Array.fromAsync(readSitemap(stream))`. In TypeScript, that needs `ESNext.Array` in the `lib` option.
+**`parseSitemap(stream)` becomes a loop.** For an array, use `await Array.fromAsync(readSitemap(stream))`.
+
+**In TypeScript, the compiler finds more.** The `write()` method of a stream takes any object, and the new functions check each field.
+
+- `Array.fromAsync()` needs `ESNext.Array` in the `lib` option.
+- `changefreq` is one of seven words, so a variable of the type `string` doesn't fit. Give it the type `SitemapUrl['changefreq']`, with `SitemapUrl` from `sitemap/xml`.
+- The compiler may miss a renamed field, such as `hreflang`, in an object that you build elsewhere. So also look for warnings when you run your code.
 
 ## Changes that raise no error
 
