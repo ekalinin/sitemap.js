@@ -38,6 +38,7 @@ describe('text function', () => {
 
     it('should escape CR so XML readers do not turn it into LF', () => {
       assert.strictEqual(text('a\r\nb\rc'), 'a&#xd;\nb&#xd;c');
+      assert.strictEqual(text('a\rb'), 'a&#xd;b');
     });
 
     it('should leave tabs and LF in text content alone', () => {
@@ -188,6 +189,16 @@ describe('otag function', () => {
     it('should escape tabs and line breaks so XML readers keep them', () => {
       const result = otag(TagNames.loc, { test: 'a\tb\nc\r\nd' });
       assert.strictEqual(result, '<loc test="a&#x9;b&#xa;c&#xd;&#xa;d">');
+      for (const [raw, escaped] of [
+        ['\t', '&#x9;'],
+        ['\n', '&#xa;'],
+        ['\r', '&#xd;'],
+      ]) {
+        assert.strictEqual(
+          otag(TagNames.loc, { test: `a${raw}b` }),
+          `<loc test="a${escaped}b">`
+        );
+      }
     });
   });
 
