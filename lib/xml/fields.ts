@@ -179,15 +179,17 @@ const rule = (tag: string, item: RegExp, example: string): Write => {
 interface Shape {
   fields: Readonly<Record<string, WriteField>>;
   /** What v10 wrote and Google no longer reads, or what has another form now. */
-  retired?: readonly Retired[];
+  retired?: readonly string[];
 }
-/** A field, or a field and what replaces it. */
-type Retired = string | readonly [field: string, replacement: string];
+const REPLACEMENTS: Readonly<Record<string, string>> = {
+  lastmodISO: 'lastmod',
+  lastmodfile: 'lastmod, with the mtime of the file',
+  'uploader:info': 'uploader: { name, info }',
+};
 
 interface WrittenFields {
   xml: string;
   notes: Note[];
-  /** The namespaces of the elements in `xml`. */
   prefixes: readonly NamespacePrefix[];
   lost?: Problem;
 }
@@ -255,9 +257,9 @@ function writer({ fields, retired = [] }: Shape) {
         });
       }
     }
-    for (const field of retired) {
-      const [key, replacement] = typeof field === 'string' ? [field] : field;
+    for (const key of retired) {
       if (values[key] === undefined || values[key] === null) continue;
+      const replacement = REPLACEMENTS[key];
       notes.push({
         effect: 'unsupported',
         path: `.${key}`,
@@ -433,7 +435,7 @@ const writeVideo = object(
       'price:resolution',
       'price:currency',
       'price:type',
-      ['uploader:info', 'uploader: { name, info }'],
+      'uploader:info',
       'platform:relationship',
       'id',
     ],
@@ -517,7 +519,7 @@ const link: Field = {
 const objectIn = (
   tag: string,
   fields: Readonly<Record<string, Field>>,
-  retired?: readonly Retired[]
+  retired?: readonly string[]
 ): Field => ({
   tag,
   fields,
@@ -565,13 +567,7 @@ export const REF: Fields = { url, lastmod };
 /** Everything in a page but its `url`. */
 export const writePage = writer({
   fields: rest,
-  retired: [
-    'expires',
-    'androidLink',
-    'ampLink',
-    ['lastmodISO', 'lastmod'],
-    ['lastmodfile', 'lastmod, with the mtime of the file'],
-  ],
+  retired: ['expires', 'androidLink', 'ampLink', 'lastmodISO', 'lastmodfile'],
 });
 
 /** Everything in an entry of an index but its `url`. */

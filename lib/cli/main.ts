@@ -370,7 +370,7 @@ async function contentOf(file: string): Promise<Map<string, string>> {
     }
     const url = urlOf(row.entry);
     const address = parseAddress(url);
-    const xml = render(row.entry)?.xml;
+    const xml = render(row.entry)?.content;
     if (typeof address === 'string' && xml !== undefined)
       pages.set(address, xml);
     else pages.set(String(url), JSON.stringify(row.entry));

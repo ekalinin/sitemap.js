@@ -122,7 +122,6 @@ describe('namespaces', () => {
       [{ news }, ['news']],
       [{ links }, ['xhtml']],
       [{ img: [], video: [], links: [] }, []],
-      // Left out, so nothing uses the namespace
       [{ img: [{}], video: [{}], links: [{}], news: {} }, []],
       [{ img: [{}, img] }, ['image']],
     ] as [object, string[]][]) {
