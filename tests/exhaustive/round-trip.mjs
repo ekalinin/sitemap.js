@@ -225,8 +225,8 @@ const VARIANTS = [
   {
     name: 'the parser decodes each chunk of bytes by itself',
     file: 'lib/sax-parser-stream.js',
-    find: 'this.saxParser.write(data);',
-    replace: 'this.saxParser.write(data.toString());',
+    find: 'this[kSaxParser].write(data);',
+    replace: 'this[kSaxParser].write(data.toString());',
     group: 'chunks',
     property: 'any-chunks',
   },

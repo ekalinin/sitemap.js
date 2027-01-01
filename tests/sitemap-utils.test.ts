@@ -1056,6 +1056,39 @@ describe('utils', () => {
       });
     });
 
+    it('rejects a tab inside a URL line unless isJSON is false', async () => {
+      const read = (line: string, isJSON?: boolean) =>
+        lineSeparatedURLsToSitemapOptions(Readable.from([line]), {
+          isJSON,
+        }).toArray();
+      await assert.rejects(read('/ok\n/a\t2026-01-02'), {
+        message:
+          'Expected one URL per line, got a tab in /a\\t2026-01-02. To set lastmod or other fields, use a JSON object',
+      });
+      assert.deepEqual(await read('/a\t2026-01-02', false), ['/a\t2026-01-02']);
+      assert.deepEqual(await read('\t/a\t\n{\t"url":\t"/b"\t}'), [
+        '/a',
+        { url: '/b' },
+      ]);
+    });
+
+    it('shows the text around the tab in a long line', async () => {
+      const url = `https://example.com/${'a'.repeat(200)}`;
+      const read = (line: string) =>
+        lineSeparatedURLsToSitemapOptions(Readable.from([line])).toArray();
+      await assert.rejects(read(`${url}\t2026-01-02`), {
+        message: `Expected one URL per line, got a tab in ...${'a'.repeat(89)}\\t2026-01-02. To set lastmod or other fields, use a JSON object`,
+      });
+
+      await assert.rejects(read(`/a\t${url}`), {
+        message: `Expected one URL per line, got a tab in /a\\t${url.slice(0, 97)}.... To set lastmod or other fields, use a JSON object`,
+      });
+
+      await assert.rejects(read(`${url}\t${url}`), {
+        message: `Expected one URL per line, got a tab in ...${'a'.repeat(50)}\\t${url.slice(0, 49)}.... To set lastmod or other fields, use a JSON object`,
+      });
+    });
+
     it('shortens a long JSON array in the error', async () => {
       const array = JSON.stringify(Array(1000).fill({ url: '/a' }));
       await assert.rejects(

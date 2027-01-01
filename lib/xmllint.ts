@@ -33,13 +33,11 @@ function toRejection(error: Error, stderr: string): [Error, string?] {
       schemaMessages
     )?.[1];
   if (address) {
-    const problem = /^https?:/.test(address)
-      ? 'could not be downloaded. Validation needs network access.'
-      : 'could not be loaded.';
     return [
-      new Error(`Could not validate: the schema ${address} ${problem}`, {
-        cause: error,
-      }),
+      new Error(
+        `Could not validate: the schema ${address} could not be loaded.`,
+        { cause: error }
+      ),
     ];
   }
   if (!control) {

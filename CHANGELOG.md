@@ -4,6 +4,31 @@
 
 ### [BREAKING CHANGES]
 
+#### Node.js 24 or later is required
+
+- The minimum was 22.22.1. [Support for Node.js 22 ends on
+  2027-04-30](https://github.com/nodejs/Release#release-schedule).
+- `@types/node` 22 no longer satisfies the dependency range. Use 24 or 26.
+
+#### The parsers match elements by namespace
+
+- `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
+  in a namespace that they don't recognize, and report it as an unhandled tag,
+  such as `{unrecognized}x:loc`.
+  They used to match it by its name or prefix.
+- **A sitemap with `xmlns="https://www.sitemaps.org/schemas/sitemap/0.9"` parses
+  to an empty list.** The namespace starts with `http://`, not `https://`. At the
+  default level, you get warnings and no error. Any other wrong namespace URI has
+  the same effect. A sitemap that declares no namespace parses as before.
+- `sitemap --prepend` exits with code 1 if it can't read any URL from the
+  existing file, such as one with a wrong namespace URI or a sitemap index.
+
+#### A file with the name of a command needs a path
+
+`sitemap read` runs the new command `read`. To read a file with the name
+`write`, `read`, `check`, `diff`, `split`, `build` or `serve`, write
+`sitemap ./read`.
+
 #### `SitemapStream` reports more than 50,000 URLs
 
 - With the default error handler, at `ErrorLevel.THROW` the 50,001st URL fails
@@ -26,7 +51,9 @@
 - The parser streams no longer have a `saxStream` property. sax 2 removed the
   Node.js stream it exposed.
 - Documents passed as bytes are decoded with the encoding that their XML
-  declaration names, such as ISO-8859-1. They used to be rejected.
+  declaration names, such as ISO-8859-1. They used to be rejected. If the
+  declaration is wrong, such as `ISO-8859-1` on a file that is UTF-8, the text is
+  garbled and there is no error: `café` becomes `cafÃ©`.
 - `@types/sax` is no longer a dependency, because sax 2 includes its own types.
 
 #### `SitemapAndIndexStream` rejects limits that are not integers
@@ -74,17 +101,6 @@
 - `writeSitemap` and `serveSitemap` do the same for the size of their index,
   according to their `level` and `logger`. `simpleSitemapAndIndex` and
   `sitemap --index` log the warnings.
-
-#### The parsers match elements by namespace
-
-- `parseSitemap`, `parseSitemapIndex` and the parser streams ignore an element
-  in a namespace that they don't recognize, and report it as an unhandled tag,
-  such as `{unrecognized}x:loc`.
-  They used to match it by its name or prefix. A sitemap with a wrong namespace
-  URI, such as one that starts with `https://` instead of `http://`, loses those
-  entries. A sitemap that declares no namespace parses as before.
-- `sitemap --prepend` exits with code 1 if it can't read any URL from the
-  existing file, such as one with a wrong namespace URI or a sitemap index.
 
 #### The validator, the normalizer, the writer and the parsers follow the same field rules
 
@@ -155,13 +171,108 @@
   as `v1..2` (#478). Each of these used to throw `InvalidPathError`.
 - **If your app passes untrusted input to `destinationDir`, validate it first.**
   The library no longer rejects absolute or `..` paths, so such input can now
-  write sitemap files to any folder that the process can write to. `api.md`
+  write sitemap files to any folder that the process can write to. `docs/api-v10.md`
   shows how to check a path against a base folder.
 - An empty value, a value that isn't a string, and a null byte still throw
   `InvalidPathError`. `validatePath()` and `publicBasePath` work as before.
 
+#### Types of input fields are wider
+
+These types accept more than before. That can stop TypeScript code that reads
+them, or calls the function itself, from compiling. The code still runs.
+
+- `SitemapItemLoose['changefreq']` is `EnumChangefreq` or a string such as
+  `'daily'`.
+- `VideoItemLoose['player_loc:allow_embed']` is `EnumYesNo` or a boolean.
+- `getSitemapStream` in the options of `SitemapAndIndexStream` returns a tuple or
+  a `Promise` for one, and the last item is a `Writable` and not a `WriteStream`.
+
+#### A video without a title or description no longer stops the stream
+
+- If `title` or `description` is `undefined`, `SitemapStream` writes an empty tag
+  and logs an `InvalidVideoFormat` warning, as it does for an empty string. It
+  used to fail with a `TypeError`. To stop on such a video, use
+  `ErrorLevel.THROW`.
+
+### Deprecations
+
+- Everything that you import from `sitemap` still works, and v12 removes it. Each
+  name has an `@deprecated` tag that names the replacement, so an editor strikes
+  it through. Lint rules such as `@typescript-eslint/no-deprecated` report it. The
+  [migration guide](docs/migrating.md) lists every name, option and field.
+- The CLI flags of v10, such as `--parse`, still work. They print a note to
+  standard error that names the new command. If a script sends standard error to
+  the same file, as `> sitemap.xml.gz 2>&1` does, the note ends up in the sitemap
+  and breaks it. `sitemap --help` lists the commands in place of the flags.
+
 ### Features
 
+- The new entry point `sitemap/xml` writes sitemaps without Node.js modules, so
+  it also runs in runtimes such as Cloudflare Workers. `renderSitemap` returns a
+  string. `formatSitemap` and `formatIndex` return chunks of XML that you can
+  loop over or pass to `pipeline()`. `import ... from 'sitemap'` works as
+  before. The two differ on bad data: in `sitemap/xml`, a page with an unusable
+  URL stops the run unless you pass `skipInvalid`, and other unusable values are
+  left out and reported to `onIssue`.
+- `sitemap/xml` also reads. `readSitemap` and `readIndex` read text, bytes, a
+  file stream or a `fetch` body, and detect gzip. `readSet` reads every sitemap
+  that an index lists, and `readLines` reads a list of URLs or JSON lines. What
+  you read, you can write back. They differ from the v10 parsers: a web page or
+  a feed is an error, and so are more entries than `maxEntries`.
+- The new entry point `sitemap/files` has a `writeSitemap` that can upload
+  (#612). Pass `write` in place of `dir`, and it gets each file as bytes, one at
+  a time, with the index last. If an upload fails, the index isn't sent. It also
+  splits at `maxBytes`, puts the newest `lastmod` of each sitemap in the index,
+  leaves a file alone that would stay the same, and returns what crawlers need
+  as `robotsTxt` and `needs`. In `files`, the index is last. The `writeSitemap`
+  that you import from `sitemap` works as before.
+- `writeSite` in `sitemap/files` writes a site that `defineSitemap` describes to
+  a folder or to storage. To divide the work between jobs, pass `part`, such as
+  `'2/8'`, and then give the files of every job to `writeSiteIndex`, which lists
+  only those. If no page is usable, it fails and leaves the last index.
+- `serveSitemap` in `sitemap/files` takes the same list as the one in `sitemap`,
+  and answers repeat requests with a 304 (#614). `max-age` is the time that the
+  copy has left, so a CDN doesn't keep it for longer. `onRefreshError` gets the
+  error when a refresh fails, and replaces `logger`. The function that you import
+  from `sitemap` works as before.
+- The new entry point `sitemap/site` answers requests without keeping anything
+  between them, on Node.js, Express, Workers, Bun and Deno (#611).
+  `defineSitemap` takes your lists and callbacks, and answers `/sitemap.xml`
+  and the sitemaps it lists. A request reads only the entries of its own
+  sitemap, so replicas with different data still serve sets that fit together.
+  `byId` groups pages by ranges of 5,000 numeric IDs. `nodeHandler` turns a site
+  into a handler for Express or `http.createServer()`. Responses have an `ETag`,
+  and with `version`, a repeat request gets a 304 without reading entries.
+- The CLI has the commands `write`, `read`, `check`, `diff` and `split`. For
+  their options, run `sitemap write --help`. They take several files, standard
+  input as `-`, gzip, and a tab between a URL and its date. `write -o` replaces
+  the file only if every line has a usable URL, so
+  `sitemap write sitemap.xml - -o sitemap.xml` adds pages in place. A bad
+  value or a repeated URL is left out with a note. `check`
+  lists each problem with its line, also as marks in a GitHub pull request, and
+  doesn't need `xmllint`. The exit status is 1 for a problem in the data and 2 if
+  the command can't run. Every other command line works as before, apart from
+  the breaking change above.
+- The commands `build` and `serve` take the site from `sitemap.config.ts`, whose
+  default export is what `defineSitemap` returns. `sitemap build -o public`
+  writes the files that `sitemap serve` answers with on `localhost`. To divide
+  a build between jobs, save what `build --part 2/8` prints, and give the lists
+  of all jobs to `build --finish`. In a package with `"type": "commonjs"`, which
+  `npm init` sets, name the file `sitemap.config.mts` and pass `--config`.
+- `sitemap/xml`, `sitemap/files` and `sitemap/site` throw a `TypeError` for an
+  option of v10, such as `sitemapHostname`, and name the replacement. In plain
+  JavaScript, it would otherwise be ignored.
+- Bundlers leave out the parts of the package that you don't import.
+- `writeSitemap` accepts `sitemapHostname` for sitemaps hosted on a different
+  host than the pages, such as a CDN (#615). It applies to the URLs in the
+  index and to `url` in the result, together with `publicBasePath`. Page URLs
+  still use `hostname`. It defaults to `hostname`. An invalid value rejects
+  with `InvalidURLError` before any file is written.
+- `SitemapAndIndexStream`'s `getSitemapStream` callback now accepts any
+  `Writable` stream as its third tuple element (not only `node:fs`
+  `WriteStream`) and may return a `Promise` for the tuple (#613). Rejected
+  promises fail the stream with the sitemap index and original `cause`, and
+  streams resolved after the index stream is destroyed are destroyed.
 - An item in `links` can have `media`, such as
   `'only screen and (max-width: 640px)'`, to point to a separate mobile page
   (#127). It can replace `lang`, or go with it. The parsers return it.
@@ -171,9 +282,10 @@
   one is needed. If the entries fail partway, existing files stay unchanged. The
   stream classes and `simpleSitemapAndIndex` work as before.
 - `SitemapItemLoose` accepts `changefreq` as a string, such as `'daily'`, as
-  well as an `EnumChangefreq` member (#379). TypeScript still rejects a value
-  that the sitemap schema doesn't define. `SitemapItem`, which `parseSitemap`
-  returns, still uses the enum.
+  well as an `EnumChangefreq` member (#379). Code that reads the field may need a
+  change, as [Types of input fields are wider](#types-of-input-fields-are-wider)
+  explains. TypeScript still rejects a value that the sitemap schema doesn't
+  define. `SitemapItem`, which `parseSitemap` returns, still uses the enum.
 - `renderSitemap`, `writeSitemap` and `serveSitemap` log a warning for each
   sitemap that has more than 1,000 entries with `news`, the most that Google
   allows (#587). To split a news sitemap at that size, pass `limit: 1000`.
@@ -197,6 +309,16 @@
 
 ### Performance
 
+The first four items compare with 10.0.0, on an Apple M5 Pro and on GitHub's
+Linux runners, with Node.js 24.
+
+- Reading is 4 to 6 times as fast. Its peak memory is higher, by 3 to 16% on
+  Linux and by up to 64% on the Mac, for a sitemap of 100,000 URLs.
+- Writing entries with images, videos or links takes 12 to 17% less time. Writing
+  100,000 plain URLs takes 3 to 6% longer, because of the added checks.
+- Splitting 100,000 URLs with `SitemapAndIndexStream` takes 6 to 9% longer,
+  mostly because it now measures each entry to stay below 50 MB.
+- Importing the package takes 2 to 3 ms longer.
 - `simpleSitemapAndIndex` and the CLI write gzipped sitemaps faster: 176 ms
   instead of 868 ms for 100,000 URLs on an Apple M5 Pro. They now join the XML
   into chunks of about 64 KB before compressing it. The XML is the same.
@@ -220,9 +342,20 @@
   50 MB limit when fewer than `limit` URLs were written. An entry that cannot
   fit in any sitemap on its own is written to its own sitemap with a warning,
   or fails the stream at `ErrorLevel.THROW`.
-- `sitemap --parse` escapes U+2028 and U+2029 so the CLI can read its own
-  output back (#573). With `--single-line-json`, an empty sitemap now prints
-  `[]` instead of `]` (#574).
+- The CLI, `simpleSitemapAndIndex` and `lineSeparatedURLsToSitemapOptions` fail
+  if a URL line has a tab inside it. They used to drop the tab, so a line with a
+  URL and a date in two columns became one wrong URL, such as
+  `https://example.com/a2026-01-02`. `lineSeparatedURLsToSitemapOptions` still
+  passes such lines through with `isJSON: false`.
+- `sitemap` exits with code 2 if you pass more than one input file. It used to
+  read the first one, ignore the others and exit 0, even if they didn't exist.
+- `sitemap --parse` ends its last line with a newline, so `wc -l` and
+  `while read` no longer miss the last page. `ObjectStreamToJSON` still doesn't
+  end its last line.
+- `sitemap --parse`, `ObjectStreamToJSON` and `IndexObjectStreamToJSON` escape
+  U+2028 and U+2029, so the CLI can read its own output back (#573). For an empty
+  sitemap, `--single-line-json` and both streams with `lineSeparated: false` now
+  give `[]` instead of `]` (#574).
 - The CLI, `simpleSitemapAndIndex` and `lineSeparatedURLsToSitemapOptions` skip
   blank lines, trim whitespace and accept a byte-order mark. A line that starts
   with `[` or `"` is an error unless you set `isJSON`. `simpleSitemapAndIndex`
@@ -301,13 +434,15 @@
 - `xmlLint` rejects with the error of a stream that fails, such as a missing
   file. It used to crash the process. If `sitemap --validate` can't read the
   file, it prints the error on one line, and the exit code changes from 1 to 2.
-- `sitemap --validate` prints which schema could not be downloaded and exits with
-  code 2. It used to call the sitemap invalid and exit with code 1. `xmlLint`
-  rejects with `[error]` alone in that case, instead of `[error, stderr]`. If
-  a Google schema or `xhtml1-strict.xsd` returns an HTTP error, a sitemap that
-  is valid without it still passes. Other failures, such as a missing `xml.xsd`,
-  a web page in place of a schema, or a dropped connection, stop every sitemap
-  from passing.
+- `sitemap --validate` and `xmlLint` work with libxml2 2.15 and later, whose
+  `xmllint` can't download schemas. They used to reject every sitemap with video,
+  image, news or `xhtml:link` tags there. The package now includes the Google and
+  W3C schemas, so validation needs no network access on any version. The schemas
+  have their own copyright notices, which are in `schema/README.md`.
+- If a schema in the package can't be loaded, `sitemap --validate` prints which
+  one and exits with code 2. It used to call the sitemap invalid and exit with
+  code 1. `xmlLint` rejects with `[error]` alone in that case, instead of
+  `[error, stderr]`.
 - `sitemap --validate` and `xmlLint` accept a valid sitemap index (#581). They
   used to reject every index with `No matching global declaration available`.
 - `sitemap --validate` and `xmlLint` work if the path of the installed package

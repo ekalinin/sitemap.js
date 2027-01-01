@@ -1,108 +1,43 @@
-// Reads a sitemap, updates its entries, adds new ones, and writes it back
+// Changes pages in a sitemap, adds new ones, and replaces the file
+//   node update-sitemap.js sitemap.xml
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, realpath, rename, rm } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { compose, Transform } from 'node:stream';
+import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import {
-  ErrorLevel,
-  LIMITS,
-  SitemapStream,
-  XMLToSitemapItemStream,
-} from 'sitemap';
+import { formatSitemap, readSitemap } from 'sitemap/xml';
 
-const dbUpdates = {
-  'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310': {
-    url: 'https://roosterteeth.com/episode/let-s-play-2018-minecraft-episode-310',
-    changefreq: 'weekly',
-    video: [
-      {
-        title: '2018:E90 - Minecraft - Episode 310 - Chomping List',
-        description:
-          "Now that the gang's a bit more settled into Achievement Cove, it's time for a competition. Whoever collects the most unique food items by the end of the episode wins. The winner may even receive a certain golden tower.",
-        player_loc:
-          'https://roosterteeth.com/embed/let-s-play-2018-minecraft-episode-310',
-        thumbnail_loc:
-          'https://rtv3-img-roosterteeth.akamaized.net/store/f255cd83-3d69-4ee8-959a-ac01817fa204.jpg/sm/thumblpchompinglistv2.jpg',
-        duration: 3070,
-        publication_date: '2018-04-27T14:00:00.000Z',
-        requires_subscription: true,
-      },
-    ],
-  },
+// Replace these with your own data
+const changed = new Map([
+  ['https://example.com/prices', { lastmod: '2026-12-01' }],
+]);
+const added = ['https://example.com/new', 'https://example.com/newer'];
+
+/** Without this, the new file would lack what the reader leaves out of the old one. */
+const onIssue = ({ effect, path, message, url }) => {
+  if (effect !== 'warning') throw new Error(`${url}: ${path} ${message}`);
 };
 
-const smPath = resolve('./sitemap.xml');
+async function* updated(file) {
+  for await (const page of readSitemap(createReadStream(file), { onIssue })) {
+    yield { ...page, ...changed.get(page.url) };
+  }
+  yield* added;
+}
 
-const newEntries = [
-  { url: 'http://example.com/foo/bir' },
-  { url: 'http://example.com/foo/bar' },
-];
-
-const updateEntries = new Transform({
-  objectMode: true,
-  transform(chunk, encoding, callback) {
-    if (
-      chunk.url ===
-      'https://roosterteeth.com/episode/rouletsplay-2018-goldeneye-source'
-    ) {
-      callback(undefined, { ...chunk, changefreq: 'daily' });
-    } else if (chunk.url in dbUpdates) {
-      callback(undefined, dbUpdates[chunk.url]);
-    } else {
-      callback(undefined, chunk);
-    }
-  },
-});
-
-const parser = new XMLToSitemapItemStream({ level: ErrorLevel.THROW });
-parser.once('maxEntriesExceeded', (max) => {
-  parser.destroy(
-    new Error(
-      `Existing sitemap has more than ${max} URLs; use SitemapAndIndexStream to split it across multiple sitemaps.`
-    )
+const file = await realpath(process.argv[2]);
+const folder = await mkdtemp(join(dirname(file), '.update-'));
+try {
+  const copy = join(folder, 'sitemap.xml');
+  // More than 50,000 pages are an error. For those, use writeSitemap() from sitemap/files
+  await pipeline(
+    formatSitemap(updated(file), { onIssue }),
+    createWriteStream(copy)
   );
-});
-
-async function* updatedEntries() {
-  let count = 0;
-  for await (const item of compose(
-    createReadStream(smPath),
-    parser,
-    updateEntries
-  )) {
-    count++;
-    yield item;
-  }
-  for (const item of newEntries) {
-    if (count >= LIMITS.MAX_SITEMAP_ITEM_LIMIT) {
-      throw new Error(
-        `Existing sitemap and new URLs exceed the ${LIMITS.MAX_SITEMAP_ITEM_LIMIT} URL limit; use SitemapAndIndexStream to split across multiple sitemaps.`
-      );
-    }
-    count++;
-    yield item;
-  }
-}
-
-async function main() {
-  const target = await realpath(smPath);
-  const tmpDir = await mkdtemp(join(dirname(target), '.sitemap-update-'));
-  const tmpPath = join(tmpDir, 'sitemap.xml');
-  try {
-    await pipeline(
-      updatedEntries(),
-      new SitemapStream(),
-      createWriteStream(tmpPath)
-    );
-    // Replaces the original in one step, and only after the whole sitemap is written
-    await rename(tmpPath, target);
-  } finally {
-    await rm(tmpDir, { recursive: true, force: true });
-  }
-}
-
-main().catch((error) => {
+  // Replaces the original in one step, and only after the whole sitemap is written
+  await rename(copy, file);
+} catch (error) {
   console.error(error.message);
   process.exitCode = 1;
-});
+} finally {
+  await rm(folder, { recursive: true, force: true });
+}

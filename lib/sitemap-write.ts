@@ -198,7 +198,10 @@ export async function renderSitemap(
   }
 }
 
-export function checkSplitOptions(options: SplitSitemapOptions): {
+export function checkSplitOptions(
+  options: SplitSitemapOptions,
+  sitemapHostname = options.hostname
+): {
   renderer: SitemapRenderer;
   limit: number;
   baseURL: URL;
@@ -207,19 +210,24 @@ export function checkSplitOptions(options: SplitSitemapOptions): {
   const renderer = new SitemapRenderer(options);
   validateLimit(limit);
   validatePublicBasePath(publicBasePath);
+  validateURL(sitemapHostname, 'sitemapHostname');
   const baseURL = new URL(
     posix.normalize(`${publicBasePath}/`),
-    options.hostname
+    sitemapHostname
   );
   return { renderer, limit, baseURL };
 }
 
 export async function writeSitemapFiles(
   options: WriteSitemapOptions,
-  urlExtension = options.gzip ? '.xml.gz' : '.xml'
+  urlExtension = options.gzip ? '.xml.gz' : '.xml',
+  sitemapHostname = options.hostname
 ): Promise<{ url: string; names: string[]; count: number }> {
   const { gzip = false, signal } = options;
-  const { renderer, limit, baseURL } = checkSplitOptions(options);
+  const { renderer, limit, baseURL } = checkSplitOptions(
+    options,
+    sitemapHostname
+  );
   const dir = resolve(options.dir);
   const extension = gzip ? '.xml.gz' : '.xml';
   const toURL = (name: string): string => {
@@ -326,11 +334,17 @@ export async function writeSitemapFiles(
  *   dir: './public',
  * });
  * ```
+ *
+ * @throws {InvalidURLError} If `hostname` or `sitemapHostname` is invalid
  */
 export async function writeSitemap(
   options: WriteSitemapOptions
 ): Promise<WrittenSitemap> {
-  const { url, names, count } = await writeSitemapFiles(options);
+  const { url, names, count } = await writeSitemapFiles(
+    options,
+    undefined,
+    options.sitemapHostname
+  );
   const dir = resolve(options.dir);
   return { url, files: names.map((name) => join(dir, name)), count };
 }

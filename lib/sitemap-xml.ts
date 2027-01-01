@@ -17,6 +17,9 @@ const quot = /"/g;
 // CR in an attribute value into a space. Character references survive both.
 const cr = /\r/g;
 const attrWhitespace = /[\t\n\r]/g;
+// Most strings need no escaping, and one check costs less than looking for each character
+const needsWorkInText = /[^ -%'-;=?-~]/;
+const needsWorkInAttribute = /[^ !#-%(-;=?-~]/;
 const charRef = (c: string): string => `&#x${c.charCodeAt(0).toString(16)};`;
 
 export function text(txt: string): string {
@@ -26,6 +29,7 @@ export function text(txt: string): string {
     );
   }
 
+  if (!needsWorkInText.test(txt)) return txt;
   return txt
     .replace(amp, '&amp;')
     .replace(lt, '&lt;')
@@ -56,6 +60,10 @@ export function otag(
       );
     }
 
+    if (!needsWorkInAttribute.test(attrValue)) {
+      attrstr += ` ${k}="${attrValue}"`;
+      continue;
+    }
     const val = attrValue
       .replace(amp, '&amp;')
       .replace(lt, '&lt;')

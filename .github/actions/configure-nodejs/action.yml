@@ -4,7 +4,7 @@ description: 'Install Node.js and install Node.js modules or restore cache'
 inputs:
   node-version:
     description: 'NodeJS Version'
-    default: '22'
+    default: '24'
   lookup-only:
     description: 'If true, only checks if cache entry exists and skips download. Does not change save cache behavior. Does not install node on a hit (used primarily for install deps jobs).'
     default: 'false'

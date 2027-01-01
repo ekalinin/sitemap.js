@@ -3,9 +3,8 @@
 // ids, so a new page never moves the URLs of another sitemap.
 //   node stateless-sitemap.mjs [ids per sitemap] [page id]...
 import { createServer } from 'node:http';
-import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { renderSitemap, SitemapIndexStream, streamToPromise } from 'sitemap';
+import { formatIndex, renderSitemap } from 'sitemap/xml';
 
 const hostname = 'https://example.com';
 
@@ -43,9 +42,7 @@ export async function handler(request) {
   if (pathname === '/sitemap.xml') {
     const ranges = await db.rangesWithPages();
     const urls = ranges.map((range) => `/sitemap-${range}.xml`);
-    xml = await streamToPromise(
-      Readable.from(urls).pipe(new SitemapIndexStream({ hostname }))
-    );
+    xml = (await Array.fromAsync(formatIndex(urls, { hostname }))).join('');
   } else {
     const match = SITEMAP_PATH.exec(pathname);
     if (!match) {

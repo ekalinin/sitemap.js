@@ -50,12 +50,12 @@ const noCodeInTypes = {
     message: "lib/types.ts holds only types and enums. Put constants in lib/constants.ts, checks in lib/validation.ts, and helpers in lib/utils.ts.",
 };
 
-const syntaxRules = (file) => [
+const syntaxRules = (...files) => [
     ...streamRules,
     ...placementRules
-        .filter((rule) => rule.file !== file)
+        .filter((rule) => !files.includes(rule.file))
         .map(({ selector, message }) => ({ selector, message })),
-    ...(file === "lib/types.ts" ? [noCodeInTypes] : []),
+    ...(files.length === 1 && files[0] === "lib/types.ts" ? [noCodeInTypes] : []),
 ];
 
 const local = {
@@ -210,6 +210,13 @@ export default defineConfig([globalIgnores([
         "no-restricted-syntax": ["error", ...syntaxRules(file)],
     },
 })), {
+    // The entry points of v11 keep their types and checks in their own folders
+    files: ["lib/*/**/*.ts"],
+
+    rules: {
+        "no-restricted-syntax": ["error", ...syntaxRules("lib/types.ts", "lib/validation.ts", "lib/errors.ts")],
+    },
+}, {
     files: ["**/*.js", "**/*.mjs"],
     plugins: { n: nodePlugin },
 
