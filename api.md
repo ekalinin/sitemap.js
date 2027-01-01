@@ -323,7 +323,7 @@ To change the number of IDs, pass `size`, at most 50,000. Don't change it later,
 | `build` | Writes the sitemaps that `sitemap.config.ts` describes |
 | `serve` | Serves them on this computer |
 
-For the options of a command, run `npx sitemap write --help`. A command reads files, or standard input if there is no file or the file is `-`. A list has the format of [`readLines`](#readlines). The exit status is 0 if all is fine, 1 for a problem in the data or a difference, and 2 if the command couldn't run.
+For the options of a command, run `npx sitemap write --help`. A command reads files, or standard input if there is no file or the file is `-`. A list has the format of [`readLines`](#readlines). With `--hostname`, it can have paths such as `/about`. `check` still reports them in a sitemap, which needs full URLs. The exit status is 0 if all is fine, 1 for a problem in the data or a difference, and 2 if the command couldn't run.
 
 ```sh
 # Add a page to a sitemap, in place

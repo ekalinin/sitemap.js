@@ -3,14 +3,14 @@ import { at, say, type Place } from './output.js';
 
 const PATH = /^\.?\//;
 
-/** One line about a problem, without its place. */
+/** One line about a problem, without its place. `needsHostname` if `--hostname` would allow paths here. */
 export function describe(
   { url, path, message, effect }: Issue,
-  hostname?: string
+  needsHostname = false
 ): string {
   if (effect === 'entry-dropped' && path === 'url') {
     const hint =
-      hostname === undefined && PATH.test(url ?? '')
+      needsHostname && PATH.test(url ?? '')
         ? '. Add --hostname to allow paths'
         : '';
     return `${url === undefined ? 'The URL' : JSON.stringify(url)} ${message}${hint}`;

@@ -13,7 +13,11 @@ import type {
 import { say, Stop, systemError, type Place } from './output.js';
 
 /** A page, or a sitemap that an index lists. */
-export type Row = { place: Place } & (
+export type Row = {
+  place: Place;
+  /** From a list, which may have paths. A sitemap needs full URLs. */
+  isList: boolean;
+} & (
   { kind: 'page'; entry: SitemapEntry } | { kind: 'sitemap'; entry: SitemapRef }
 );
 /** Hears about each problem. A list is your own input, and a sitemap may not be. */
@@ -232,7 +236,7 @@ async function* rowsOfXml(
         warn('entry', `is past the ${count - 1} that one file can hold`);
       }
       if (isIndex()) {
-        yield { place, kind: 'sitemap', entry };
+        yield { place, isList: false, kind: 'sitemap', entry };
         continue;
       }
       const page = entry as ParsedUrl;
@@ -242,7 +246,7 @@ async function* rowsOfXml(
           `is past the ${news - 1} that Google reads in one sitemap`
         );
       }
-      yield { place, kind: 'page', entry: page };
+      yield { place, isList: false, kind: 'page', entry: page };
     }
   } catch (error) {
     throw dataError(error, file, offset);
@@ -277,10 +281,11 @@ async function* rowsOfList(
         const { sitemap, ...others } = entry;
         yield {
           place,
+          isList: true,
           kind: 'sitemap',
           entry: { ...others, url: sitemap as string },
         };
-      } else yield { place, kind: 'page', entry };
+      } else yield { place, isList: true, kind: 'page', entry };
     }
   } catch (error) {
     // Each line was reported already
@@ -312,7 +317,7 @@ async function* rowsOfWeb(url: string, tell: Tell): AsyncGenerator<Row> {
   );
   try {
     for await (const entry of pages) {
-      yield { place: { file, line }, kind: 'page', entry };
+      yield { place: { file, line }, isList: false, kind: 'page', entry };
     }
   } catch (error) {
     throw dataError(error, file);
