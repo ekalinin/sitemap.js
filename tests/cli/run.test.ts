@@ -434,8 +434,38 @@ describe('commands', () => {
           .map((line) => line.split(' ')[0]),
         ['w:1:', 'w:3:', 's.xml:3:', 's.xml:4:', 's.xml:5:', 's.xml:6:']
       );
-      assert.match(out, /s\.xml:4: .*\/a is already at w:4/);
+      assert.match(out, /s\.xml:4: "\/a" must be a full URL/);
+      assert.match(out, /s\.xml:6: .*\/a is already at w:4/);
       assert.strictEqual(err, '6 pages, 6 problems\n');
+    });
+
+    it('allows paths in a list, but not in a sitemap or an index', () => {
+      put('w', '/a\n{"url":"/b","img":["/b.png"]}\n');
+      put(
+        's.xml',
+        `${HEAD}<url><loc>/a</loc></url>\n<url><loc>${site}/b</loc><image:image xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"><image:loc>/b.png</image:loc></image:image></url></urlset>`
+      );
+      put('i.xml', index('/1.xml'));
+      assert.strictEqual(run(['check', '-H', site, 'w']).status, 0);
+      for (const options of [[], ['-H', site]]) {
+        const { status, out, err } = run([
+          'check',
+          ...options,
+          's.xml',
+          'i.xml',
+        ]);
+        assert.strictEqual(status, 1);
+        assert.match(out, /^s\.xml:3: "\/a" must be a full URL/m);
+        assert.match(out, /^s\.xml:4: .*\/b: img\[0\] has no usable url/m);
+        assert.match(out, /^i\.xml:\d+: "\/1\.xml" must be a full URL/m);
+        // It wouldn't help
+        assert.doesNotMatch(out, /--hostname/);
+        assert.strictEqual(
+          err,
+          '1 sitemap in an index and 2 pages, 3 problems\n'
+        );
+      }
+      assert.match(run(['check', 'w']).out, /^w:1: .*Add --hostname/);
     });
 
     it('marks lines on GitHub, and lets no text add a command', () => {

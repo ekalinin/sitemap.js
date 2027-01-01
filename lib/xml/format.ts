@@ -81,7 +81,10 @@ function rootOf(
     `<?xml version="1.0" encoding="UTF-8"?>${stylesheet}<${root} xmlns="${SITEMAP_NAMESPACE_URI}"${declare(prefixes)}>`;
 }
 
-/** Turns one entry into XML at a time, or `undefined` for one that is left out. */
+/**
+ * Turns one entry into XML at a time, or `undefined` for one that is left out.
+ * If `allowPaths` is false, `hostname` only tells which pages are on another host.
+ */
 export function entryWriter(
   { write }: Kind,
   hostname: string | undefined,
@@ -90,13 +93,14 @@ export function entryWriter(
   const own = hostname === undefined ? undefined : parseHostname(hostname);
   const otherHosts = new Set<string>();
 
-  return (given: Entry): Rendered | undefined => {
+  return (given: Entry, allowPaths = true): Rendered | undefined => {
+    const base = allowPaths ? hostname : undefined;
     const entry = typeof given === 'string' ? { url: given } : (given ?? {});
     const url = typeof entry.url === 'string' ? entry.url : undefined;
     const tell = (effect: Issue['effect'], path: string, message: string) =>
       report({ effect, path, message, ...(url !== undefined && { url }) });
 
-    const address = parseAddress(url, hostname);
+    const address = parseAddress(url, base);
     if (typeof address !== 'string') {
       tell('entry-dropped', 'url', address.problem);
       return undefined;
@@ -113,7 +117,7 @@ export function entryWriter(
       }
     }
 
-    const { xml, notes, prefixes } = write(entry, hostname);
+    const { xml, notes, prefixes } = write(entry, base);
     for (const { effect, path, message } of notes) {
       tell(effect, path.slice(1), message);
     }

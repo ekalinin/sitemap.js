@@ -138,7 +138,9 @@ class Pages {
     else if (issue.effect === 'value-dropped') noteDropped(place, issue);
     else {
       this.problems++;
-      say(`${at(place)}: ${describe(issue, this.options.hostname)}`);
+      say(
+        `${at(place)}: ${describe(issue, this.options.hostname === undefined)}`
+      );
     }
   }
 }
@@ -299,12 +301,13 @@ async function check({
         ? `::error file=${escaped(file, true)}${line === undefined ? '' : `,line=${line}`}::${escaped(problem)}\n`
         : `${at(place)}: ${problem}\n`;
   };
-  const tell = (place: Place, issue: Issue): void => {
+  const tell = (place: Place, issue: Issue, isList: boolean): void => {
     if (issue.effect === 'unsupported') note(place, issue);
-    else add(place, describe(issue, hostname));
+    else add(place, describe(issue, isList && hostname === undefined));
   };
   let place: Place = { file: '-' };
-  const report = (issue: Issue): void => tell(place, issue);
+  let isList = false;
+  const report = (issue: Issue): void => tell(place, issue, isList);
   const writers = {
     page: entryWriter(SITEMAP, hostname, report),
     sitemap: entryWriter(INDEX, hostname, report),
@@ -312,10 +315,11 @@ async function check({
   for (const file of files) {
     try {
       for await (const row of rowsOf(file, tell)) {
-        place = row.place;
+        ({ place, isList } = row);
         counts[row.kind]++;
-        writers[row.kind](row.entry);
-        const problem = duplicateOf(row);
+        // `write` completes a path in a sitemap, but crawlers need a full URL there
+        const isUsable = writers[row.kind](row.entry, isList) !== undefined;
+        const problem = isUsable ? duplicateOf(row) : undefined;
         if (problem !== undefined) add(place, problem);
         if (lines.length < CHUNK_LENGTH) continue;
         await print(lines);
