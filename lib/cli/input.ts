@@ -31,7 +31,10 @@ const ENDS: Record<string, string> = {
   '<?': '?>',
 };
 const LONGEST_MARK = '<![CDATA['.length;
-const IS_XML = /^(?:\u00EF\u00BB\u00BF)?\s*</;
+const BOM = '\u00EF\u00BB\u00BF';
+const IS_XML = new RegExp(`^(?:${BOM})?\\s*<`);
+/** Nothing yet, or only a part of a byte order mark. */
+const IS_UNCLEAR = /^(?:\s*|\u00EF|\u00EF\u00BB|\u00EF\u00BB\u00BF[ \t\r\n]*)$/;
 
 export async function* bytesOfFile(file: string): AsyncGenerator<Uint8Array> {
   if (file === '-' && process.stdin.isTTY) {
@@ -106,14 +109,13 @@ class Boundary {
     const text = bytes.toString('latin1');
     const first = this.isAtStart ? text.indexOf('<') : -1;
     let position = 0;
-    // The end of the text may cut a mark in two
-    const upTo = (mark: number): { length: number; isNext: boolean } => {
-      const length = isLast
-        ? text.length
-        : Math.max(position, text.length - mark + 1);
+    const stop = (length: number): { length: number; isNext: boolean } => {
       this.isAtStart &&= first === -1 || first >= length;
       return { length, isNext: false };
     };
+    // The end of the text may cut a mark in two
+    const upTo = (mark: number): { length: number; isNext: boolean } =>
+      stop(isLast ? text.length : Math.max(position, text.length - mark + 1));
     for (;;) {
       if (this.end !== undefined) {
         const found = text.indexOf(this.end, position);
@@ -126,14 +128,19 @@ class Boundary {
       if (!start) return upTo(LONGEST_MARK);
       const [mark] = start;
       if (mark === '<?') {
+        // A byte order mark right before the next declaration belongs to it
+        const at =
+          start.index >= position + BOM.length &&
+          text.startsWith(BOM, start.index - BOM.length)
+            ? start.index - BOM.length
+            : start.index;
         // It takes the next characters to know
         if (!isLast && start.index > text.length - LONGEST_MARK) {
-          position = start.index;
-          return upTo(LONGEST_MARK);
+          return stop(at);
         }
         DECLARATION.lastIndex = start.index;
         if (DECLARATION.test(text) && start.index !== first) {
-          return { length: start.index, isNext: true };
+          return { length: at, isNext: true };
         }
       }
       this.end = ENDS[mark];
@@ -328,9 +335,9 @@ export async function* rowsOf(file: string, tell: Tell): AsyncGenerator<Row> {
   const pieces = piecesOf(unzipped(bytesOfFile(file)));
   try {
     let start = Buffer.alloc(0);
-    while (!/[^\s]/.test(start.toString('latin1'))) {
+    while (IS_UNCLEAR.test(start.toString('latin1'))) {
       const next = await pieces.next();
-      if (next.done) return;
+      if (next.done) break;
       start = Buffer.concat([start, Buffer.from(next.value)]);
     }
     if (IS_XML.test(start.toString('latin1'))) {
