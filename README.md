@@ -75,7 +75,7 @@ Then use it where your site runs:
 
 In a project that stays CommonJS, name the file `sitemap.config.mts` and pass `--config sitemap.config.mts`. TypeScript files that it imports need names that end in `.mts` too.
 
-For a large site, [split it](api.md#definesitemap) by ID or by month, so that each request reads a small part of your database. See the [example site](examples/site). If your server runs as one process and has one short list, [`serveSitemap`](api.md#servesitemap) needs less code.
+For a large site, [split it](api.md#definesitemap) by ID or by month, so that each request reads a small part of your database. See the [example site](examples/site). If your server runs as one process and has one short list, [`serveSitemap`](api.md#servesitemap) needs less code, but it does not fit [several replicas or AWS Lambda](api.md#one-process-only).
 
 ## Read and make XML
 

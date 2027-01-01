@@ -19,6 +19,7 @@ The first command is there because the examples are ES modules, and `npm init` m
 | [upload-to-storage.js](upload-to-storage.js) | The same, sent to object storage such as S3 or R2 |
 | [express.js](express.js) | A list as a route in Express, refreshed in the background |
 | [site](site) | A large site that splits by ID and by month, as a server, as files or with the CLI |
+| [stateless-sitemap.mjs](stateless-sitemap.mjs) | Sitemaps by ID range from a handler of your own, for several replicas or AWS Lambda |
 | [read-website.js](read-website.js) | Every page that a website lists |
 | [sitemap-to-json.js](sitemap-to-json.js) | A sitemap as one JSON object per line |
 | [filter-sitemap.js](filter-sitemap.js) | Part of a sitemap as a new sitemap |
