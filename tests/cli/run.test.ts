@@ -346,8 +346,10 @@ describe('commands', () => {
       for (const input of [
         one + two,
         `\uFEFF${one}${two}`,
+        `${one}\uFEFF${two}`,
         gzipSync(one + two),
         Buffer.concat([gzipSync(one), gzipSync(two)]),
+        Buffer.concat([gzipSync(one), gzipSync(`\uFEFF${two}`)]),
       ]) {
         const { status, out, err } = run(['read', '-f', 'url'], input);
         assert.deepStrictEqual([status, out, err], [0, urls, '']);
@@ -355,23 +357,39 @@ describe('commands', () => {
     });
 
     it('finds the next document wherever a chunk ends', async () => {
-      const text = xml(`${site}/a`) + xml(`${site}/b`);
-      const second = text.lastIndexOf('<?xml');
-      for (const cut of [
-        2,
-        5,
-        second - 1,
-        second + 1,
-        second + 4,
-        second + 5,
-      ]) {
-        const child = spawn(process.execPath, [cli, 'read', '-f', 'url']);
-        let out = '';
-        child.stdout.on('data', (data) => (out += data));
-        child.stdin.write(text.slice(0, cut));
-        setTimeout(() => child.stdin.end(text.slice(cut)), 150);
-        await once(child, 'close');
-        assert.strictEqual(out, `${site}/a\n${site}/b\n`, String(cut));
+      const a = xml(`${site}/a`);
+      const b = xml(`${site}/b`);
+      const plain = Buffer.from(a + b);
+      const second = plain.lastIndexOf('<?xml');
+      const marked = Buffer.from(`${a}\uFEFF${b}`);
+      const mark = marked.lastIndexOf('<?xml') - 3;
+      const cases: [Buffer, number[]][] = [
+        [plain, [2, 5, second - 1, second + 1, second + 4, second + 5]],
+        [
+          marked,
+          [
+            mark,
+            mark + 1,
+            mark + 2,
+            mark + 3,
+            mark + 4,
+            mark + 5,
+            mark + 8,
+            mark + 9,
+          ],
+        ],
+        [Buffer.from(`\uFEFF${a}${b}`), [2, 3, 4]],
+      ];
+      for (const [bytes, cuts] of cases) {
+        for (const cut of cuts) {
+          const child = spawn(process.execPath, [cli, 'read', '-f', 'url']);
+          let out = '';
+          child.stdout.on('data', (data) => (out += data));
+          child.stdin.write(bytes.subarray(0, cut));
+          setTimeout(() => child.stdin.end(bytes.subarray(cut)), 150);
+          await once(child, 'close');
+          assert.strictEqual(out, `${site}/a\n${site}/b\n`, String(cut));
+        }
       }
     });
 
